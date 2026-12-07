@@ -18,7 +18,7 @@ function toggleView(){
  notify(thirdPerson?'三人称視点':'一人称視点');
 }
 let touchSprint=false;
-let yaw=0,pitch=0,lookPointer=null;
+let yaw=0,pitch=0,lookPointer=null,lockMotionPending=false;
 let free=false, touch=matchMedia('(pointer: coarse)').matches, pad={x:0,z:0}, pointer=null;
 try{const saved=localStorage.getItem('shift-touch');if(saved!==null)touch=saved==='true';}catch{}
 $('touchToggle').onclick=()=>toggleTouch();
@@ -127,7 +127,7 @@ socket.on('state',value=>{
  const oldPhase=state?.phase;
  const changed=value.phase!==oldPhase;
  state=value;offset=value.now-Date.now();
- if(changed&&value.phase==='play'&&oldPhase!=='end'){yaw=value.players.find(p=>p.id===value.me.id)?.angle??Math.PI;pitch=0;}
+ if(value.phase==='play'&&(!oldPhase||oldPhase==='lobby')){yaw=value.players.find(p=>p.id===value.me.id)?.angle??Math.PI;pitch=0;}
  if(changed){challenge=null;modal='';keys.clear();modeKey='';messageCount=-1;}
  render();
 });
@@ -248,8 +248,12 @@ const canvasArea=$('world');
 const revealing=()=>state?.phase==='play'&&state.introUntil>clock();
 const canLook=()=>state?.phase==='play'&&!revealing()&&!modal&&!challenge;
 function look(dx,dy){
- yaw-=dx*.0034;
- pitch=Math.max(-1.18,Math.min(1.18,pitch-dy*.0028));
+ if(!Number.isFinite(dx)||!Number.isFinite(dy))return;
+ const distance=Math.hypot(dx,dy);
+ if(distance>360)return;
+ const scale=distance>108?108/distance:1;
+ yaw-=dx*.0034*scale;
+ pitch=Math.max(-1.18,Math.min(1.18,pitch-dy*.0028*scale));
 }
 canvasArea.addEventListener('pointerdown',e=>{
  if(!canLook())return;
@@ -267,7 +271,16 @@ canvasArea.addEventListener('pointerdown',e=>{
    try{canvasArea.requestPointerLock?.()?.catch(()=>{});}catch{}
  }
 });
-document.addEventListener('mousemove',e=>{if(document.pointerLockElement===canvasArea&&canLook())look(e.movementX,e.movementY);});
+document.addEventListener('pointerlockchange',()=>{
+ lookPointer=null;
+ lockMotionPending=document.pointerLockElement===canvasArea;
+});
+document.addEventListener('mousemove',e=>{
+ if(document.pointerLockElement!==canvasArea||!canLook())return;
+ if(!e.movementX&&!e.movementY)return;
+ if(lockMotionPending){lockMotionPending=false;return;}
+ look(e.movementX,e.movementY);
+});
 canvasArea.addEventListener('pointermove',e=>{
  if(lookPointer?.id!==e.pointerId||document.pointerLockElement===canvasArea)return;
  if(canLook())look(e.clientX-lookPointer.x,e.clientY-lookPointer.y);
@@ -322,7 +335,10 @@ function clearPad(){pointer=null;pad={x:0,z:0};$('stick').style.transform='';}
 joystick.onpointerdown=e=>{if(pointer!==null)return;pointer=e.pointerId;joystick.setPointerCapture(pointer);movePad(e);};
 joystick.onpointermove=e=>{if(pointer===e.pointerId)movePad(e);};
 for(const event of ['pointerup','pointercancel','lostpointercapture'])joystick.addEventListener(event,e=>{if(pointer===e.pointerId)clearPad();});
-addEventListener('blur',()=>{keys.clear();clearPad();});
+addEventListener('blur',()=>{
+ keys.clear();clearPad();lookPointer=null;
+ lockMotionPending=document.pointerLockElement===canvasArea;
+});
 setInterval(()=>{
  if(state?.phase!=='play'||revealing()||!point()||(!free&&!socket.connected))return;
  let x=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+pad.x;

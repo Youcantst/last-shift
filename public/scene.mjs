@@ -501,14 +501,14 @@ export function createScene(){
    rounded(.046,.064,.099,0x363e3a,-side*.044,-.011,-.013,hand);
    return hand;
  });
- const localAim=new T.Vector3(), cameraAnchor=new T.Vector3();
+ const cameraAnchor=new T.Vector3();
  const direction=new T.Vector3();
  const sideCam=new T.Vector3();
  const targetCamera=new T.Vector3();
  const clamp=T.MathUtils.clamp;
  const smooth=(a,b,t)=>T.MathUtils.smoothstep(t,a,b);
  const blend=T.MathUtils.lerp;
- let previousFocus, walkWeight=0, runWeight=0, motionPhase=0;
+ let previousFocus, walkWeight=0, runWeight=0, motionPhase=0, cameraArm=0, lastSceneTime=0;
  function dispose(p){
    p.root.removeFromParent();p.tag.material.map.dispose();p.tag.material.dispose();
    for(const material of p.ghostMaterials||[])material.dispose();
@@ -525,7 +525,8 @@ export function createScene(){
    });
  }
  function update(state,ts,delta,cut,offset,{yaw=0,pitch=0,thirdPerson=false}={}) {
-   const now=Date.now()+offset;
+   const now=Math.max(lastSceneTime,Date.now()+offset);
+   lastSceneTime=now;
    const play=state?.phase&&state.phase!=='lobby';
    const intro=state?.phase==='play'&&state.introUntil>now;
    const me=play&&state.players.find(p=>p.id===state.me.id);
@@ -660,22 +661,26 @@ export function createScene(){
        direction.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
        cameraAnchor.set(focus.x,focus.y+1.94,focus.z);
        if(thirdPerson){
-         localAim.copy(cameraAnchor).addScaledVector(direction,5.5);
-         let distance=0;
-         for(let step=.18;step<=3.7;step+=.18){
-           const x=focus.x-direction.x*step,z=focus.z-direction.z*step;
-           if(!canOccupy(x,z,.13))break;
-           distance=step;
+         const freeAt=distance=>canOccupy(focus.x-direction.x*distance,focus.z-direction.z*distance,.13);
+         const fullArm=3.7;
+         let clear=0;
+         for(let step=.2;step<fullArm+.2;step+=.2){
+           const check=Math.min(step,fullArm);
+           if(!freeAt(check)){
+             let blocked=check;
+             for(let i=0;i<4;i++){
+               const middle=(clear+blocked)/2;
+               if(freeAt(middle))clear=middle;else blocked=middle;
+             }
+             break;
+           }
+           clear=check;
          }
-         targetCamera.copy(cameraAnchor).addScaledVector(direction,-distance);
-         targetCamera.y=clamp(targetCamera.y+.54,base+1.24,base+3.12);
-         if(cutBack||!camera.userData.playing||Math.abs((previousFocus??base)-base)>4||
-            !visible({x:camera.position.x,z:camera.position.z},focus))camera.position.copy(targetCamera);
-         else{
-           camera.position.lerp(targetCamera,Math.min(1,delta*14));
-           if(!canOccupy(camera.position.x,camera.position.z,.12))camera.position.copy(targetCamera);
-         }
-         camera.lookAt(localAim);
+         if(cutBack||!camera.userData.playing||Math.abs((previousFocus??base)-base)>4)cameraArm=clear;
+         else cameraArm=Math.min(clear,blend(cameraArm,clear,1-Math.exp(-delta*7)));
+         camera.position.copy(cameraAnchor).addScaledVector(direction,-cameraArm);
+         camera.position.y=clamp(camera.position.y+.54*(cameraArm/fullArm),base+1.24,base+3.12);
+         camera.lookAt(targetCamera.copy(camera.position).add(direction));
        }else{
          camera.position.copy(cameraAnchor);
          camera.position.y+=(Math.cos(motionPhase*2)-.30)*(.012+.017*runWeight)*walkWeight-swing*.027;
