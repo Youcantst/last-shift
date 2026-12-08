@@ -38,3 +38,17 @@ body.revealing #dialog p{font-size:clamp(.88rem,1.6vw,1.24rem);color:#fff3e9;mar
 #largeMap{display:block;width:min(410px,75vw);height:auto;margin:auto;background:#0c1927;border-radius:9px}
 .allyName{color:#ffe0a7!important;font-weight:750}
 @media(max-width:620px){#waitingBar{top:7px;right:7px;gap:5px}#waitingBar strong{max-width:105px}#guide{left:9px;max-width:90px;font-size:10px}#meetingBar{bottom:12px;left:8px}}
+
+/* Keep native text editing available while suppressing game gestures. */
+button { touch-action: manipulation }
+body.touch { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default }
+body.playing #world, #joystick, #touchActions button, #lobbyReady { touch-action: none }
+#toast { z-index: 8; pointer-events: none }
+.touch #waitingBar button { min-height: 44px }
+.touch #waitingName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.touch #waitingBar { max-width: calc(100% - 14px); z-index: 5 }
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px }
+}
+body.playing, body.playing .center, body.playing .dialog, body.playing #chatlog { touch-action: pan-y }

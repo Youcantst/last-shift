@@ -14,6 +14,7 @@ const time=()=>Date.now();
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const id=()=>randomBytes(18).toString('hex');
 const players=g=>[...g.players.values()];
+const connected=g=>players(g).filter(p=>p.online);
 const running=g=>g.phase==='play';
 const meetingPhase=g=>['talk','vote','result'].includes(g.phase);
 const launchPhases=['mapVote','countdown','flight','arrival'];
@@ -26,7 +27,7 @@ function shuffled(items){
  return items;
 }
 const clean=(value,n)=>typeof value==='string'?value.trim().replace(/[\u0000-\u001f\u007f]/g,'').slice(0,n):'';
-const publicList=()=>[...games.values()].filter(g=>g.phase==='lobby'&&g.public&&g.players.size<maxPlayers&&players(g).some(p=>p.online)).map(g=>({code:g.code,title:g.title,count:g.players.size,impostors:g.impostors}));
+const publicList=()=>[...games.values()].filter(g=>g.phase==='lobby'&&g.public&&connected(g).length>0&&connected(g).length<maxPlayers).map(g=>({code:g.code,title:g.title,count:connected(g).length,impostors:g.impostors}));
 const list=()=>io.emit('rooms',publicList());
 const spawn=(p,i)=>{Object.assign(p,hallSpawn(i));p.input={x:0,z:0};};
 const tell=(p,event,data)=>{if(p.online)io.to(p.socket).emit(event,data)};
@@ -35,7 +36,7 @@ function view(g,p) {
    blackout:g.blackout,banana:g.banana,meeting:g.meeting,until:g.until,eligible:g.eligible?.length,
    stage:g.stage??0,mapVote:g.mapVotes?.get(p.id),mapTally:g.phase==='mapVote'?stages.map(s=>[...g.mapVotes.values()].filter(v=>v===s.id).length):undefined,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now:time(),vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,
    tasks:g.tasks,
-   players:players(g).map(q=>{
+   players:(g.phase==='lobby'?connected(g):players(g)).map(q=>{
      const waiting=g.phase==='lobby'||launchPhases.includes(g.phase);
      const location=waiting||q.alive?q:q.bodyLocation;
      const moving=Math.hypot(q.input.x,q.input.z)>0.01;
@@ -92,7 +93,7 @@ function startFlight(g,now){
 function startRound(g,now){
  const squad=shuffled(players(g));
  squad.forEach((q,i)=>{
-   spawn(q,i);q.alive=true;q.body=false;q.bodyLocation=null;q.death=null;
+   spawn(q,i);q.alive=q.token!==null;q.body=false;q.bodyLocation=null;q.death=null;
    q.role=i<g.impostors?'impostor':i===g.impostors?'seer':i===g.impostors+1?'killer':'agent';
    q.cd={kill:0,dark:0,banana:0,vent:0};q.used=false;q.challenge=null;
  });
@@ -113,13 +114,15 @@ io.on('connection',socket=>{
  };
  const respond=(cb,result)=>{if(typeof cb==='function')cb(result)};
  socket.on('enter',(req,cb)=>{
-   if(g||!req||typeof req!=='object')return;
+   if(!req||typeof req!=='object')return;
+   if(g)return respond(cb,'すでに入室しています');
    const name=clean(req.name,16);
    if(req.mode==='resume'){
-     const game=games.get(req.code), q=game&&players(game).find(candidate=>candidate.token===req.token);
+     const game=games.get(req.code), q=typeof req.token==='string'&&game&&players(game).find(candidate=>candidate.token===req.token);
      if(!q)return respond(cb,'再接続できる部屋がありません');
-     if(q.online)io.sockets.sockets.get(q.socket)?.disconnect(true);
-     attach(game,q);return respond(cb,null);
+     const previous=q.online?io.sockets.sockets.get(q.socket):null;
+     attach(game,q);previous?.disconnect(true);
+     return respond(cb,null);
    }
    if(!name)return respond(cb,'名前を入力してください');
    let game;
@@ -130,14 +133,32 @@ io.on('connection',socket=>{
        phase:'lobby',players:new Map(),tasks:[],meeting:0};
      games.set(code,game);
    }else game=games.get(clean(req.code,6).toUpperCase());
-   if(!game||game.phase!=='lobby'||game.players.size>=maxPlayers)return respond(cb,'入室できる部屋がありません');
-   if(players(game).some(q=>q.name.toLowerCase()===name.toLowerCase()))return respond(cb,'その名前は使用中です');
+   if(!game||game.phase!=='lobby'||connected(game).length>=maxPlayers)return respond(cb,'入室できる部屋がありません');
+   const existing=players(game).find(q=>q.name.toLowerCase()===name.toLowerCase());
+   if(existing?.online)return respond(cb,'その名前は使用中です');
+   if(existing)remove(game,existing);
+   if(game.players.size>=maxPlayers)remove(game,players(game).find(q=>!q.online));
+   games.set(game.code,game);
    const slot=Array.from({length:maxPlayers},(_,i)=>i).find(i=>!players(game).some(q=>q.slot===i));
    const player={id:id(),token:id(),name,slot,suit:suitIndex(req.suit),ready:false,online:true,input:{x:0,z:0},x:0,z:0};
-   lobbySpawn(player,slot);game.players.set(player.id,player);game.host??=player.id;
+   lobbySpawn(player,slot);game.players.set(player.id,player);
+   if(!game.players.get(game.host)?.online)game.host=player.id;
    attach(game,player);respond(cb,null);
  });
- socket.on('leave',()=>{if(!g||p.socket!==socket.id)return;if(g.phase==='lobby'||g.phase==='end'){remove(g,p);list();}else{p.online=false;p.offline=time();p.input={x:0,z:0};}g=null;p=null;list();});
+ socket.on('leave',(session,cb)=>{
+   // Buffered exits can arrive after reconnect, when this socket has no room yet.
+   const game=session?.token?games.get(session.code):g;
+   const player=session?.token?(game&&players(game).find(q=>q.token===session.token)):p;
+   if(!game||!player||(player.online&&player.socket!==socket.id))return respond(cb,null);
+   if(player===p){g=null;p=null;}
+   if(game.phase==='lobby'||game.phase==='end')remove(game,player);
+   else{
+     player.token=null;player.online=false;player.offline=time();player.input={x:0,z:0};player.challenge=null;
+     if(player.alive){dropTask(game,player);leaveBody(player);}
+     if(game.host===player.id)game.host=connected(game)[0]?.id;
+   }
+   emit(game);list();respond(cb,null);
+ });
  socket.on('act',(req,cb)=>{
    if(!g||!p||p.socket!==socket.id||!req||typeof req!=='object')return;
    const now=time(),map=rulesAt(g.stage), fail=msg=>respond(cb,msg), nearby=(q,r)=>q&&dist(p,q)<r&&map.visible(p,q);
@@ -150,6 +171,7 @@ io.on('connection',socket=>{
    }
    if(g.phase==='end'&&req.type==='replay'&&p.id===g.host){
      g.phase='lobby';g.stage=0;g.end=null;g.cinema=null;g.tasks=[];g.messages=[];g.votes=null;g.blackout=0;g.banana=0;
+     for(const q of players(g).filter(q=>!q.online))remove(g,q);
      for(const q of players(g)){q.ready=false;q.role=null;q.alive=null;q.body=false;q.bodyLocation=null;lobbySpawn(q,q.slot);}
      list();
    }
@@ -162,9 +184,10 @@ io.on('connection',socket=>{
      }
      if(req.type==='settings'&&p.id===g.host){g.impostors=req.impostors===2?2:1;list();}
      if(req.type==='start'&&p.id===g.host){
-       const squad=players(g);
+       const squad=connected(g);
        if(squad.length<(g.impostors===2?6:4))return fail(g.impostors===2?'6人以上必要です':'4人以上必要です');
-       if(squad.some(q=>!q.online||(q!==p&&!q.ready)))return fail('全員の接続と準備を確認してください');
+       if(squad.some(q=>q!==p&&!q.ready))return fail('全員の接続と準備を確認してください');
+       for(const q of players(g).filter(q=>!q.online))remove(g,q);
        g.mapVotes=new Map();changePhase(g,'mapVote',now,5000);list();
      }
    } else if(g.phase==='mapVote'&&req.type==='mapVote'){
@@ -248,7 +271,9 @@ io.on('connection',socket=>{
  });
  socket.on('disconnect',()=>{
    if(!g||p.socket!==socket.id)return;
-   p.online=false;p.offline=time();p.input={x:0,z:0};p.challenge=null;list();
+   p.online=false;p.offline=time();p.input={x:0,z:0};p.challenge=null;
+   if(g.phase==='lobby'&&g.host===p.id)g.host=connected(g)[0]?.id||p.id;
+   emit(g);list();
  });
 });
 setInterval(()=>{

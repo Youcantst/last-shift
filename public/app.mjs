@@ -127,7 +127,7 @@ function act(type,data={}){
  if(!socket.connected){notify('再接続中です');return;}
  socket.timeout(5000).emit('act',{type,...data},(err,msg)=>{
    if(err||msg){
-     if(state?.phase==='lobby')$('lobbyError').textContent=msg||'操作がタイムアウトしました';
+     if(state?.phase==='lobby'&&lobbyDetails)$('lobbyError').textContent=msg||'操作がタイムアウトしました';
      else notify(msg||'操作がタイムアウトしました');
    }
  });
@@ -148,7 +148,7 @@ socket.on('joined',value=>{
  $('lobbyError').textContent='';
 });
 socket.on('state',value=>{
- if(free)return;
+ if(free||!credentials||credentials.code!==value.code)return;
  const oldPhase=state?.phase;
  const changed=value.phase!==oldPhase;
  state=value;offset=value.now-Date.now();
@@ -185,8 +185,11 @@ socket.on('killcut',value=>{
 });
 function forget(){credentials=null;try{sessionStorage.removeItem('shift-session');}catch{}}
 function leave(){
- if(free){free=false;state=null;challenge=null;modal='';keys.clear();clearPad();render();return;}
- socket.emit('leave');forget();state=null;challenge=null;modal='';history.replaceState(null,'',location.pathname);render();
+ if(free){free=false;state=null;challenge=null;modal='';keys.clear();clearPad();setTouchSprint(false);render();return;}
+ const session=credentials;
+ forget();socket.emit('leave',session);
+ state=null;challenge=null;modal='';keys.clear();clearPad();lookPointer=null;setTouchSprint(false);
+ history.replaceState(null,'',location.pathname);render();
 }
 function tab(next){
  document.querySelectorAll('.tabs button').forEach(el=>el.classList.toggle('active',el.dataset.tab===next));
@@ -198,7 +201,11 @@ $('create').onsubmit=e=>{e.preventDefault();enter({mode:'create',title:$('title'
 $('leave').onclick=leave;
 $('hostImp').onchange=()=>act('settings',{impostors:Number($('hostImp').value)});
 $('rename').onsubmit=e=>{e.preventDefault();act('rename',{name:e.currentTarget.querySelector('input').value});};
-$('ready').onclick=()=>{ $('lobbyError').textContent='';act(state.host===state.me.id?'start':'ready'); };
+function readyOrStart(){
+ if(state?.phase!=='lobby')return;
+ $('lobbyError').textContent='';act(state.host===state.me.id?'start':'ready');
+}
+$('ready').onclick=readyOrStart;
 $('invite').onclick=async()=>{
  const url=new URL(location.href);url.searchParams.set('room',state.code);
  try{await navigator.clipboard.writeText(url.href);notify('招待リンクをコピーしました');}
@@ -270,6 +277,9 @@ function tryKill(){
  if(target)act('kill',{target:target.id});else notify('相手に近づいてください');
 }
 const canvasArea=$('world');
+document.addEventListener('contextmenu',event=>{
+ if((touch||event.pointerType==='touch')&&(state||event.target.closest('button'))&&!event.target.closest('input,textarea,select,[contenteditable]'))event.preventDefault();
+});
 const revealing=()=>state?.phase==='play'&&state.introUntil>clock();
 const movingPhase=()=>['play','lobby','countdown'].includes(state?.phase);
 const meetingPhase=()=>['talk','vote','result'].includes(state?.phase);
@@ -351,17 +361,41 @@ function openScan(){
    modal='scan';keys.clear();clearPad();render();
  }
 }
-$('touchMenu').onclick=openMenu;
-$('touchKill').onclick=tryKill;
-$('touchDark').onclick=()=>act('dark');
-$('touchBanana').onclick=()=>act('banana');
-$('touchScan').onclick=openScan;
-$('touchUse').onclick=activity;
-$('touchView').onclick=toggleView;
-$('touchSprint').onclick=()=>{
- touchSprint=!touchSprint;
- $('touchSprint').setAttribute('aria-pressed',String(touchSprint));
-};
+// Touch Pointer Events still arrive while another finger holds the joystick.
+function tapControl(id,action){
+ const button=$(id);
+ let active=null,handledAt=-Infinity;
+ button.addEventListener('pointerdown',event=>{
+   if(event.pointerType!=='touch'||button.disabled||active!==null)return;
+   event.preventDefault();active=event.pointerId;button.setPointerCapture(active);
+ });
+ button.addEventListener('pointerup',event=>{
+   if(event.pointerId!==active)return;
+   active=null;handledAt=performance.now();
+   if(button.contains(document.elementFromPoint(event.clientX,event.clientY))&&!button.disabled)action();
+ });
+ for(const type of ['pointercancel','lostpointercapture']){
+   button.addEventListener(type,event=>{if(event.pointerId===active)active=null;});
+ }
+ button.onclick=event=>{
+   if(event.pointerType==='touch'||(event.detail&&performance.now()-handledAt<400))return;
+   action();
+ };
+}
+function setTouchSprint(enabled){
+ touchSprint=enabled;
+ const button=$('touchSprint');
+ button.setAttribute('aria-pressed',String(enabled));
+ button.textContent=enabled?'ダッシュ中':'ダッシュ';
+}
+tapControl('touchMenu',openMenu);
+tapControl('touchKill',tryKill);
+tapControl('touchDark',()=>act('dark'));
+tapControl('touchBanana',()=>act('banana'));
+tapControl('touchScan',openScan);
+tapControl('touchUse',activity);
+tapControl('touchView',toggleView);
+tapControl('touchSprint',()=>setTouchSprint(!touchSprint));
 const joystick=$('joystick');
 function movePad(e){
  const r=joystick.getBoundingClientRect(), radius=r.width*.32;
@@ -662,10 +696,10 @@ function render(){
  const timer=$('timer');if(timer&&!overlay.hidden)timer.textContent=`${Math.max(0,Math.ceil((state.until-clock())/1000))}秒`;
 }
 $('lobbyOptions').onclick=()=>{lobbyDetails=!lobbyDetails;render();};
-$('lobbyReady').onclick=()=>$('ready').click();
+tapControl('lobbyReady',readyOrStart);
 $('skipTalk').onclick=()=>act('skipTalk');
 $('speech').onclick=()=>{modal=modal==='speak'?'':'speak';render();};
-$('touchMap').onclick=()=>{modal=modal==='map'?'':'map';render();};
+tapControl('touchMap',()=>{modal=modal==='map'?'':'map';render();});
 renderRooms();render();
 let prev=performance.now();
 function frame(ts){
