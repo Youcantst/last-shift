@@ -187,10 +187,22 @@ function forget(){credentials=null;try{sessionStorage.removeItem('shift-session'
 function leave(){
  if(free){free=false;state=null;challenge=null;modal='';keys.clear();clearPad();setTouchSprint(false);render();return;}
  const session=credentials;
- forget();socket.emit('leave',session);
- state=null;challenge=null;modal='';keys.clear();clearPad();lookPointer=null;setTouchSprint(false);
+ socket.emit('leave',session);returnToTitle();
+}
+function returnToTitle(){
+ forget();state=null;challenge=null;modal='';keys.clear();clearPad();lookPointer=null;setTouchSprint(false);
  history.replaceState(null,'',location.pathname);render();
 }
+socket.on('kicked',({code})=>{
+ if(credentials?.code!==code)return;
+ returnToTitle();notify('ホストによりルームから退出しました');
+});
+function chooseKick(player){
+ kickTarget=player;
+ modal='confirmKick';render();
+}
+let kickTarget;
+
 function tab(next){
  document.querySelectorAll('.tabs button').forEach(el=>el.classList.toggle('active',el.dataset.tab===next));
  $('listTab').hidden=next!=='list';$('create').hidden=next!=='create';$('frontError').textContent='';
@@ -229,7 +241,9 @@ function renderLobby(){
  const roster=$('roster');roster.replaceChildren();
  for(const p of state.players){
    const entry=node('div',undefined,'person'), icon=node('span',marks[p.slot]);icon.style.color=colors[p.slot];
-   entry.append(icon,node('strong',p.name),node('small',!p.online?'再接続待ち':p.id===state.host?'ホスト':p.ready?'準備完了':'待機中'));roster.append(entry);
+   entry.append(icon,node('strong',p.name),node('small',!p.online?'再接続待ち':p.id===state.host?'ホスト':p.ready?'準備完了':'待機中'));
+   if(state.me.id===state.host&&p.id!==state.me.id&&p.online)entry.append(button('キック',()=>chooseKick(p),'secondary kick'));
+   roster.append(entry);
  }
  const host=state.host===state.me.id,me=state.players.find(p=>p.id===state.me.id);
  $('hostSettings').hidden=!host;$('hostImp').value=state.impostors;
@@ -676,10 +690,20 @@ function render(){
    for(const [i,v] of map.vents.entries())if(!near(point(),v,2.5))el.append(button(v.name,()=>{act('vent',{choice:i});modal='';render();},'secondary choice'));
    el.append(button('閉じる',()=>{modal='';render();}));
  });
+ else if(modal==='confirmKick')pane('kick:'+kickTarget.id,el=>{
+   el.append(heading(kickTarget.name),node('p','このプレイヤーをルームから退出させますか？'));
+   const close=()=>{modal=state.phase==='lobby'?'':'pause';render();};
+   el.append(button('キックする',()=>{act('kick',{target:kickTarget.id});close();},'primary'),button('キャンセル',close));
+ });
  else if(modal==='pause')pane('pause',el=>{
    el.append(heading(free?'フリーモード':'メニュー'));
    if(free){el.append(node('p','練習する役職'));rolePicker(el);}
-   else el.append(node('p','オンライン対戦は進行中です。'));
+   else{
+     el.append(node('p','オンライン対戦は進行中です。'));
+     if(state.host===state.me.id)for(const p of state.players.filter(p=>p.online&&p.id!==state.me.id)){
+       el.append(button(p.name+' をキック',()=>chooseKick(p),'secondary choice'));
+     }
+   }
    const actions=node('div',undefined,'actions');
    if(free)actions.append(button('練習をリセット',()=>{resetPractice(state.me.role);modal='';render();}));
    actions.append(button(touch?'PC操作に切替':'スマホ操作に切替',toggleTouch),button('退出',leave),button('戻る',()=>{modal='';render();},'primary'));el.append(actions);
