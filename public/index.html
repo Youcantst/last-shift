@@ -5,13 +5,13 @@
 <meta name="apple-mobile-web-app-title" content="LAST SHIFT">
 <meta name="apple-mobile-web-app-capable" content="yes"><script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script></head>
 <body><div id="world" aria-hidden="true"></div><div id="blackout" hidden></div><div id="effects" aria-hidden="true"></div>
-<header id="top"><div class="brand"><span class="logo">◈</span> LAST SHIFT</div><div class="top-actions"><button class="secondary" id="touchToggle" type="button" aria-pressed="false">スマホ操作</button><span class="live"><i></i><span id="connection">接続中</span></span></div></header>
+<header id="top"><div class="brand"><span class="logo">◈</span> LAST SHIFT</div><div class="top-actions"><button id="modeSwitch" class="secondary" type="button">モード切替 · 1v1</button><button class="secondary" id="touchToggle" type="button" aria-pressed="false">スマホ操作</button><span class="live"><i></i><span id="connection">接続中</span></span></div></header>
 <main id="front" class="front">
 <section class="hero"><div class="eyebrow"><span></span> 軌道基地・ソーシャル推理</div><h1>LAST<br><em>SHIFT<span>.</span></em></h1><p>誰を信じて、この基地を出る？</p><div class="spec">◈ 最大12人 <b></b> 3Dオンライン</div></section>
 <section class="panel menu" aria-label="ルーム選択">
 <div class="tabs"><button data-tab="list" class="active">部屋一覧</button><button data-tab="create">部屋を作る</button></div>
 <label class="field">プレイヤー名<input id="name" maxlength="16" placeholder="名前を入力" autocomplete="nickname"></label>
-<label class="field">キャラクター<select id="suit"></select></label>
+<label class="field">キャラクター<select id="suit"></select></label><div id="avatarCards" class="avatarCards" aria-label="キャラクターの顔と名前"></div>
 <div id="listTab"><div class="sectionline"><strong>公開ルーム</strong><span id="roomCount"></span></div><div id="roomList"></div>
 <form id="join"><label for="code">招待コード</label><div class="inline"><input id="code" maxlength="6" placeholder="6文字のコード" autocomplete="off"><button class="secondary">参加</button></div></form></div>
 <form id="create" hidden><label class="field">部屋名<input id="title" maxlength="30" placeholder="基地の名前（任意）"></label>
@@ -44,5 +44,6 @@
  <p id="micStatus" role="status">マイクをミュート中</p>
  <form method="dialog"><button class="primary">閉じる</button></form>
 </dialog>
+<div id="modeCurtain" hidden><strong>FRAME YARD</strong><span>建築 1v1</span></div>
 <div id="toast" role="status" hidden></div>
 <script src="/socket.io/socket.io.js"></script><script type="module" src="/app.mjs"></script></body></html>

@@ -1,3 +1,6 @@
+import {existsSync} from 'node:fs';
+import {importedSuits,importedOffset} from './public/avatar-library.mjs';
+import {attachDuels} from './duel-server.mjs';
 import {suitIndex} from './public/rules.mjs';
 import {hallSpawn,roomSeat,stages} from './public/deck.mjs';
 import express from 'express';
@@ -8,7 +11,10 @@ import {roles,maxPlayers,jobs,locations,templates,rulesAt,newTasks,taskTarget,dr
 
 const app=express(), http=createServer(app), io=new Server(http,{maxHttpBufferSize:8192});
 app.use('/vendor',express.static('node_modules/three/build'));
+app.use('/avatar-assets',express.static('local-avatars'));
+app.get('/avatar-options',(_req,res)=>res.json(importedSuits.flatMap(({asset},i)=>existsSync('local-avatars/'+asset+'.glb')?[importedOffset+i]:[])));
 app.use(express.static('public'));
+attachDuels(io.of('/duel'));
 const games=new Map();
 const time=()=>Date.now();
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -41,7 +47,7 @@ function view(g,p) {
      const location=waiting||q.alive?q:q.bodyLocation;
      const moving=Math.hypot(q.input.x,q.input.z)>0.01;
      return {id:q.id,name:q.name,slot:q.slot,suit:q.suit,ready:q.ready,online:q.online,x:location?.x??0,z:location?.z??0,angle:location?.angle??0,
-       alive:waiting||q.alive,body:q.body,death:q.death,seat:meetingPhase(g)?q.seat:undefined,emote:meetingPhase(g)?q.emote:undefined,
+       alive:waiting||q.alive,backward:q.input.backward===true,body:q.body,death:q.death,seat:meetingPhase(g)?q.seat:undefined,emote:meetingPhase(g)?q.emote:undefined,
        ally:p.role==='impostor'&&q.role==='impostor',moving:(waiting||q.alive)&&moving,sprinting:(waiting||q.alive)&&moving&&q.input.sprint===true,
        ghost:!waiting&&(p.alive===false||meetingPhase(g))&&q.alive===false?{x:q.x,z:q.z,angle:q.angle,moving,sprinting:moving&&q.input.sprint===true}:undefined};
    }),
@@ -208,7 +214,9 @@ io.on('connection',socket=>{
    if(running(g)&&g.introUntil>now)return respond(cb,null);
    if(req.type==='move'){
      if(moveAllowed(g)&&Number.isFinite(req.x)&&Number.isFinite(req.z)&&Math.hypot(req.x,req.z)<=1.01){
-       p.input={x:req.x,z:req.z,sprint:req.sprint===true};p.lastInput=now;if(Number.isFinite(req.angle))p.angle=Math.atan2(Math.sin(req.angle),Math.cos(req.angle));
+       if(Number.isFinite(req.angle))p.angle=Math.atan2(Math.sin(req.angle),Math.cos(req.angle));
+       const backward=req.x*Math.sin(p.angle)+req.z*Math.cos(p.angle)<-.05;
+       p.input={x:req.x,z:req.z,backward,sprint:req.sprint===true&&!backward};p.lastInput=now;
      }
      return;
    }

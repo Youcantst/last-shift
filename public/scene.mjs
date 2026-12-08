@@ -1,3 +1,4 @@
+import {loadAvatar} from './avatar-model.mjs';
 import {motion} from './motion.mjs';
 import {suits,suitIndex} from './rules.mjs';
 import * as T from 'three';
@@ -397,6 +398,14 @@ export function createScene(stageId=0){
      capsule(.06,.08,0x172b37,0,-.30,.028,elbow);
      limbs.push({leg,knee,ankle,arm,elbow,s});
    }
+   const hiddenSuitMeshes=[];
+   suit.traverse(part=>{if(part.isMesh)hiddenSuitMeshes.push(part);});
+   const appearance={model:null};
+   if(design.asset)loadAvatar(design.asset).then(model=>{
+     if(!root.parent||appearance.spectral)return;
+     for(const part of hiddenSuitMeshes)part.visible=false;
+     suit.add(model.frame);appearance.model=model;
+   }).catch(()=>{});
    const hand=limbs[1].elbow;
    const knife=makeKnife();knife.position.set(0,-.29,.09);hand.add(knife);knife.visible=false;
    const embedded=makeKnife();embedded.position.set(.24,1.59,.02);embedded.rotation.x=Math.PI/2;suit.add(embedded);embedded.visible=false;
@@ -423,7 +432,7 @@ export function createScene(stageId=0){
    banana.visible=false;
    const tag=label(marks[slot]+' '+name,color,true,2.55);tag.position.y=2.5;root.add(tag);tag.visible=!hideTag;
    const speech=label('🔊','#b4ffeb',true,.72);speech.material.depthTest=true;speech.position.y=2.68;speech.visible=false;root.add(speech);
-   return {root,suit,limbs,speech,banana,knife,embedded,digits,energy,residue,tag,name,slot,style,shadow:contact(1.28,.93,0,0,0,root)};
+   return {root,suit,limbs,appearance,speech,banana,knife,embedded,digits,energy,residue,tag,name,slot,style,shadow:contact(1.28,.93,0,0,0,root)};
  }
  const scenePlayers=new Map(), props=[];
  for(const [i,x,z] of [[0,2.5,0],[3,6,0],[4,10,-1],[5,15,-14],[1,-2,-5]]){
@@ -562,6 +571,7 @@ export function createScene(stageId=0){
    for(const material of p.ghostMaterials||[])material.dispose();
  }
  function spectral(p){
+   p.appearance.spectral=true;
    const palette=[0x2977ff,0x8744ff,0xe942bb],ink=[0x1741b4,0x5424a6,0xa32278];
    const tone=p.slot%palette.length;
    const material=new T.MeshStandardMaterial({color:ink[tone],emissive:palette[tone],emissiveIntensity:.34,
@@ -702,7 +712,7 @@ export function createScene(stageId=0){
        p.weight=blend(p.weight,gait,Math.min(1,delta*9));
        p.run=blend(p.run,q.sprinting&&gait?1:0,Math.min(1,delta*8));
        const travel=carriers.has(q.id)?motion.carry:motion.walk;
-       p.stride+=delta*p.weight/blend(travel.seconds,motion.run.seconds,p.run);
+       p.stride+=(q.backward?-1:1)*delta*p.weight/blend(travel.seconds,motion.run.seconds,p.run);
        const idlePhase=ts/(1000*motion.idle.seconds)+q.slot*.143;
        const speechAge=lastSpeech?.speaker===q.sourceId||lastSpeech?.speaker===q.id?now-lastSpeech?.at:Infinity;
        const talking=Number.isFinite(speechAge)?smooth(0,190,speechAge)*(1-smooth(2200,2850,speechAge)):0;
@@ -766,6 +776,7 @@ export function createScene(stageId=0){
            elbow.rotation.x=blend(elbow.rotation.x,-1.18+beat*.28,weight);
          }
        }
+       p.appearance.model?.pose(p.limbs);
      }
      if(isEnergy&&attacker&&victim&&age>=875&&age<1160){
        const source=scenePlayers.get(attacker.id);
@@ -813,7 +824,7 @@ export function createScene(stageId=0){
        const base=sceneHeight(viewPoint.x,viewPoint.z);
        const cutBack=camera.userData.cinematic||camera.userData.third!==thirdPerson;
        direction.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
-       cameraAnchor.set(focus.x,focus.y+1.94,focus.z);
+       cameraAnchor.set(focus.x,focus.y+(thirdPerson?1.70:1.94),focus.z);
        if(thirdPerson){
          const freeAt=distance=>waiting?Math.hypot(focus.x-direction.x*distance,focus.z-direction.z*distance)<11.3:canOccupy(focus.x-direction.x*distance,focus.z-direction.z*distance,.13);
          const fullArm=3.7;

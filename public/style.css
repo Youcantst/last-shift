@@ -69,3 +69,13 @@ body.playing .status { top: max(56px, calc(env(safe-area-inset-top) + 46px)) }
   #waitingBar { top: max(50px, calc(env(safe-area-inset-top) + 42px)) }
   #lobby { padding-top: max(105px, calc(env(safe-area-inset-top) + 94px)) }
 }
+.avatarCards { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-bottom:10px }
+.avatarCards:empty { display:none }
+.avatarCards button { min-width:0; white-space:normal; padding:4px; font-size:10px; line-height:1.18 }
+.avatarCards button[aria-pressed=true] { border-color:var(--aqua); background:#143749 }
+.avatarCards img { display:block; width:100%; aspect-ratio:1; object-fit:cover; border-radius:4px; margin-bottom:4px; background:#1b303f }
+#modeCurtain { position:fixed; inset:0; display:grid; place-content:center; justify-items:center; pointer-events:none; z-index:9; background:#102835; color:#ffe0a5; transform:translateX(105%); transition:transform .64s cubic-bezier(.2,.8,.2,1) }
+#modeCurtain strong { font-size:clamp(40px,12vw,130px); letter-spacing:-.06em }
+.switchingMode #modeCurtain { transform:translateX(0) }
+.switchingMode #front,.switchingMode #top { transform:translateY(110dvh); transition:transform .58s ease-in }
+@media (prefers-reduced-motion:reduce){ #modeCurtain,.switchingMode #front,.switchingMode #top { transition:none } }

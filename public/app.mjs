@@ -129,9 +129,40 @@ function button(txt,fn,cls='secondary'){const el=node('button',txt,cls);el.type=
 function option(sel,value,text){const o=node('option',text);o.value=value;sel.append(o);}
 const suitField=$('suit');
 const selectedSuit=()=>suitIndex(Number(suitField.value));
-suits.forEach(({name},i)=>option(suitField,i,name));
-try{suitField.value=String(suitIndex(Number(localStorage.getItem('shift-suit'))));}catch{}
-suitField.onchange=()=>{try{localStorage.setItem('shift-suit',String(selectedSuit()));}catch{}};
+
+const availableSuits=new Set();
+function restoreSuit(){
+ const stored=Number(localStorage.getItem('shift-suit'));
+ suitField.value=String(availableSuits.has(stored)?stored:0);
+}
+function registerSuit(id){
+ const suit=suits[id];
+ if(!suit||availableSuits.has(id))return;
+ availableSuits.add(id);option(suitField,id,suit.name);
+ if(suit.asset){
+   const card=button(suit.name,()=>{suitField.value=String(id);suitField.dispatchEvent(new Event('change'));});
+   card.dataset.suit=id;
+   const portrait=document.createElement('img');
+   portrait.src='/avatar-assets/'+suit.asset+'.png';portrait.alt='';portrait.loading='lazy';
+   card.prepend(portrait);$('avatarCards').append(card);
+ }
+}
+suits.forEach((suit,i)=>{if(!suit.asset)registerSuit(i);});
+fetch('/avatar-options').then(r=>r.json()).then(ids=>{
+ ids.forEach(registerSuit);restoreSuit();markSuit();
+}).catch(()=>{});
+function markSuit(){
+ for(const card of $('avatarCards').children)card.setAttribute('aria-pressed',String(card.dataset.suit===suitField.value));
+}
+$('modeSwitch').onclick=()=>{
+ if(document.body.classList.contains('switchingMode'))return;
+ const curtain=$('modeCurtain');curtain.hidden=false;
+ requestAnimationFrame(()=>document.body.classList.add('switchingMode'));
+ setTimeout(()=>location.assign('/build-lab/'),670);
+};
+
+try{restoreSuit();}catch{}
+suitField.onchange=()=>{markSuit();try{localStorage.setItem('shift-suit',String(selectedSuit()));}catch{}};
 function notify(text){
  clearTimeout(toastTimer);$('toast').textContent=text;$('toast').hidden=false;
  toastTimer=setTimeout(()=>$('toast').hidden=true,3400);
@@ -455,12 +486,12 @@ setInterval(()=>{
  if(modal||challenge||lobbyDetails||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<2240))x=z=0;
  else yaw+=(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))*.085;
  const scale=Math.max(1,Math.hypot(x,z)), cos=Math.cos(yaw),sin=Math.sin(yaw);
- const sprint=keys.has('ShiftLeft')||keys.has('ShiftRight')||(touch&&touchSprint);
+ const sprint=z<=0&&(keys.has('ShiftLeft')||keys.has('ShiftRight')||(touch&&touchSprint));
  const move={type:'move',x:(-x*cos-z*sin)/scale,z:(x*sin-z*cos)/scale,angle:yaw,sprint};
  if(!free){socket.volatile.emit('act',move);return;}
  const speed=sprint?.282:.18;
  const me=point(), dx=move.x*speed,dz=move.z*speed;
- me.sprinting=sprint;
+ me.sprinting=sprint;me.backward=z>0;
  me.moving=!!(dx||dz);
  me.angle=yaw;
  map.movePlayer(me,dx,dz);

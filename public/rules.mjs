@@ -1,3 +1,4 @@
+import {importedSuits} from './avatar-library.mjs';
 import {stages,stageAt,terminalPoint,localPoint} from './deck.mjs';
 export const maxPlayers=12;
 export const suits=[
@@ -7,6 +8,7 @@ export const suits=[
  {name:'夜間整備員',shell:0x45465e,visor:0x30284b,shape:1},
  {name:'救助隊員',shell:0xc9b67d,visor:0x474030,shape:2},
  {name:'通信士',shell:0x569194,visor:0x173e47,shape:0},
+ ...importedSuits,
 ];
 export const suitIndex=value=>Number.isInteger(value)&&suits[value]?value:0;
 export const roles={agent:'エージェント',seer:'シーア',killer:'キラー',impostor:'インポスター'};
