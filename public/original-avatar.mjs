@@ -71,10 +71,12 @@ export function makeOriginalSuit(suit,design,color,{mat,box,rounded,sphere},skel
      }
      box(.16,.025,.035,color,-.14,1.59,.24,suit,.27);
    }
-   const parts=[...suit.children].filter(part=>part.isMesh);
-   moveParts(head,parts.filter(part=>part.position.y>=1.82),yHead);
-   moveParts(chest,parts.filter(part=>part.position.y<1.82&&part.position.y>=1.15),yChest);
-   moveParts(pelvis,parts.filter(part=>part.position.y<1.15),yRoot);
+   for(const part of [...suit.children]){
+     if(!part.isMesh)continue;
+     if(part.position.y>=1.82)moveParts(head,[part],yHead);
+     else if(part.position.y>=1.15)moveParts(chest,[part],yChest);
+     else moveParts(pelvis,[part],yRoot);
+   }
    for(const s of [-1,1]){
      const side=s>0?'l':'r';
      const leg=skeleton?bone('thigh_'+side,pelvis,s*.17,0,0):new T.Group();

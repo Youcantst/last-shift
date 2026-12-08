@@ -97,7 +97,7 @@ export function attachDuels(io){
      const existing=room.pieces.get(key);
      if(!existing){
        if(piece.remove)return;
-       if(!isBuildInFront({x,z,type:kind,angle:turn},player,.42)||Math.hypot(x-player.x,z-player.z)>9){
+       if(!isBuildInFront({x,y,z,type:kind,angle:turn},player,.42)||Math.hypot(x-player.x,z-player.z)>9){
          socket.emit('duelBuild',{key,remove:true});return;
        }
      }else if(existing.x!==x||existing.y!==y||existing.z!==z||existing.kind!==kind||existing.turn!==turn)return;

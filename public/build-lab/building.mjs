@@ -10,9 +10,17 @@ export const fullMask=type=>type==='roof'?0:(1<<(editGrid(type)**2))-1;
 const snap=value=>Math.floor(value/cellSize)*cellSize+half;
 const material=(color,options={})=>new T.MeshStandardMaterial({color,roughness:.66,side:T.DoubleSide,...options});
 const mats={wall:material(0xa27454),floor:material(0xa89272),ramp:material(0x8e938e),roof:material(0x878eaa)};
-const ghostMaterial=material(0x9ff4ea,{transparent:true,opacity:.42,depthWrite:false});
+const ghostMaterial=material(0x269aff,{emissive:0x1778dc,emissiveIntensity:.38,transparent:true,opacity:.42,depthWrite:false});
 const editMaterial=material(0x218aff,{emissive:0x165cba,emissiveIntensity:.5,transparent:true,opacity:.72,depthWrite:false});
 
+const editSelected=material(0x144573,{transparent:true,opacity:.46,depthWrite:false});
+const editHover=material(0xa1e4ff,{emissive:0x218aff,emissiveIntensity:.45,transparent:true,opacity:.85,depthWrite:false});
+export function showEditCells(group,type,bits,hover){
+ for(const tile of group.children){
+   const index=tile.userData.cell, enabled=!!(bits&(1<<index));
+   tile.material=index===hover?editHover:(type==='roof'?enabled:!enabled)?editSelected:editMaterial;
+ }
+}
 export function validEdit(type,mask){
  const n=editGrid(type),limit=(1<<(n*n))-1;
  if(!Number.isInteger(mask)||mask<0||mask>limit)return false;
@@ -64,14 +72,21 @@ export function createBuild(piece,mode=false){
  for(let i=0;i<n*n;i++){
    if(!edit&&piece.type!=='roof'&&!(piece.mask&(1<<i)))continue;
    const row=Math.floor(i/n),col=i%n,margin=edit?.024:0;
+   let geometry;
    if(piece.type==='wall'){
-     geometries.push(new T.BoxGeometry(size-margin*2,size-margin*2,.17).toNonIndexed().translate(-half+(col+.5)*size,cellSize-(row+.5)*size,0));
-   }else geometries.push(plate(piece.type,row,col,n,piece.mask,margin));
+     const box=new T.BoxGeometry(size-margin*2,size-margin*2,.17);
+     geometry=edit?box:box.toNonIndexed();
+     if(!edit)box.dispose();
+     geometry.translate(-half+(col+.5)*size,cellSize-(row+.5)*size,0);
+   }else geometry=plate(piece.type,row,col,n,piece.mask,margin);
+   if(edit){
+     const mesh=new T.Mesh(geometry,editMaterial);mesh.userData.cell=i;group.add(mesh);
+   }else geometries.push(geometry);
  }
  if(geometries.length){
    const geometry=mergeGeometries(geometries);
    for(const fragment of geometries)fragment.dispose();
-   const mesh=new T.Mesh(geometry,edit?editMaterial:mode?ghostMaterial:mats[piece.type]);
+   const mesh=new T.Mesh(geometry,mode?ghostMaterial:mats[piece.type]);
    mesh.castShadow=mesh.receiveShadow=solid;
    if(solid)mesh.userData.build=piece;
    group.add(mesh);

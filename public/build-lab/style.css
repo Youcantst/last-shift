@@ -7,3 +7,4 @@ body.modeBack #hud,body.modeBack #overlay,body.modeBack #world { transform:trans
 #edit .edit-panel { background:#0d2234dc }
 #backMode { pointer-events:auto; display:inline-flex; align-items:center; min-height:36px; padding:6px 9px; border:1px solid var(--border); border-radius:6px; background:#263238; white-space:nowrap }
 header nav { flex-wrap:wrap; justify-content:flex-end }
+#editTip { position:fixed; z-index:2; top:calc(50% + 30px); left:50%; transform:translateX(-50%); padding:6px 10px; color:#d9f0ff; background:#101e31d9; border-radius:6px; font-size:13px; pointer-events:none; white-space:nowrap }

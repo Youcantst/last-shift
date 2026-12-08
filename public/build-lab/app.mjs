@@ -1,8 +1,8 @@
 import {isBuildInFront} from './build-reach.mjs';
 import {duelClient} from './duel.mjs';
 import {T,scene,camera,renderer,ground,targets,fixed,avatar,ready,applySkin,drawWeapon,sceneryCollision,animateAvatar,duelSkin,showDuel,duelFloor,duelBlocked,duelTargets} from './world.mjs';
-import {shapes,fullMask,editGrid,cellSize,descriptor,createBuild,removeBuild,validEdit,hasSupport,touchesBuild,verticalContact,intersectsBody} from './building.mjs';
-const $=id=>document.getElementById(id), world=$('world'), panel=$('panel'), overlay=$('overlay'), editPanel=$('edit');
+import {shapes,fullMask,showEditCells,cellSize,descriptor,createBuild,removeBuild,validEdit,hasSupport,touchesBuild,verticalContact,intersectsBody} from './building.mjs';
+const $=id=>document.getElementById(id), world=$('world'), panel=$('panel'), overlay=$('overlay');
 const itemDefs={
  ar:{name:'アサルトライフル',short:'AR',rounds:30,damage:32,delay:.127,reload:1.38,range:87,auto:true},
  shotgun:{name:'ポンプショットガン',short:'SG',rounds:5,damage:108,delay:.85,reload:1.5,range:30,auto:false},
@@ -27,7 +27,7 @@ for(const [name,item] of Object.entries(itemDefs))if(item.rounds)ammo[name]=item
 const builds=new Map(), keys=new Set(), damageFx=[], tracers=[];
 const ray=new T.Raycaster(), center=new T.Vector2(), forward=new T.Vector3(), lookAt=new T.Vector3(), tmp=new T.Vector3();
 const worldAxis=new T.Vector3(), shotPoint=new T.Vector3();
-let selected=0, building=false, buildType='wall', turn=0, editor=null, editingPointer=null, showThird=true;
+let selected=0, building=false, buildType='wall', turn=0, editor=null, showThird=true;
 let preview=null, previewKey='', heldBuild=false, nextBuild=0, activeMenu='', bindingKey='', firing=false, firstLock=false, task=null, nextShot=0, hits=0, zoom=false;
 let crouched=false,duelToken='',lastDuelSend=0;
 let last=performance.now(),sim=0,toastTimer,audio;
@@ -127,7 +127,7 @@ function selectBuild(type){
  if(!building)turn=0;
  building=true;buildType=type;task=null;zoom=false;refresh();
 }
-function clearControls(){keys.clear();firing=false;zoom=false;heldBuild=false;}
+function clearControls(){keys.clear();firing=false;zoom=false;heldBuild=false;if(editor)editor.pressed=null;}
 function closeMenu(){overlay.hidden=true;activeMenu='';bindingKey='';clearControls();}
 function openMenu(name){
  if(editor)closeEdit();
@@ -165,7 +165,7 @@ function renderMenu(){
      const o=text('option',name);o.value=id;skin.append(o);
    }
    skin.value=settings.skin;skin.onchange=()=>{settings.skin=skin.value;applySkin(skin.value);store('skin',skin.value);};
-   panel.append(row('マウスを離して編集確定',flag),row('スキンカラー',skin));
+   panel.append(row('左右クリックを離して編集確定',flag),row('スキンカラー',skin));
    for(const [name,label] of Object.entries(labels)){
      const bindButton=button(bindingKey===name?'キー／サイドボタンを押す':keyName(settings.bindings[name]),()=>{bindingKey=name;renderMenu();},'binding');
      bindButton.setAttribute('aria-label',label+'の割り当て '+keyName(settings.bindings[name]));
@@ -206,7 +206,7 @@ function bind(code){
  }
  bindingKey='';renderMenu();refresh();return true;
 }
-function lock(){if(document.pointerLockElement||activeMenu||editor)return;try{world.requestPointerLock()?.catch(()=>{});}catch{}}
+function lock(){if(document.pointerLockElement||activeMenu)return;try{world.requestPointerLock()?.catch(()=>{});}catch{}}
 function aim(max=120,includeTargets=false){
  camera.updateMatrixWorld();
  ray.setFromCamera(center,camera);ray.far=max;
@@ -224,8 +224,9 @@ function reachHit(range){
 function proposed(){
  // Use the player's reach, not the third-person camera's offset.
  const hit=reachHit(7.3);
- const point=hit?.point.clone()||new T.Vector3(player.x+forward.x*4.3,player.y,player.z+forward.z*4.3);
- const hitPiece=hit?.object.userData.build;
+ const atFeet=buildType==='floor'&&forward.y<-.62;
+ const point=atFeet?new T.Vector3(player.x,player.y,player.z):hit?.point.clone()||new T.Vector3(player.x+forward.x*4.3,player.y,player.z+forward.z*4.3);
+ const hitPiece=!atFeet&&hit?.object.userData.build;
  if(hitPiece){
    worldAxis.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
    if(worldAxis.dot(forward)>0)worldAxis.negate();
@@ -236,7 +237,7 @@ function proposed(){
  const quarter=(Math.round(player.yaw/(Math.PI/2))+turn+4)%4;
  const p=descriptor(buildType,point,quarter);
  if(!isBuildInFront(p,player)||Math.hypot(p.x-player.x,p.z-player.z)>8.4||sceneryCollision(p.x,p.y,p.z)||builds.has(p.key)||
-    intersectsBody(p,player.x,player.y,player.z)||!hasSupport(p,builds.values()))return null;
+    !hasSupport(p,builds.values()))return null;
  return p;
 }
 function place(quiet=false){
@@ -254,58 +255,48 @@ function updatePreview(){
  if(preview)scene.add(preview);
 }
 function editMark(){
- const {bits,piece}=editor,roof=piece.type==='roof';
- [...$('grid').children].forEach((box,i)=>{
-   const on=!!(bits&(1<<i));box.classList.toggle('removed',roof?!on:!on);box.textContent=roof?(on?'▲':''):(on?'':'×');
-   box.setAttribute('aria-pressed',String(roof?on:!on));
- });
- $('editMessage').textContent=validEdit(piece.type,bits)?keyName(settings.bindings.edit)+' 確定 · 右クリックでリセット':'残るマスをひとつにつなげてください';
+ const {bits,piece,tint,hover}=editor;
+ showEditCells(tint,piece.type,bits,hover);
+ $('editTip').textContent=validEdit(piece.type,bits)
+   ? settings.auto?'離すと確定 · 右クリックでリセット':keyName(settings.bindings.edit)+' 確定 · 右クリックでリセット'
+   :'残るマスをひとつにつなげてください';
 }
 function startEdit(){
- const piece=reachHit(7.3)?.object.userData.build;
- if(!piece||piece.type==='ramp')return notify('壁・床・屋根に照準を合わせてください');
- const n=editGrid(piece.type),grid=$('grid');
- grid.style.setProperty('--edit-columns',n);
- grid.replaceChildren(...Array.from({length:n*n},(_,i)=>{
-   const cell=button('',()=>{});cell.dataset.index=i;cell.setAttribute('aria-label','マス '+(i+1));return cell;
- }));
+ const hit=aim(12),piece=hit?.object.userData.build;
+ if(!piece||piece.type==='ramp'||Math.hypot(hit.point.x-player.x,hit.point.y-player.y,hit.point.z-player.z)>8.4){
+   return notify('壁・床・屋根に照準を合わせてください');
+ }
  const tint=createBuild(piece,'edit');
  piece.mesh.visible=false;scene.add(tint);
- editor={piece,tint,bits:piece.mask,visited:new Set(),add:false};
- $('editTitle').textContent=shapes[piece.type];editPanel.hidden=false;clearControls();
- if(document.pointerLockElement)document.exitPointerLock();
+ editor={piece,tint,bits:piece.mask,visited:new Set(),add:null,hover:null,pressed:null};
+ $('editTip').hidden=false;clearControls();lock();
  editMark();updatePreview();
 }
-function tileEdit(i){
- if(!editor||editor.visited.has(i))return;editor.visited.add(i);
- if(editor.add)editor.bits|=1<<i;else editor.bits&=~(1<<i);
+function targetEditCell(){
+ if(!editor)return;
+ editor.tint.updateMatrixWorld(true);
+ camera.updateMatrixWorld();
+ ray.setFromCamera(center,camera);ray.far=12;
+ const hit=ray.intersectObjects(editor.tint.children,false)[0],cell=hit?.object.userData.cell??null;
+ if(cell!==editor.hover){editor.hover=cell;editMark();}
+ if(editor.pressed!==0||cell===null||editor.visited.has(cell))return;
+ editor.visited.add(cell);
+ if(editor.add===null)editor.add=!(editor.bits&(1<<cell));
+ if(editor.add)editor.bits|=1<<cell;else editor.bits&=~(1<<cell);
  editMark();
 }
 function closeEdit(){
  if(editor){removeBuild(editor.tint);editor.piece.mesh.visible=true;}
- editor=null;editingPointer=null;editPanel.hidden=true;clearControls();
+ editor=null;$('editTip').hidden=true;clearControls();
 }
 function confirmEdit(){
  if(!editor)return;
  const {piece,bits}=editor;
  if(!validEdit(piece.type,bits)){editMark();return;}
- if(intersectsBody({...piece,mask:bits},player.x,player.y,player.z))return notify('建築に重なる位置では確定できません');
- closeEdit();removeBuild(piece.mesh);piece.mask=bits;scene.add(createBuild(piece));if(duel.state)duel.build(piece);sound('place');lock();
+ closeEdit();removeBuild(piece.mesh);piece.mask=bits;
+ scene.add(createBuild(piece));if(duel.state)duel.build(piece);sound('place');lock();
 }
 function resetEdit(){if(editor){editor.bits=fullMask(editor.piece.type);editMark();}}
-$('grid').addEventListener('pointerdown',e=>{
- const cell=e.target.closest('[data-index]');if(!editor||!cell||e.button!==0)return;
- e.preventDefault();editingPointer=e.pointerId;editor.visited.clear();
- const i=Number(cell.dataset.index);editor.add=!(editor.bits&(1<<i));tileEdit(i);
- $('grid').setPointerCapture(e.pointerId);
-});
-$('grid').addEventListener('pointermove',e=>{
- if(!editor||e.pointerId!==editingPointer)return;
- const cell=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-index]');if(cell)tileEdit(Number(cell.dataset.index));
-});
-$('grid').addEventListener('pointerup',e=>{if(e.pointerId!==editingPointer)return;editingPointer=null;if(settings.auto)confirmEdit();});
-$('grid').addEventListener('pointercancel',()=>{editingPointer=null;});
-$('resetEdit').onclick=resetEdit;$('cancelEdit').onclick=()=>{closeEdit();lock();};$('confirmEdit').onclick=confirmEdit;
 let noiseBuffer;
 function sound(type,kind){
  try{
@@ -387,7 +378,11 @@ function movement(dt){
  const right=Number(keys.has('KeyD'))-Number(keys.has('KeyA')), front=Number(keys.has('KeyW'))-Number(keys.has('KeyS')), length=Math.hypot(front,right)||1;
  const sprint=front>0&&!crouched&&keys.has(settings.bindings.sprint), speed=crouched?2.45:sprint?7.2:4.65, cy=Math.cos(player.yaw),sy=Math.sin(player.yaw);
  const dx=(right*cy-front*sy)/length*speed*dt,dz=(-front*cy-right*sy)/length*speed*dt;
- const wall=(x,z)=>sceneryCollision(x,player.y+.04,z)||(duel.state&&duelBlocked(x,player.y,z)&&(!duelBlocked(player.x,player.y,player.z)||Math.abs(z+10)<Math.abs(player.z+10)))||[...builds.values()].some(p=>intersectsBody(p,x,player.y,z));
+ const wall=(x,z)=>sceneryCollision(x,player.y+.04,z)||(duel.state&&duelBlocked(x,player.y,z)&&(!duelBlocked(player.x,player.y,player.z)||Math.abs(z+10)<Math.abs(player.z+10)))||[...builds.values()].some(p=>{
+   if(!intersectsBody(p,x,player.y,z))return false;
+   const wallDistance=(u,v)=>Math.abs((u-p.x)*Math.sin(p.angle)+(v-p.z)*Math.cos(p.angle));
+   return !intersectsBody(p,player.x,player.y,player.z)||wallDistance(x,z)<=wallDistance(player.x,player.z);
+ });
  if(!wall(player.x+dx,player.z))player.x+=dx;
  if(!wall(player.x,player.z+dz))player.z+=dz;
  const base=duel.state?duelFloor(player.x,player.z):0;
@@ -448,7 +443,7 @@ function visualEffects(){
 function loop(now){
  const dt=Math.min(.033,(now-last)/1000);last=now;sim+=dt;
  const moving=movement(dt);
- toCamera();updatePreview();
+ toCamera();targetEditCell();updatePreview();
  if(heldBuild&&building&&!editor&&!activeMenu&&sim>=nextBuild){nextBuild=sim+.105;place(true);}
  if(task&&sim>=task.until){task.done();task=null;refresh();}
  if(firing&&!building&&!activeMenu&&!editor&&itemDefs[loadout[selected]].auto)shot();
@@ -462,7 +457,7 @@ document.addEventListener('pointerlockchange',()=>{
  if(!firstLock)clearControls();
 });
 document.addEventListener('mousemove',e=>{
- if(document.pointerLockElement!==world||activeMenu||editor)return;
+ if(document.pointerLockElement!==world||activeMenu)return;
  const d=Math.hypot(e.movementX,e.movementY);
  if(!d)return;
  if(firstLock){firstLock=false;return;}
@@ -470,14 +465,29 @@ document.addEventListener('mousemove',e=>{
  player.yaw-=e.movementX*.003;player.pitch=Math.max(-1.12,Math.min(1.12,player.pitch-e.movementY*.0025));
 });
 world.addEventListener('mousedown',e=>{
- if(activeMenu||editor||sideButton(e))return;
+ if(activeMenu||sideButton(e))return;
+ if(editor){
+   if(document.pointerLockElement!==world)lock();
+   if((e.button===0||e.button===2)&&editor.pressed===null){
+     editor.pressed=e.button;editor.visited.clear();editor.add=null;
+     if(e.button===2)resetEdit();else targetEditCell();
+   }
+   return;
+ }
  if(document.pointerLockElement!==world){lock();return;}
  if(building&&settings.bindings.place==='Mouse'+e.button){heldBuild=true;nextBuild=sim+.105;place();return;}
  if(e.button===2&&!building){zoom=true;return;}
  if(e.button===0&&!building){firing=true;shot();}
 });
-addEventListener('mouseup',e=>{if(settings.bindings.place==='Mouse'+e.button)heldBuild=false;if(e.button===0)firing=false;if(e.button===2)zoom=false;});
-document.addEventListener('contextmenu',e=>{e.preventDefault();if(editor)resetEdit();});
+addEventListener('mouseup',e=>{
+ if(editor?.pressed===e.button){
+   const changed=e.button===2||editor.visited.size>0;
+   editor.pressed=null;
+   if(settings.auto&&changed)confirmEdit();
+   return;
+ }
+ if(settings.bindings.place==='Mouse'+e.button)heldBuild=false;if(e.button===0)firing=false;if(e.button===2)zoom=false;});
+document.addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('wheel',e=>{
  if(activeMenu||editor||!e.deltaY)return;
  e.preventDefault();selectItem((selected+Math.sign(e.deltaY)+loadout.length)%loadout.length);
