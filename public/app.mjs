@@ -1,5 +1,5 @@
-import {roles,rooms,colors,marks,locations,jobs,panel,exit,templates,visible,movePlayer,clearAttack,mineAreas,underground,mining,miningAction,applyMining,totalTasks,terminalChallenge} from './rules.mjs';
-import {deckCells,gridSize,hubRadius,roomAt,hallSpawn} from './deck.mjs';
+import {roles,colors,marks,locations,jobs,templates,rulesAt,newTasks,physicalTask,taskTarget,maxPlayers,totalTasks,terminalChallenge} from './rules.mjs';
+import {stages,stageAt,gridSize,hubRadius,hallSpawn,roomSeat} from './deck.mjs';
 import {createScene} from './scene.mjs';
 
 const $=id=>document.getElementById(id);
@@ -7,7 +7,14 @@ const socket=io();
 const front=$('front'),lobby=$('lobby'),hud=$('hud'),overlay=$('overlay'),dialog=$('dialog');
 const field=$('name'),clock=()=>Date.now()+offset;
 let state=null,offset=0,publicRooms=[],credentials,challenge=null,modal='',modeKey='',cut=null,toastTimer,renderToken='',roomListToken='',hudToken='',messageCount=-1,jobSequence=[],audio;
+let map=rulesAt(0),activeStage=0,emoteArm=0,lobbyDetails=false;
 let scene;
+function setStage(id){
+ const next=stageAt(id).id;
+ if(next===activeStage)return;
+ activeStage=next;map=rulesAt(next);
+ scene?.dispose();scene=createScene(next);
+}
 try { scene=createScene(); } catch (err) { console.error(err); notify('3D表示にはWebGL対応のブラウザが必要です'); }
 const keys=new Set();
 let thirdPerson=false;
@@ -42,16 +49,19 @@ function rolePicker(parent){
 }
 function resetPractice(role='agent'){
  const name=field.value.trim()||'プレイヤー';
- state={phase:'play',meeting:0,blackout:0,banana:0,ore:{done:0,veins:[0,0,0]},tasks:rooms.map(()=>({step:0,ready:0})),
+ setStage(0);
+ state={phase:'play',stage:0,meeting:0,blackout:0,banana:0,known:[],tasks:newTasks(),
    me:{id:'local',role,cd:{},used:false},
    players:[{id:'local',name,slot:0,...hallSpawn(4),alive:true},
-     ...[{x:2,z:5},{x:rooms[2].x,z:rooms[2].z},{x:rooms[4].x,z:rooms[4].z}].map((p,i)=>({...p,id:'bot'+i,name:'BOT '+(i+1),slot:i+1,alive:true,online:true}))]};
+     ...[{x:2,z:5},{x:map.rooms[2].x,z:map.rooms[2].z},{x:map.rooms[4].x,z:map.rooms[4].z}].map((p,i)=>({...p,id:'bot'+i,name:'BOT '+(i+1),slot:i+1,alive:true,online:true}))]};
  challenge=null;cut=null;offset=0;modeKey='';yaw=Math.PI;pitch=0;
 }
 $('freeStart').onclick=()=>{if(state)return;free=true;$('toast').hidden=true;keys.clear();resetPractice();render();};
 function practice(type,data){
  const me=point(),now=clock(),target=state.players.find(p=>p.id===data.target);
- if(['lift','pickaxe','mine','deposit'].includes(type))applyMining(me,state.ore,state.me.role,now,data);
+ if(type==='vent'&&map.vents[data.choice])Object.assign(me,map.vents[data.choice]);
+ if(type==='skipTalk')state.phase='vote';
+ if(type==='emote')me.emote=now;
  if(type==='kill'&&target?.alive&&target.id!==me.id){
    if(state.me.used||(state.me.cd.kill||0)>now)return;
    target.alive=false;target.body=true;state.me.cd.kill=now+15000;
@@ -62,18 +72,27 @@ function practice(type,data){
  if(type==='scan'&&target&&!state.me.used){state.me.used=true;notify(target.name+'の役職はエージェントです');}
  if(type==='dark'&&(state.me.cd.dark||0)<=now){state.blackout=now+5000;state.me.cd.dark=now+80000;}
  if(type==='banana'&&(state.me.cd.banana||0)<=now){state.banana=now+10000;state.me.cd.banana=now+90000;}
- if(type==='meeting'){if(target)target.body=false;notify('練習用の通報です');}
+ if(type==='meeting'){
+   state.phase='report';state.phaseAt=now;state.report={name:me.name,id:me.id};
+   state.players.forEach((p,i)=>p.seat=i*3);
+   setTimeout(()=>{
+     if(!free||state.phase!=='report')return;
+     yaw=roomSeat(0).angle;pitch=0;
+     state.phase='talk';state.phaseAt=clock();state.until=clock()+40000;state.eligible=1;state.messages=[];render();
+   },3500);
+ }
  if(type==='escape')notify('脱出地点に到着しました');
  if(type==='task'){
-   const t=state.tasks[data.room];
-   challenge={room:data.room,name:rooms[data.room].jobs[t.step],...terminalChallenge(data.room,t.step,n=>Math.floor(Math.random()*n)),progress:0};
+   const t=map.tasks[data.task],progress=state.tasks[data.task];
+   if(t.type!=='terminal'){physicalTask(t,progress,me);render();return;}
+   challenge={task:data.task,name:t.name,...terminalChallenge(t.room,t.step,n=>Math.floor(Math.random()*n)),progress:0};
    keys.clear();modeKey='';
  }
  if(type==='taskKey'&&challenge){
    if(data.key===challenge.answers[challenge.progress])challenge.progress++;
    else challenge.progress=0;
    if(challenge.progress===challenge.answers.length){
-     if(state.me.role!=='impostor')state.tasks[challenge.room].step++;
+     if(state.me.role!=='impostor')state.tasks[challenge.task].done=true;
      challenge=null;notify('操作完了');
    }
  }
@@ -127,11 +146,14 @@ socket.on('state',value=>{
  const oldPhase=state?.phase;
  const changed=value.phase!==oldPhase;
  state=value;offset=value.now-Date.now();
- if(value.phase==='play'&&(!oldPhase||oldPhase==='lobby')){yaw=value.players.find(p=>p.id===value.me.id)?.angle??Math.PI;pitch=0;}
- if(changed){challenge=null;modal='';keys.clear();modeKey='';messageCount=-1;}
+ if(value.phase==='play'||value.phase==='lobby')setStage(value.stage);
+ if((value.phase==='play'&&(!oldPhase||oldPhase==='arrival'))||(value.phase==='lobby'&&changed)){yaw=value.players.find(p=>p.id===value.me.id)?.angle??Math.PI;pitch=0;}
+ if(changed&&value.phase==='talk'){yaw=roomSeat(value.players.find(p=>p.id===value.me.id)?.seat??0).angle;pitch=0;}
+ if(changed){emoteArm=0;lobbyDetails=false;challenge=null;modal='';keys.clear();modeKey='';messageCount=-1;}
  render();
 });
 socket.on('notice',notify);
+socket.on('ventSound',()=>tone('sabotage'));
 socket.on('challenge',value=>{keys.clear();challenge={...value,progress:0};modeKey='';render();});
 socket.on('taskStatus',value=>{
  if(!challenge)return;
@@ -183,14 +205,14 @@ function renderRooms(){
  if(!publicRooms.length){list.append(node('div','募集中の公開ルームはありません','empty'));return;}
  for(const r of publicRooms){
    const row=button('',()=>enter({mode:'join',code:r.code}),'roomrow');
-   row.append(node('span',r.title),node('span',`${r.count}/8 ・ インポスター${r.impostors}人`));list.append(row);
+   row.append(node('span',r.title),node('span',`${r.count}/${maxPlayers} ・ インポスター${r.impostors}人`));list.append(row);
  }
 }
 function renderLobby(){
  const token=JSON.stringify([state.title,state.public,state.code,state.host,state.impostors,state.players.map(p=>[p.name,p.online,p.ready,p.id])]);
  if(token===renderToken)return;renderToken=token;
  $('privacy').textContent=state.public?'公開ルーム':'非公開ルーム';$('roomTitle').textContent=state.title;$('roomCode').textContent=state.code;
- $('capacity').textContent=`${state.players.length} / 8`;
+ $('capacity').textContent=`${state.players.length} / ${maxPlayers}`;
  const roster=$('roster');roster.replaceChildren();
  for(const p of state.players){
    const entry=node('div',undefined,'person'), icon=node('span',marks[p.slot]);icon.style.color=colors[p.slot];
@@ -199,54 +221,53 @@ function renderLobby(){
  const host=state.host===state.me.id,me=state.players.find(p=>p.id===state.me.id);
  $('hostSettings').hidden=!host;$('hostImp').value=state.impostors;
  $('ready').textContent=host?'ゲーム開始':me.ready?'準備を取り消す':'準備完了';
+ $('lobbyReady').textContent=$('ready').textContent;
+ $('waitingName').textContent=`${state.title}　${state.players.length}/${maxPlayers}`;
 }
 function point(){
  const player=state?.players.find(p=>p.id===state.me.id);
  return player?.ghost?{...player,...player.ghost}:player;
 }
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-function near(a,b,r){return distance(a,b)<r&&visible(a,b);}
+function near(a,b,r){return !!b&&distance(a,b)<r&&map.visible(a,b);}
 function available(){
  const me=point(),now=clock();
  if(!me||state.phase!=='play')return null;
- if(!me.alive){
-   const lift=miningAction(me,state.ore,'impostor',now);
-   return lift?.type==='lift'?{...lift,label:'E　'+lift.label}:null;
- }
- if(state.blackout>now&&state.me.role!=='impostor')return null;
+ if(!me.alive||state.blackout>now&&state.me.role!=='impostor')return null;
  const body=state.players.find(p=>p.body&&near(me,p,2.8));
- if(body){
-   const label=`${body.name}の${body.death?.kind==='energy'?'エネルギー体':'死体'}`;
-   return state.meeting>now?{label:`${label} ・ 会議まで ${Math.ceil((state.meeting-now)/1000)}秒`}:{type:'meeting',target:body.id,label:`E　${label}を通報`};
- }
- const mine=miningAction(me,state.ore,state.me.role,now);
- if(mine)return {...mine,label:mine.type?'E　'+mine.label:mine.label};
- if(near(me,exit,2.7)&&state.ore.done>=mining.quota&&state.tasks.every(t=>t.step===4)&&state.me.role!=='impostor')return {type:'escape',label:'E　脱出する'};
- if(distance(me,{x:0,z:0})<2.6)return state.meeting>now?{label:`会議まで ${Math.ceil((state.meeting-now)/1000)}秒`}:{type:'meeting',label:'E　緊急会議'};
- const i=rooms.findIndex(r=>near(me,panel(r),2.8));
+ if(body)return {type:'meeting',target:body.id,label:`E　${body.name}の死体を通報`};
+ if(state.me.role==='impostor'&&map.vents.some(v=>near(me,v,2.5)))return {type:'openVent',label:'E　ダクト出口を選ぶ'};
+ if(near(me,map.exit,2.7)&&state.tasks.every(t=>t.done)&&state.me.role!=='impostor')return {type:'escape',label:'E　脱出する'};
+ if(distance(me,{x:0,z:0})<2.6)return state.meeting>now?{label:`緊急会議まで ${Math.ceil((state.meeting-now)/1000)}秒`}:{type:'meeting',label:'E　緊急会議'};
+ const i=map.tasks.findIndex((t,i)=>{
+   const p=state.tasks[i];
+   return p&&!p.done&&(!p.carrier||p.carrier===me.id)&&near(me,taskTarget(t,p),2.45);
+ });
  if(i>=0){
-   const t=state.tasks[i];
-   if(t.step===4)return {label:'この部屋のタスクは完了'};
-   if(t.ready>now)return {label:`端末が処理中　${Math.ceil((t.ready-now)/1000)}秒`};
-   return {type:'task',room:i,label:`E　${rooms[i].jobs[t.step]}`};
+   const t=map.tasks[i],p=state.tasks[i];
+   const label=t.type==='carry'?(p.step?'所定の位置に置く':'持ち上げる'):t.type==='valve'?`バルブを開く（${p.step+1}/3）`:t.name;
+   return {type:'task',task:i,label:'E　'+label};
  }
  return null;
 }
 function activity(){
  const me=point();if(!me||state.phase!=='play'||modal||challenge||overlay.hidden===false)return;
  const action=available();
+ if(action?.type==='openVent'){modal='vent';render();return;}
  if(action?.type){const {type,...data}=action;act(type,data);}
 }
 function tryKill(){
  const me=point();
  if(!me?.alive||state.phase!=='play'||modal||challenge||!overlay.hidden)return;
  if(!['killer','impostor'].includes(state.me.role)||(state.me.role==='killer'&&state.me.used))return;
- const target=state.players.filter(p=>p.id!==me.id&&p.alive&&!p.ally&&near(me,p,2.25)&&clearAttack(me,p)&&(Math.sin(yaw)*(p.x-me.x)+Math.cos(yaw)*(p.z-me.z))/Math.max(.1,distance(me,p))>.53).sort((a,b)=>distance(me,a)-distance(me,b))[0];
+ const target=state.players.filter(p=>p.id!==me.id&&p.alive&&!p.ally&&near(me,p,2.25)&&map.clearAttack(me,p)&&(Math.sin(yaw)*(p.x-me.x)+Math.cos(yaw)*(p.z-me.z))/Math.max(.1,distance(me,p))>.53).sort((a,b)=>distance(me,a)-distance(me,b))[0];
  if(target)act('kill',{target:target.id});else notify('相手に近づいてください');
 }
 const canvasArea=$('world');
 const revealing=()=>state?.phase==='play'&&state.introUntil>clock();
-const canLook=()=>state?.phase==='play'&&!revealing()&&!modal&&!challenge;
+const movingPhase=()=>['play','lobby','countdown'].includes(state?.phase);
+const meetingPhase=()=>['talk','vote','result'].includes(state?.phase);
+const canLook=()=>(movingPhase()||meetingPhase())&&!revealing()&&!modal&&!challenge&&!lobbyDetails;
 function look(dx,dy){
  if(!Number.isFinite(dx)||!Number.isFinite(dy))return;
  const distance=Math.hypot(dx,dy);
@@ -289,14 +310,23 @@ canvasArea.addEventListener('pointermove',e=>{
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvasArea.addEventListener(event,e=>{if(lookPointer?.id===e.pointerId)lookPointer=null;});
 const motion=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'];
 addEventListener('keydown',e=>{
- if(e.target.matches?.('input,select,textarea')||state?.phase!=='play')return;
- if(motion.includes(e.code)){e.preventDefault();if(!modal&&!challenge)keys.add(e.code);return;}
- if(e.repeat)return;
- if(e.code==='Escape'){
-   openMenu();return;
+ if(e.target.matches?.('input,select,textarea')||!state)return;
+ if(e.repeat&&['Digit6','Digit7','KeyF','KeyN','Escape','KeyL'].includes(e.code))return;
+ if(meetingPhase()){
+   if(e.code==='Digit6')emoteArm=performance.now()+1100;
+   if(e.code==='Digit7'&&emoteArm>performance.now()){emoteArm=0;act('emote');}
+   if(e.code==='KeyF'&&state.phase==='talk'&&point()?.alive){modal=modal==='speak'?'':'speak';render();}
+   if(e.code==='Escape'&&modal){modal='';render();}
+   return;
  }
+ if(e.code==='KeyL'&&state.phase==='lobby'){lobbyDetails=!lobbyDetails;render();return;}
+ if(!movingPhase())return;
+ if(e.code==='KeyN'&&state.phase==='play'){modal=modal==='map'?'':'map';render();return;}
+ if(motion.includes(e.code)){e.preventDefault();if(!modal&&!challenge)keys.add(e.code);return;}
+ if(e.code==='Escape'){openMenu();return;}
+ if(e.code==='KeyR'){toggleView();return;}
+ if(state.phase!=='play')return;
  if(e.code==='KeyE')activity();
- if(e.code==='KeyR')toggleView();
  if(e.code==='Space'){e.preventDefault();tryKill();}
  if(!point()?.alive||modal||challenge)return;
  if(state.me.role==='impostor'&&e.code==='KeyT'){act('dark');tone('sabotage');}
@@ -305,7 +335,8 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>keys.delete(e.code));
 function openMenu(){
- if(state?.phase!=='play')return;
+ if(!movingPhase())return;
+ if(state.phase==='lobby'){lobbyDetails=!lobbyDetails;render();return;}
  if(challenge){challenge=null;act('cancelTask');}else modal=modal?'':'pause';
  keys.clear();clearPad();modeKey='';render();
 }
@@ -340,10 +371,10 @@ addEventListener('blur',()=>{
  lockMotionPending=document.pointerLockElement===canvasArea;
 });
 setInterval(()=>{
- if(state?.phase!=='play'||revealing()||!point()||(!free&&!socket.connected))return;
+ if(!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return;
  let x=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+pad.x;
  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+pad.z;
- if(modal||challenge||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<2240))x=z=0;
+ if(modal||challenge||lobbyDetails||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<2240))x=z=0;
  else yaw+=(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))*.085;
  const scale=Math.max(1,Math.hypot(x,z)), cos=Math.cos(yaw),sin=Math.sin(yaw);
  const sprint=keys.has('ShiftLeft')||keys.has('ShiftRight')||(touch&&touchSprint);
@@ -354,55 +385,52 @@ setInterval(()=>{
  me.sprinting=sprint;
  me.moving=!!(dx||dz);
  me.angle=yaw;
- movePlayer(me,dx,dz);
+ map.movePlayer(me,dx,dz);
  renderHud();
 },48);
-const mapDeck=document.createElement('canvas');mapDeck.width=mapDeck.height=180;
-const mapDeckCtx=mapDeck.getContext('2d');
-const mapScale=1.83;
-for(const c of deckCells){
- mapDeckCtx.fillStyle=Math.hypot(c.x,c.z)<hubRadius?'#ae9d87':c.room>=0?'#9d8f7d':'#51616a';
- mapDeckCtx.fillRect(90+c.i*gridSize*mapScale,90+c.j*gridSize*mapScale,gridSize*mapScale+.18,gridSize*mapScale+.18);
-}
-function drawMap(me){
- const canvas=$('minimap'),ctx=canvas.getContext('2d');
- const below=underground(me.x), x=n=>90+(n-(below?68:0))*(below?5:mapScale);
- const z=n=>90+(n+(below?17:0))*(below?3.6:mapScale);
- function area(cx,cz,w,d,color){ctx.fillStyle=color;ctx.fillRect(x(cx-w/2),z(cz-d/2),x(cx+w/2)-x(cx-w/2),z(cz+d/2)-z(cz-d/2));}
- ctx.clearRect(0,0,180,180);
- if(below){
-   for(const a of mineAreas)area(a.x,a.z,a.w,a.d,'#4b483f');
-   for(const v of mining.veins)area(v.x,v.z,1,1.4,'#f8ba5e');
-   area(mining.lift.x,mining.lift.z,1,1.4,'#74e8d5');
- }else{
-   ctx.drawImage(mapDeck,0,0);
-   for(const [i,r] of rooms.entries()){
-     const a=panel(r),t=state.tasks[i];area(a.x,a.z,1.7,1.8,t.step===4?'#43454a':t.ready?'#ffc168':'#f5efe8');
-   }
-   for(const v of [mining.tools,mining.depot,mining.surface])area(v.x,v.z,1.4,1.8,'#f8ba5e');
-   area(0,0,1.4,1.8,'#ed7b7d');
+const mapImages=new Map();
+function mapImage(){
+ if(mapImages.has(activeStage))return mapImages.get(activeStage);
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=240;
+ const ctx=canvas.getContext('2d'),scale=2.12;
+ for(const c of stageAt(activeStage).deckCells){
+   ctx.fillStyle=Math.hypot(c.x,c.z)<hubRadius?'#ae9d87':c.room>=0?'#9d8f7d':'#51616a';
+   ctx.fillRect(120+c.i*gridSize*scale,120+c.j*gridSize*scale,gridSize*scale+.18,gridSize*scale+.18);
  }
- ctx.save();ctx.translate(x(me.x),z(me.z));ctx.rotate(-yaw);ctx.fillStyle='white';
+ mapImages.set(activeStage,canvas);return canvas;
+}
+function drawMap(me,canvas=$('minimap')){
+ const ctx=canvas.getContext('2d'),w=canvas.width,scale=w/113,to=n=>w/2+n*scale;
+ ctx.clearRect(0,0,w,w);ctx.drawImage(mapImage(),0,0,w,w);
+ function mark(p,c,size){ctx.fillStyle=c;ctx.fillRect(to(p.x)-size/2,to(p.z)-size/2,size,size);}
+ for(const [i,t] of map.tasks.entries()){
+   const p=state.tasks[i];if(p&&!p.done&&(!p.carrier||p.carrier===me.id))mark(taskTarget(t,p),'#ffcf6e',w>240?6:3);
+ }
+ if(state.me.role==='impostor')for(const v of map.vents)mark(v,'#e38dff',w>240?7:4);
+ ctx.save();ctx.translate(to(me.x),to(me.z));ctx.rotate(-yaw);ctx.fillStyle='white';
  ctx.beginPath();ctx.moveTo(0,6);ctx.lineTo(-4,-4);ctx.lineTo(4,-4);ctx.fill();ctx.restore();
- const here=rooms[roomAt(me.x,me.z)];
- $('position').textContent=below?'地下鉱区':here?.name||(Math.hypot(me.x,me.z)<hubRadius?'中央ホール':Math.hypot(me.x,me.z)>30?'外周連絡路':'放射通路');
-
+ if(w>240){
+   ctx.fillStyle='#f1eee7';ctx.font='11px sans-serif';ctx.textAlign='center';
+   for(const r of map.rooms)ctx.fillText(r.name,to(r.x),to(r.z)-10);
+ }
+ const room=map.rooms[stageAt(activeStage).roomAt(me.x,me.z)];
+ $('position').textContent=room?.name||(Math.hypot(me.x,me.z)<hubRadius?'中央ホール':'連絡通路');
 }
 function renderHud(){
  const me=point(),now=clock(),role=state.me.role,isImpostor=role==='impostor';
  const blackout=state.phase==='play'&&state.blackout>now&&!isImpostor&&(me.alive||(cut?.target===me.id&&now-cut.at<2400));
- $('blackout').hidden=!blackout;
+ $('blackout').hidden=true;
  if(blackout&&(challenge||modal==='scan')){challenge=null;modal='';modeKey='';}
- const done=state.tasks.reduce((a,t)=>a+t.step,0)+state.ore.done;
+ const done=state.tasks.filter(t=>t.done).length;
  const ability=[];
  function cd(key,name,field){const rem=Math.ceil(((state.me.cd?.[field]||0)-now)/1000);ability.push([key,rem>0?`${name} ${rem}秒`:name]);}
  if(me.alive&&isImpostor){cd('左クリック','キル','kill');cd('T','停電','dark');cd('F','バナナ化','banana');}
  if(me.alive&&role==='seer')ability.push(['Q',state.me.used?'鑑定済み':'役職を調べる']);
  if(me.alive&&role==='killer')ability.push(['左クリック',state.me.used?'使用済み':'キル（1回）']);
- const token=JSON.stringify([role,done,me.alive,ability,free,me.load,me.pick]);
+ const token=JSON.stringify([role,done,me.alive,ability,free,state.stage]);
  if(token!==hudToken){
    hudToken=token;$('role').textContent=(free?'フリーモード · ':'')+(roles[role]||'');
-   $('objective').textContent=!me.alive?'幽霊で観戦中 · 船内を移動できます':isImpostor?'エージェント陣営を全員排除':done===totalTasks?'タスク完了・整備室奥の脱出口へ':`基地タスク ${done} / ${totalTasks} ・ 鉱石 ${state.ore.done}/${mining.quota}${me.pick?`（所持 ${me.load||0}）`:''}`;
+   $('objective').textContent=!me.alive?'幽霊で観戦中':isImpostor?'エージェント陣営を全員排除':done===totalTasks?'タスク完了・脱出口へ':`基地タスク ${done} / ${totalTasks}`;
    $('jobProgress').max=totalTasks;$('jobProgress').value=done;
    $('abilities').replaceChildren(...ability.map(([key,value])=>{const el=node('div',undefined,'ability');el.append(node('b',key),value);return el;}));
  }
@@ -432,31 +460,39 @@ function heading(title,timer){
  return row;
 }
 function renderTalk(){
- if(pane('talk',el=>{
-   el.append(heading('会議',true));
-   const log=node('div',undefined,'log');log.id='chatlog';el.append(log);
-   if(!point().alive){el.append(node('p','観戦中'));return;}
+ $('discussionClock').textContent=`会議 ${Math.max(0,Math.ceil((state.until-clock())/1000))}秒`;
+ $('speech').disabled=!point().alive;
+ const remaining=Math.max(0,Math.ceil((state.phaseAt+10000-clock())/1000));
+ $('skipTalk').disabled=remaining>0||state.skipReady||!point().alive;
+ $('skipTalk').textContent=remaining?`スキップまで ${remaining}秒`:`スキップ ${state.skipCount||0}/${state.eligible}`;
+ if(messageCount!==(state.messages||[]).length){
+   messageCount=(state.messages||[]).length;
+   const log=$('chatlog');log.replaceChildren(...(state.messages||[]).map(m=>{const line=node('div');line.append(node('b',m.name),m.text);return line;}));log.scrollTop=log.scrollHeight;
+ }
+ if(modal!=='speak'){overlay.hidden=true;modeKey='';return;}
+ pane('speak',el=>{
+   el.append(heading('発言'));
    const controls=node('div',undefined,'inline'), group=node('select'),row=node('select'), values=node('div',undefined,'inline');
-   group.setAttribute('aria-label','発言の種類');row.setAttribute('aria-label','定型文');
    Object.keys(templates).forEach(k=>option(group,k,k));
    function fill(){
      values.replaceChildren();
-     templates[group.value][Number(row.value)].slice(1).forEach((kind,i)=>{
-       const select=node('select');select.setAttribute('aria-label',({p:'プレイヤー',l:'場所',t:'タスク'})[kind]+(i+1));
+     templates[group.value][Number(row.value)].slice(1).forEach(kind=>{
+       const select=node('select');
        const choices=kind==='p'?state.players.map(p=>[p.id,p.name]):(kind==='l'?locations:jobs).map((v,i)=>[i,v]);
+       if(kind==='l'){
+         const current=locations.indexOf($('position').textContent);
+         if(current>=0)choices.sort((a,b)=>Number(b[0]===current)-Number(a[0]===current));
+       }
        choices.forEach(([id,label])=>option(select,id,label));values.append(select);
      });
    }
    function setRows(){row.replaceChildren();templates[group.value].forEach(([text],i)=>option(row,i,text.replaceAll('{p}','［人］').replaceAll('{t}','［タスク］').replaceAll('{l}','［場所］')));fill();}
-   group.onchange=setRows;row.onchange=fill;setRows();
-   controls.append(group,row);el.append(node('p','定型文を選んで発言'),controls,values);
-   const actions=node('div',undefined,'actions');
-   actions.append(button('発言する',()=>act('chat',{group:group.value,row:Number(row.value),values:[...values.children].map(s=>s.value)}),'primary'));el.append(actions);
- }))messageCount=-1;
- if(messageCount!==state.messages.length){
-   messageCount=state.messages.length;
-   const log=$('chatlog');log.replaceChildren(...state.messages.map(m=>{const line=node('div');line.append(node('b',m.name),m.text);return line;}));log.scrollTop=log.scrollHeight;
- }
+   group.onchange=setRows;row.onchange=fill;setRows();controls.append(group,row);el.append(controls,values);
+   const send=button('発言する',()=>{act('chat',{group:group.value,row:Number(row.value),values:[...values.children].map(s=>s.value)});modal='';render();},'primary');
+   send.id='sendStatement';el.append(send,button('閉じる',()=>{modal='';render();}));
+ });
+ const rest=Math.max(0,Math.ceil(((state.chatAt||0)+8000-clock())/1000));
+ $('sendStatement').disabled=rest>0;$('sendStatement').textContent=rest?`次の発言まで ${rest}秒`:'発言する';
 }
 function renderVote(){
  pane('vote'+(state.vote||''),el=>{
@@ -470,12 +506,10 @@ function renderVote(){
 function renderResult(){
  const c=state.cinema, now=clock();
  if(c.type==='skip'){pane('skip',el=>{el.append(heading('追放なし'),node('p','投票の結果、今回は追放されませんでした。'));});return;}
- const elapsed=now-c.at,beat=elapsed<1250?0:elapsed<4110?1:2;
- const target=state.players.find(p=>p.id===c.target),shooter=state.players.find(p=>p.id===c.shooter);
- pane('result'+beat,el=>{
-   el.append(heading('投票結果'));
-   el.append(node('p',beat===0?`${shooter.name}がエネルギーピストルを発射`:beat===1?`${target.name}がバナナに変身`:`${target.name}は${roles[c.role]}でした（${c.votes}票）`));
- });
+ const elapsed=now-c.at,target=state.players.find(p=>p.id===c.target);
+ if(elapsed<2250||!c.role){overlay.hidden=true;modeKey='';return;}
+ pane('ejectRole',el=>el.append(heading(`${target.name}は${roles[c.role]}`)));
+
 }
 function renderEnd(){
  pane('end',el=>{
@@ -548,25 +582,60 @@ function roleIntro(){
  pane('intro'+role,el=>{
    const [side,mission,equipment]=roleMission[role];
    el.append(node('div',side,'intro-side'),node('h2',roles[role]),node('p',mission),node('div',equipment,'intro-loadout'));
+   if(state.me.allies?.length)el.append(node('p','相方　'+state.me.allies.join('、'),'allyName'));
    const progress=node('div',undefined,'intro-progress');progress.append(node('span'));el.append(progress);
  });
 }
 function render(){
- const inLobby=state?.phase==='lobby',play=!!state&&!inLobby;
- document.body.classList.toggle('playing',play);
+ const inLobby=state?.phase==='lobby',play=state?.phase==='play';
+ const phase=state?.phase;
+ document.body.classList.toggle('playing',!!state);
  document.body.classList.toggle('revealing',revealing());
  document.body.dataset.role=revealing()?state.me.role:'';
- document.body.classList.toggle('exile',state?.phase==='result'&&state.cinema?.type==='eject');
+ document.body.classList.toggle('exile',phase==='result'&&state.cinema?.type==='eject');
  $('touchToggle').setAttribute('aria-pressed',String(touch));
  document.body.classList.toggle('touch',touch);
- front.hidden=!!state;lobby.hidden=!inLobby;hud.hidden=!play||revealing();
+ front.hidden=!!state;lobby.hidden=!(inLobby&&lobbyDetails);hud.hidden=!play||revealing();
+ $('waitingBar').hidden=!inLobby;
+ $('meetingBar').hidden=phase!=='talk';
+ $('phaseBanner').hidden=!['countdown','report'].includes(phase);
+ $('phaseBanner').textContent=phase==='report'?`${state.report.name}が通報した！`:phase==='countdown'?`${stageAt(state.stage).name}　${Math.max(0,Math.ceil((state.until-clock())/1000))}`:'';
+ $('guide').hidden=!state||revealing()||phase==='flight'||phase==='arrival';
+ $('guide').textContent=meetingPhase()?'F 発言　／　6 → 7 エモート':inLobby?'WASD 移動　／　L ルーム設定': 'WASD 移動　／　Shift 走る　／　E 操作　／　N マップ　／　R 視点';
+ $('blackout').hidden=phase!=='arrival';
  if(inLobby)renderLobby();
- if(play)renderHud();else $('blackout').hidden=true;
- if(revealing())roleIntro();
+ if(play)renderHud();
+ if(phase==='arrival')$('blackout').hidden=false;
+ if(phase==='mapVote'){
+   pane('stageVote',el=>{
+     el.append(heading('ステージ投票',true));
+     for(const s of stages){
+       const b=button('',()=>act('mapVote',{choice:s.id}),'secondary stageChoice');
+       b.id='stage'+s.id;b.append(node('strong',s.name),node('small',s.detail),node('span','','tally'));el.append(b);
+     }
+   });
+   for(const s of stages){
+     const b=$('stage'+s.id);b.classList.toggle('active',state.mapVote===s.id);b.querySelector('.tally').textContent=`${state.mapTally[s.id]}票`;
+   }
+ }
+ else if(revealing())roleIntro();
  else if(state?.phase==='talk')renderTalk();
  else if(state?.phase==='vote')renderVote();
  else if(state?.phase==='result')renderResult();
  else if(state?.phase==='end'&&!(cut&&clock()-cut.at<2400&&(cut.attacker===state.me.id||cut.target===state.me.id)))renderEnd();
+ else if(modal==='map'){
+   pane('bigMap',el=>{
+     el.append(heading(stageAt(state.stage).name));const canvas=node('canvas');canvas.id='largeMap';canvas.width=canvas.height=410;el.append(canvas);
+     const snapshot=state.known||[],living=snapshot.filter(p=>p.alive),dead=snapshot.filter(p=>!p.alive);
+     el.append(node('p',`生存 ${living.length}人　／　死亡 ${dead.length}人`),node('p','生存者　'+(living.map(p=>p.name).join('、')||'—')),node('p','死亡者　'+(dead.map(p=>p.name).join('、')||'—')),button('閉じる',()=>{modal='';render();}));
+   });
+   drawMap(point(),$('largeMap'));
+ }
+ else if(modal==='vent')pane('vent',el=>{
+   el.append(heading('ダクト出口'));
+   for(const [i,v] of map.vents.entries())if(!near(point(),v,2.5))el.append(button(v.name,()=>{act('vent',{choice:i});modal='';render();},'secondary choice'));
+   el.append(button('閉じる',()=>{modal='';render();}));
+ });
  else if(modal==='pause')pane('pause',el=>{
    el.append(heading(free?'フリーモード':'メニュー'));
    if(free){el.append(node('p','練習する役職'));rolePicker(el);}
@@ -582,13 +651,19 @@ function render(){
  });
  else if(challenge)renderTask();
  else{overlay.hidden=true;modeKey='';}
- if(!overlay.hidden&&document.pointerLockElement===canvasArea)document.exitPointerLock();
- $('touchControls').hidden=!(touch&&state?.phase==='play'&&overlay.hidden);
+ if((!overlay.hidden||lobbyDetails)&&document.pointerLockElement===canvasArea)document.exitPointerLock();
+ $('touchControls').hidden=!(touch&&movingPhase()&&overlay.hidden&&!lobbyDetails);
  const timer=$('timer');if(timer&&!overlay.hidden)timer.textContent=`${Math.max(0,Math.ceil((state.until-clock())/1000))}秒`;
 }
+$('lobbyOptions').onclick=()=>{lobbyDetails=!lobbyDetails;render();};
+$('lobbyReady').onclick=()=>$('ready').click();
+$('skipTalk').onclick=()=>act('skipTalk');
+$('speech').onclick=()=>{modal=modal==='speak'?'':'speak';render();};
+$('touchMap').onclick=()=>{modal=modal==='map'?'':'map';render();};
 renderRooms();render();
 let prev=performance.now();
 function frame(ts){
+ if(free&&state?.phase==='talk'&&clock()>=state.until){state.phase='play';render();}
  if(!document.hidden)scene?.update(state,ts,Math.min(.05,(ts-prev)/1000),cut,offset,{yaw,pitch,thirdPerson});
  prev=ts;requestAnimationFrame(frame);
 }

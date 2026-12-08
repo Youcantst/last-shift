@@ -22,3 +22,19 @@ body.revealing #dialog p{font-size:clamp(.88rem,1.6vw,1.24rem);color:#fff3e9;mar
 @keyframes mission-in{from{opacity:0;transform:translateX(-20px)}to{opacity:1;transform:translateX(0)}}@keyframes mission-timer{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 @media(max-width:650px){body.revealing #overlay{place-items:end start;padding-bottom:12vh;background:linear-gradient(0deg,#110d18 0%,#110d18bd 31%,transparent 76%)}}
 #touchSprint[aria-pressed=true]{border-color:#e8c58f;color:#ffe3af;background:#4d4135}
+#waitingBar,#meetingBar{position:fixed;z-index:3;background:#101e29de;backdrop-filter:blur(12px);border:1px solid #7cc3d255;border-radius:12px;color:#e9f4f5}
+#waitingBar{right:18px;top:20px;display:flex;align-items:center;gap:10px;padding:10px 13px}
+#waitingBar strong,#meetingBar strong{font-size:.82rem}
+#waitingBar button,#meetingBar button{pointer-events:auto}
+#lobby{background:transparent;justify-items:end;align-items:start;padding:75px 19px 12px;pointer-events:none}
+#lobby .panel{pointer-events:auto;background:#0c1c29ee;max-width:420px}
+#guide{position:fixed;left:21px;top:41%;max-width:145px;z-index:3;pointer-events:none;font-size:12px;font-weight:650;line-height:2.2;color:#fff9;text-shadow:0 1px 6px #081017}
+#phaseBanner{position:fixed;inset:10vh 0 auto;z-index:4;text-align:center;font-weight:900;color:#ecfaff;font-size:clamp(20px,3.4vw,56px);text-shadow:0 3px 18px #07101b;pointer-events:none}
+#meetingBar{bottom:25px;left:22px;width:min(390px,94vw);padding:11px}
+#chatlog{max-height:33vh;overflow:auto;padding:8px 3px;margin:4px 0 7px;border-top:1px solid #9dcbd244;line-height:1.55;font-size:.84rem}
+#chatlog b{display:inline-block;padding-right:7px;color:#8de0ee}
+.stageChoice{display:grid;width:100%;grid-template-columns:1fr auto;text-align:left;gap:2px 10px;margin:8px 0;padding:12px}
+.stageChoice small{grid-column:1;color:#9bb3bf}.stageChoice .tally{grid-column:2;grid-row:1 / span 2;align-self:center}.stageChoice.active{border-color:#7fe5d5;background:#25434a}
+#largeMap{display:block;width:min(410px,75vw);height:auto;margin:auto;background:#0c1927;border-radius:9px}
+.allyName{color:#ffe0a7!important;font-weight:750}
+@media(max-width:620px){#waitingBar{top:7px;right:7px;gap:5px}#waitingBar strong{max-width:105px}#guide{left:9px;max-width:90px;font-size:10px}#meetingBar{bottom:12px;left:8px}}

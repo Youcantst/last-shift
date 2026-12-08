@@ -1,8 +1,9 @@
-import {placements,cover,roomEntrances,onDeck,deckHeight,terminalPoint,surfaceLift,liftArrival,surfaceExit,toolRack,delivery} from './deck.mjs';
-export const roles = { agent:'エージェント', seer:'シーア', killer:'キラー', impostor:'インポスター' };
-export const colors = ['#53dcf7','#f87c72','#b293fb','#65deaa','#f4bf63','#ed89c0','#aabefa','#e3e9f1'];
-export const marks = ['◆','●','▲','✚','★','■','✦','⬟'];
-export const rooms = [
+import {stages,stageAt,terminalPoint,localPoint} from './deck.mjs';
+export const maxPlayers=12;
+export const roles={agent:'エージェント',seer:'シーア',killer:'キラー',impostor:'インポスター'};
+export const colors=['#53dcf7','#f87c72','#b293fb','#65deaa','#f4bf63','#ed89c0','#aabefa','#e3e9f1','#bdc975','#f6a47e','#8bb7bc','#c79594'];
+export const marks=['◆','●','▲','✚','★','■','✦','⬟','◉','✧','◈','◇'];
+const roomInfo = [
   {name:'配電室', color:0xffbd63, x:-12,z:-16, jobs:['配線接続','電圧調整','蓄電池診断','供給系統同期']},
   {name:'通信室', color:0x63d9ff, x:12,z:-16, jobs:['周波数調整','信号符号照合','アンテナ校正','救難信号送信']},
   {name:'温室', color:0x63e4a7, x:-12,z:0, jobs:['灌水調整','種子仕分け','空気循環診断','酸素供給再開']},
@@ -13,42 +14,32 @@ export const rooms = [
   {name:'工具庫', color:0xffad6b, x:12,z:-32, jobs:['在庫棚照合','リフト部品診断','荷重テスト','工具端末認証']},
   {name:'水処理室', color:0x68dceb, x:-12,z:32, jobs:['水路切り替え','流量調整','フィルター診断','浄水供給']},
   {name:'資材庫', color:0xe2ad78, x:12,z:32, jobs:['搬入準備','秤の校正','コンテナ診断','搬送認証']},
-].map((r,i)=>({...r,...placements[i]}));
-export const locations = ['中央ホール','北通路','南通路',...rooms.map(r=>r.name),'外周連絡路','上層斜路','下層斜路','地下鉱区'];
-export const jobs = [...rooms.flatMap(r=>r.jobs),'工具の回収','地下採掘','鉱石の納品'];
-export const exit = surfaceExit;
-export const consolePosition = {x:0,z:0};
-export const panel = terminalPoint;
-export function walkable(x,z) {
- return onDeck(x,z)||mineAreas.some(a=>Math.abs(x-a.x)<a.w/2&&Math.abs(z-a.z)<a.d/2);
-}
-export function visible(a,b) {
-  const samples = Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/0.3);
-  for(let i=1;i<samples;i++) if(!walkable(a.x+(b.x-a.x)*i/samples,a.z+(b.z-a.z)*i/samples)) return false;
-  return true;
-}
-export const mineAreas=[
- {x:68,z:0,w:12,d:9}, {x:68,z:-9,w:5,d:13},
- {x:68,z:-18,w:20,d:9}, {x:76,z:-26,w:5,d:12},
- {x:76,z:-34,w:13,d:10}, {x:60,z:-25,w:5,d:11},
- {x:60,z:-33,w:9,d:10},
+  {name:'予備電源庫',jobs:[]},
+  {name:'送水機械室',jobs:[]},
 ];
-export const underground=x=>x>50;
-export const elevation=(x,z=0)=>underground(x)?-8:deckHeight(x,z);
-export const mining={
- quota:6, capacity:3, tools:toolRack, surface:surfaceLift,
- lift:{x:68,z:2}, depot:delivery,
- veins:[{x:62,z:-17},{x:76,z:-33},{x:61,z:-33}],
-};
+
+export const locations=['中央ホール',...roomInfo.map(r=>r.name),'外周連絡路','分岐通路'];
+export const consolePosition={x:0,z:0};
+export const panel=terminalPoint;
 export const meetingTableRadius=1.65;
 export function roomEquipment(room,index){
+ if(index>=10)return [];
  const width=index===2?.78:1.12;
  return [-1,1].flatMap(side=>[1.4,2.8].map(v=>({side,u:side*(room.rx-1.25),v,width})));
 }
+
+function mapRules(stage){
+ const {cover,roomEntrances,onDeck:walkable,deckHeight:elevation}=stage;
+ const rooms=roomInfo.map((r,i)=>({...r,...stage.placements[i]}));
+ const exit=stage.surfaceExit;
+ function visible(a,b){
+   const samples=Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/.24);
+   for(let i=1;i<samples;i++)if(!walkable(a.x+(b.x-a.x)*i/samples,a.z+(b.z-a.z)*i/samples))return false;
+   return true;
+ }
 const circles=[
  {...consolePosition,radius:meetingTableRadius},
  ...cover.map(p=>({...p,radius:p.radius+.14})),
- ...mining.veins.map(p=>({...p,radius:.87})),
 ];
 function boxCollider(p,w,d,angle=0){
  return {...p,w:w/2,d:d/2,cos:Math.cos(angle),sin:Math.sin(angle)};
@@ -64,8 +55,6 @@ const boxes=[
    return boxCollider({x:entry.x+u*Math.cos(entry.angle),z:entry.z-u*Math.sin(entry.angle)},.24,.34,entry.angle);
  })),
  ...[-1,1].map(side=>boxCollider({x:exit.x+side*1.8,z:exit.z},.33,.65)),
- boxCollider({x:mining.tools.x,z:mining.tools.z-.83},1.82,.42),
- boxCollider({x:mining.depot.x,z:mining.depot.z-.56},1.49,.77),
 ];
 function intersectsProp(x,z,radius){
  if(circles.some(p=>(p.x-x)**2+(p.z-z)**2<(p.radius+radius)**2))return true;
@@ -78,10 +67,10 @@ function intersectsProp(x,z,radius){
  });
 }
 const wallSamples=[[1,0],[-1,0],[0,1],[0,-1],[.707,.707],[.707,-.707],[-.707,.707],[-.707,-.707]];
-export function canOccupy(x,z,radius=.27){
+function canOccupy(x,z,radius=.27){
  return walkable(x,z)&&wallSamples.every(([u,v])=>walkable(x+u*radius,z+v*radius))&&!intersectsProp(x,z,radius);
 }
-export function movePlayer(player,dx,dz){
+function movePlayer(player,dx,dz){
  if(!dx&&!dz)return;
  const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.12));
  for(let i=0;i<steps;i++){
@@ -91,46 +80,43 @@ export function movePlayer(player,dx,dz){
    if(dz&&canOccupy(player.x,z))player.z=z;
  }
 }
-export function clearAttack(a,b){
+function clearAttack(a,b){
  if(!visible(a,b))return false;
  const steps=Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.13);
  for(let i=1;i<steps;i++)if(intersectsProp(a.x+(b.x-a.x)*i/steps,a.z+(b.z-a.z)*i/steps,.035))return false;
  return true;
 }
-export const totalTasks=rooms.length*4+mining.quota;
-export function miningAction(p,ore,role,now){
- const near=point=>Math.hypot(p.x-point.x,p.z-point.z)<2.5&&visible(p,point);
- if(near(mining.surface))return {type:'lift',label:'地下へ降りる'};
- if(near(mining.lift))return {type:'lift',label:'地上へ戻る'};
- if(role==='impostor'||ore.done>=mining.quota)return;
- if(!p.pick&&near(mining.tools))return {type:'pickaxe',label:'つるはしを取る'};
- if(p.load&&near(mining.depot))return {type:'deposit',label:`鉱石を納品する（${p.load}個）`};
- const vein=mining.veins.findIndex(near);
- if(vein<0)return;
- if(!p.pick)return {label:'工具庫でつるはしを取る'};
- if(p.load>=mining.capacity)return {label:'持てるのは3個まで。資材庫へ納品'};
- if(ore.veins[vein]>now)return {label:'鉱脈を調べています…'};
- return {type:'mine',vein,label:p.fracture===vein?'もう一度打って鉱石を回収':'つるはしで鉱脈を打つ'};
+
+ const terminals=rooms.slice(0,10).flatMap((room,i)=>[0,1].map(step=>({
+   name:room.jobs[step],room:i,step,type:'terminal',points:[localPoint(room,step?1.9:-1.9,-2.55)]
+ })));
+ const physical=[
+   {name:'予備バッテリーを配電盤へ運ぶ',type:'carry',item:'バッテリー',points:[localPoint(rooms[10],-.25,.7),localPoint(rooms[0],0,2.8)]},
+   {name:'貨物ケースを格納棚へ運ぶ',type:'carry',item:'貨物ケース',points:[localPoint(rooms[9],0,1.4),localPoint(rooms[5],0,2.6)]},
+   {name:'送水バルブを順に開く',type:'valve',item:'バルブ',points:[localPoint(rooms[11],0,0),localPoint(rooms[8],0,1.2),localPoint(rooms[2],0,1.4)]},
+ ];
+ const tasks=[...terminals,...physical];
+ const vents=[2,4,7,10,11].map(i=>({...localPoint(rooms[i],1.48,1.28),name:rooms[i].name}));
+ return {rooms,exit,walkable,elevation,visible,canOccupy,movePlayer,clearAttack,tasks,vents};
 }
-export function applyMining(p,ore,role,now,req){
- const action=miningAction(p,ore,role,now);
- if(!action?.type||action.type!==req.type)return false;
- if(action.type==='lift'){
-   const to=underground(p.x)?liftArrival:{x:68,z:.5};
-   p.x=to.x;p.z=to.z;
- }else if(action.type==='pickaxe')p.pick=true;
- else if(action.type==='deposit'){
-   ore.done=Math.min(mining.quota,ore.done+p.load);
-   p.load=0;
- }else if(action.type==='mine'){
-   p.swing=now;
-   if(p.fracture===action.vein){
-     p.load=(p.load||0)+1;
-     p.fracture=null;ore.veins[action.vein]=now+1900;
-   }else{
-     p.fracture=action.vein;ore.veins[action.vein]=now+750;
-   }
+const maps=stages.map(mapRules);
+export const rulesAt=id=>maps[stageAt(id).id];
+export const totalTasks=23;
+export const jobs=maps[0].tasks.map(t=>t.name);
+export const taskTarget=(task,progress)=>progress.dropped||task.points[progress.step];
+export function newTasks(){return Array.from({length:totalTasks},()=>({step:0,done:false,carrier:null,dropped:null}));}
+export function dropTask(state,player){
+ for(const task of state.tasks)if(task.carrier===player.id){
+   task.carrier=null;task.step=0;task.dropped={x:player.x,z:player.z};
  }
+}
+export function physicalTask(task,progress,player){
+ if(progress.done||task.type==='terminal'||(progress.carrier&&progress.carrier!==player.id))return false;
+ if(task.type==='carry'){
+   if(!progress.step){progress.step=1;progress.carrier=player.id;progress.dropped=null;return true;}
+   progress.carrier=null;
+ }
+ progress.step++;progress.done=progress.step===task.points.length;
  return true;
 }
 export function terminalChallenge(room,step,random){

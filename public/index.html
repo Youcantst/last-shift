@@ -2,7 +2,7 @@
 <body><div id="world" aria-hidden="true"></div><div id="blackout" hidden></div><div id="effects" aria-hidden="true"></div>
 <header id="top"><div class="brand"><span class="logo">◈</span> LAST SHIFT</div><div class="top-actions"><button class="secondary" id="touchToggle" type="button" aria-pressed="false">スマホ操作</button><span class="live"><i></i><span id="connection">接続中</span></span></div></header>
 <main id="front" class="front">
-<section class="hero"><div class="eyebrow"><span></span> 軌道基地・ソーシャル推理</div><h1>LAST<br><em>SHIFT<span>.</span></em></h1><p>誰を信じて、この基地を出る？</p><div class="spec">◈ 最大8人 <b></b> 3Dオンライン</div></section>
+<section class="hero"><div class="eyebrow"><span></span> 軌道基地・ソーシャル推理</div><h1>LAST<br><em>SHIFT<span>.</span></em></h1><p>誰を信じて、この基地を出る？</p><div class="spec">◈ 最大12人 <b></b> 3Dオンライン</div></section>
 <section class="panel menu" aria-label="ルーム選択">
 <div class="tabs"><button data-tab="list" class="active">部屋一覧</button><button data-tab="create">部屋を作る</button></div>
 <label class="field">プレイヤー名<input id="name" maxlength="16" placeholder="名前を入力" autocomplete="nickname"></label>
@@ -19,12 +19,15 @@
 <form id="rename" class="inline"><input aria-label="新しい名前" maxlength="16" placeholder="新しい名前"><button class="secondary">名前を変更</button></form>
 <div class="lobbyfooter"><button id="leave" class="secondary">退出</button><label id="hostSettings">インポスター <select id="hostImp"><option>1</option><option>2</option></select></label><button id="ready" class="primary"></button></div>
 <div id="lobbyError" class="error" role="status"></div></div></section>
+<aside id="waitingBar" hidden><strong id="waitingName"></strong><button id="lobbyReady" class="primary">準備完了</button><button id="lobbyOptions" class="secondary">ルーム設定</button></aside>
+<div id="phaseBanner" hidden></div><div id="guide" hidden></div>
+<aside id="meetingBar" hidden><strong id="discussionClock"></strong><div id="chatlog" role="log"></div><div class="inline"><button id="speech" class="primary">発言 F</button><button id="skipTalk" class="secondary">スキップ</button></div></aside>
 <section id="hud" hidden><div class="status panel"><div class="eyebrow" id="role"></div><div id="objective"></div><progress id="jobProgress" max="24" value="0"></progress></div>
 <div class="map panel" id="map"><div class="eyebrow">基地マップ</div><canvas id="minimap" width="180" height="180"></canvas><div id="position"></div></div>
 <div class="reticle" aria-hidden="true"></div><div class="abilities" id="abilities"></div><div id="hint" class="hint"></div><div class="keys">WASD 移動 <b>·</b> Shift 走る <b>·</b> マウス／← → 視点 <b>·</b> R 視点切り替え <b>·</b> E 操作 <b>·</b> Esc メニュー</div></section>
 <div id="touchControls" hidden>
  <div id="joystick" aria-label="移動パッド"><span id="stick"></span></div>
- <div id="touchActions"><button id="touchSprint" type="button" aria-pressed="false">走る</button><button id="touchView" type="button">三人称へ</button><button id="touchMenu">メニュー</button><button id="touchKill">キル</button><button id="touchDark">停電</button><button id="touchBanana">バナナ化</button><button id="touchScan">鑑定</button><button id="touchUse">操作</button></div>
+ <div id="touchActions"><button id="touchSprint" type="button" aria-pressed="false">走る</button><button id="touchView" type="button">三人称へ</button><button id="touchMap">マップ</button><button id="touchMenu">メニュー</button><button id="touchKill">キル</button><button id="touchDark">停電</button><button id="touchBanana">バナナ化</button><button id="touchScan">鑑定</button><button id="touchUse">操作</button></div>
 </div>
 <section id="overlay" class="center" hidden><div id="dialog" class="panel dialog"></div></section>
 <div id="toast" role="status" hidden></div>
