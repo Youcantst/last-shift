@@ -1,4 +1,5 @@
-import {loadAvatar} from '../avatar-model.mjs';
+import {motion} from '../motion.mjs';
+import {loadAvatar,createRig} from '../avatar-model.mjs';
 import {suits} from '../rules.mjs';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -105,18 +106,16 @@ const shadow=ringShadow();
 const proxy=new T.Group();avatar.add(proxy);box(.52,.83,.36,0x344f49,0,1.18,0,proxy);box(.42,.41,.43,0xd2a979,0,1.79,0,proxy);
 for(const x of [-.14,.14])box(.18,.80,.22,0x65796b,x,.43,0,proxy);
 const weapon=new T.Group();weapon.position.set(.34,1.31,-.07);avatar.add(weapon);
-let mixer,hand,actions={},playing=null,styleAvatar=null,runner=null,equipTime=1,skin='sage';
-const handPoint=new T.Vector3();
+let baseRig,styleAvatar=null,runner=null,equipTime=1,skin='sage';
+
 const palettes={sage:0x64897a,copper:0xb26e4d,slate:0x616e8e};
 const ready=new GLTFLoader().loadAsync(new URL('./assets/runner.glb',import.meta.url).href).then(({scene:model,animations})=>{
  model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.material=o.material.clone();}});
- hand=model.getObjectByName('hand_r');
  model.rotation.y=Math.PI;
- runner=model;avatar.add(model);if(styleAvatar)runner.visible=false;mixer=new T.AnimationMixer(model);
- actions=Object.fromEntries(animations.map(c=>[c.name,mixer.clipAction(c)]));
- for(const name of ['Jump','Hit'])if(actions[name]){actions[name].setLoop(T.LoopOnce,1);actions[name].clampWhenFinished=true;}
+ avatar.add(model);runner=model;baseRig=createRig(model);
+ if(styleAvatar)runner.visible=false;
  proxy.visible=false;applySkin(skin);
- return Object.keys(actions);
+ return animations.map(clip=>clip.name);
 }).catch(e=>{console.warn('Animation asset could not load',e);return [];});
 function applySkin(name){
  skin=name;
@@ -135,12 +134,14 @@ export async function duelSkin(id){
    proxy.visible=false;
  }catch{}
 }
+let foreGrip=-.34;
 function drawWeapon(kind){
  for(const o of [...weapon.children]){weapon.remove(o);o.geometry.dispose();}
  equipTime=0;
  const styles={ar:[.74,.145,0x697d67],shotgun:[.91,.145,0xa56e49],sniper:[1.20,.14,0x677c93],smg:[.49,.16,0x726486]};
  if(!styles[kind])return;
- const [length,h,color]=styles[kind],steel=0x283842,rail=0x3c4a50;
+ const [length,h,color]=styles[kind];foreGrip=-length*.34;
+ const steel=0x283842,rail=0x3c4a50;
  function tube(radius,depth,y,z,tint=steel){
    const m=new T.Mesh(new T.CylinderGeometry(radius,radius,depth,12),material(tint));
    m.rotation.x=Math.PI/2;m.position.set(0,y,z);weapon.add(m);
@@ -166,40 +167,53 @@ function sceneryCollision(x,y,z){
  if(Math.abs(x)>29.30||z>9.3||z< -37.25)return true;
  return obstacles.some(o=>y<o.h&&Math.abs(x-o.x)<o.w+.27&&Math.abs(z-o.z)<o.d+.27);
 }
+let locomotion='idle',motionClock=0,lastGrounded=true;
+let poseOffsets=null,lastPose=null,blendAge=1;
+const gripLeft=new T.Vector3(),gripRight=new T.Vector3();
+const lowerBody=['idle','walk','run','crouchIdle','crouchWalk'];
+function sample(clip,t,loop){
+ const duration=Math.max(.001,clip.seconds);
+ const position=(loop?(t/duration%1+1)%1:T.MathUtils.clamp(t/duration,0,1))*(clip.frames.length-1);
+ const a=Math.floor(position),b=Math.min(a+1,clip.frames.length-1);
+ return clip.frames[a].map((angle,i)=>T.MathUtils.lerp(angle,clip.frames[b][i],position-a));
+}
 function animateAvatar(player,dt,thirdPerson,move,sprint,buildMode,backward,crouched){
+ const rig=styleAvatar||baseRig,model=styleAvatar?.frame||runner;
  avatar.position.set(player.x,player.y,player.z);avatar.rotation.y=player.yaw;
- avatar.visible=thirdPerson;weapon.visible=!buildMode;
+ avatar.visible=thirdPerson;weapon.visible=!buildMode&&weapon.children.length>0;
  shadow.position.set(player.x,player.y+.03,player.z);
- if(!mixer)return;
- const name=!player.grounded?'Jump':move?(sprint?'Run':'Walk'):'Idle';
- if(name!==playing&&actions[name]){
-   if(playing)actions[playing].fadeOut(.14);
-   actions[name].reset().fadeIn(.14).play();if(backward&&name==='Walk')actions[name].time=actions[name].getClip().duration;playing=name;
- }
- if(actions[name])actions[name].setEffectiveTimeScale(backward&&name==='Walk'?-1:crouched?.73:1);
- mixer.update(dt);
- equipTime=Math.min(1,equipTime+dt*2.25);
- if(styleAvatar){
-   const stride=Math.sin(performance.now()*.009*(backward?-1:1));
-   const draw=Math.sin(equipTime*Math.PI);
-   styleAvatar.pose([-1,1].map(s=>({
-     leg:{rotation:{x:move?stride*s*.45:0}},knee:{rotation:{x:move?Math.max(0,stride*s)*.45:0}},ankle:{rotation:{x:0}},
-     arm:{rotation:{x:-.8-draw*1.7,z:s*(.15+draw*.44)}},elbow:{rotation:{x:-.75-draw*.78}},
-   })));
- }else if(equipTime<1){
-   for(const side of ['l','r']){
-     const upper=runner?.getObjectByName('upperarm_'+side),lower=runner?.getObjectByName('lowerarm_'+side);
-     if(upper&&lower){upper.rotateX(-Math.sin(equipTime*Math.PI)*1.25);lower.rotateX(-Math.sin(equipTime*Math.PI)*.92);}
-   }
- }
- if(hand&&weapon.visible){
+ if(!rig)return;
+ let next=crouched?(move?'crouchWalk':'crouchIdle'):move?(sprint?'run':'walk'):'idle';
+ if(!player.grounded)next=lastGrounded?'takeoff':locomotion==='takeoff'&&motionClock<.92*motion.takeoff.seconds?'takeoff':'air';
+ else if(!lastGrounded||locomotion==='land'&&motionClock<.20)next='land';
+ lastGrounded=player.grounded;
+ if(next!==locomotion){poseOffsets=lastPose;blendAge=0;motionClock=0;locomotion=next;}
+ blendAge=Math.min(1,blendAge+dt/(next==='land'?.10:.16));
+ const looping=lowerBody.includes(next)||next==='air';
+ motionClock+=dt*(backward&&looping&&move?-1:1);
+ const target=sample(motion[next]||motion.idle,motionClock,looping);
+ const channels=target.map((a,i)=>poseOffsets?T.MathUtils.lerp(poseOffsets[i],a,blendAge):a);
+ lastPose=channels;
+ model.position.y=T.MathUtils.lerp(model.position.y,crouched&&player.grounded?-.25:0,Math.min(1,dt*12));
+ equipTime=Math.min(1,equipTime+dt*1.8);
+ const reach=T.MathUtils.smoothstep(equipTime,0,.28),over=T.MathUtils.smoothstep(equipTime,.28,.60),settle=T.MathUtils.smoothstep(equipTime,.56,1);
+ // The handle starts behind the neck, travels above the shoulder, then settles in the firing grip.
+ const raised=.22*Math.sin(Math.PI*over);
+ weapon.position.set(T.MathUtils.lerp(.09,.27,settle),
+   T.MathUtils.lerp(1.66+.29*reach+raised,crouched?1.05:1.37,settle),
+   T.MathUtils.lerp(.30-.16*over,-.42,settle));
+ weapon.rotation.set(T.MathUtils.lerp(-.76+over*1.14,0,settle),0,T.MathUtils.lerp(-.27,0,settle));
+ rig.pose([-1,1].map((s,i)=>{
+   const j=i*6;
+   return {leg:{rotation:{x:channels[j]}},knee:{rotation:{x:channels[j+1]}},ankle:{rotation:{x:channels[j+2]}},
+     arm:{rotation:{x:weapon.visible?-.68-reach*(1-settle)*1.12:channels[j+3],z:weapon.visible?s*(.21+reach*(1-settle)*.48):channels[j+5]*.68}},
+     elbow:{rotation:{x:weapon.visible?-1.02:channels[j+4]}}};
+ }));
+ if(weapon.visible){
    avatar.updateMatrixWorld(true);
-   avatar.worldToLocal(hand.getWorldPosition(handPoint));
-   weapon.position.copy(handPoint);
-   weapon.position.y+=.025;
-   if(styleAvatar)weapon.position.set(.31,1.36,-.29);
-   const draw=Math.sin(equipTime*Math.PI);
-   weapon.position.y+=draw*.46;weapon.position.z+=draw*.62;weapon.rotation.x=draw*-1.35;
+   weapon.localToWorld(gripLeft.set(-.036,-.02,foreGrip));
+   weapon.localToWorld(gripRight.set(.018,-.095,.052));
+   rig.handsTo([gripLeft,gripRight]);
  }
 }
 export {T,scene,camera,renderer,ground,targets,fixed,avatar,ready,applySkin,drawWeapon,sceneryCollision,animateAvatar};

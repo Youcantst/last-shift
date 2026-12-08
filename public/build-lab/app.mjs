@@ -1,6 +1,6 @@
 import {duelClient} from './duel.mjs';
 import {T,scene,camera,renderer,ground,targets,fixed,avatar,ready,applySkin,drawWeapon,sceneryCollision,animateAvatar,duelSkin,showDuel,duelFloor,duelBlocked,duelTargets} from './world.mjs';
-import {shapes,fullMask,descriptor,createBuild,validEdit,floorAt,intersectsBody} from './building.mjs';
+import {shapes,fullMask,editGrid,cellSize,descriptor,createBuild,removeBuild,validEdit,hasSupport,touchesBuild,verticalContact,intersectsBody} from './building.mjs';
 const $=id=>document.getElementById(id), world=$('world'), panel=$('panel'), overlay=$('overlay'), editPanel=$('edit');
 const itemDefs={
  ar:{name:'アサルトライフル',short:'AR',rounds:30,damage:32,delay:.127,reload:1.38,range:87,auto:true},
@@ -13,11 +13,13 @@ const itemDefs={
  splash:{name:'チャグスプラッシュ',short:'チャグ',either:20,consume:.25},
  fish:{name:'スラープフィッシュ',short:'フィッシュ',either:40,consume:.8},
 };
-const defaultBindings={wall:'KeyQ',floor:'KeyC',ramp:'KeyV',roof:'KeyX',place:'Mouse0',build:'KeyB',rotate:'KeyR',edit:'KeyF',confirm:'Enter',reset:'KeyG',reload:'KeyT',camera:'KeyZ',jump:'Space',sprint:'ShiftLeft'};
-const labels={wall:'壁',floor:'床',ramp:'階段',roof:'屋根',place:'設置',build:'建築の切り替え',rotate:'建築回転',edit:'編集開始',confirm:'編集確定',reset:'編集リセット',reload:'リロード',camera:'視点切替',jump:'ジャンプ',sprint:'ダッシュ'};
+const defaultBindings={wall:'KeyQ',floor:'KeyC',ramp:'KeyV',roof:'KeyX',place:'Mouse0',build:'KeyB',rotate:'KeyR',edit:'KeyG',confirm:'KeyG',reset:'Mouse2',reload:'KeyT',camera:'KeyZ',jump:'Space',sprint:'ShiftLeft'};
+const labels={wall:'壁',floor:'床',ramp:'階段',roof:'屋根',place:'設置',build:'建築の切り替え',rotate:'建築回転',edit:'編集開始・確定',reload:'リロード',camera:'視点切替',jump:'ジャンプ',sprint:'ダッシュ'};
 const useStorage=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('frame-yard-'+key))??fallback;}catch{return fallback;}};
 const store=(k,v)=>{try{localStorage.setItem('frame-yard-'+k,JSON.stringify(v));}catch{}};
-const settings={bindings:{...defaultBindings,...useStorage('keys',{})},auto:useStorage('auto',true),skin:useStorage('skin','sage')};
+const savedKeys=useStorage('keys',{});
+if(!useStorage('edit-v2',false)){Object.assign(savedKeys,{edit:'KeyG',confirm:'KeyG',reset:'Mouse2'});store('keys',savedKeys);store('edit-v2',true);}
+const settings={bindings:{...defaultBindings,...savedKeys},auto:useStorage('auto-v2',false),skin:useStorage('skin','sage')};
 const player={x:0,y:0,z:3,yaw:0,pitch:-.14,vy:0,grounded:true,health:100,shield:100};
 const loadout=['ar','shotgun','sniper','smg','mini'], ammo={};
 for(const [name,item] of Object.entries(itemDefs))if(item.rounds)ammo[name]=item.rounds;
@@ -25,7 +27,7 @@ const builds=new Map(), keys=new Set(), damageFx=[], tracers=[];
 const ray=new T.Raycaster(), center=new T.Vector2(), forward=new T.Vector3(), lookAt=new T.Vector3(), tmp=new T.Vector3();
 const worldAxis=new T.Vector3(), shotPoint=new T.Vector3();
 let selected=0, building=false, buildType='wall', turn=0, editor=null, editingPointer=null, showThird=true;
-let preview=null, previewKey='', activeMenu='', bindingKey='', firing=false, firstLock=false, task=null, nextShot=0, hits=0, zoom=false;
+let preview=null, previewKey='', heldBuild=false, nextBuild=0, activeMenu='', bindingKey='', firing=false, firstLock=false, task=null, nextShot=0, hits=0, zoom=false;
 let crouched=false,duelToken='',lastDuelSend=0;
 let last=performance.now(),sim=0,toastTimer,audio;
 const names=Object.keys(shapes);
@@ -65,12 +67,12 @@ const duel=duelClient({
      if(activeMenu==='duel'||value?.phase==='result')openMenu('duel');
    }
  },
- reset(){for(const p of builds.values())p.mesh.removeFromParent();builds.clear();
+ reset(){for(const p of builds.values())removeBuild(p.mesh);builds.clear();
    pendingDuelReset=true;
  },
  hit({amount,shield,x,y,z}){hits++;damageEffect(new T.Vector3(x,y,z),amount,shield);refresh();},
  build(data){
-   builds.get(data.key)?.mesh.removeFromParent();builds.delete(data.key);
+   removeBuild(builds.get(data.key)?.mesh);builds.delete(data.key);
    if(data.remove)return;
    const piece={key:data.key,type:data.kind,x:data.x,y:data.y,z:data.z,angle:data.turn,mask:data.bits,hp:235};
    scene.add(createBuild(piece));builds.set(piece.key,piece);
@@ -124,7 +126,7 @@ function selectBuild(type){
  if(!building)turn=0;
  building=true;buildType=type;task=null;zoom=false;refresh();
 }
-function clearControls(){keys.clear();firing=false;zoom=false;}
+function clearControls(){keys.clear();firing=false;zoom=false;heldBuild=false;}
 function closeMenu(){overlay.hidden=true;activeMenu='';bindingKey='';clearControls();}
 function openMenu(name){
  if(editor)closeEdit();
@@ -156,7 +158,7 @@ function renderMenu(){
    panel.append(columns);
  }else{
    const flag=document.createElement('input');flag.type='checkbox';flag.checked=settings.auto;
-   flag.onchange=()=>{settings.auto=flag.checked;store('auto',settings.auto);};
+   flag.onchange=()=>{settings.auto=flag.checked;store('auto-v2',settings.auto);};
    const skin=document.createElement('select');
    for(const [id,name] of [['sage','セージ'],['copper','コッパー'],['slate','スレート']]){
      const o=text('option',name);o.value=id;skin.append(o);
@@ -178,7 +180,7 @@ function renderMenu(){
  const controls=text('div',undefined,'actions');
  if(activeMenu==='settings'){
    controls.append(button('初期キーに戻す',()=>{settings.bindings={...defaultBindings};store('keys',settings.bindings);renderMenu();refresh();}));
-   controls.append(button('建築を全消去',()=>{for(const p of builds.values())scene.remove(p.mesh);builds.clear();notify('建築を消去しました');closeMenu();lock();}));
+   controls.append(button('建築を全消去',()=>{for(const p of builds.values())removeBuild(p.mesh);builds.clear();notify('建築を消去しました');closeMenu();lock();}));
  }else if(activeMenu==='intro')controls.append(button('操作設定',()=>openMenu('settings')));
  if(activeMenu==='armory'&&!duel.state)controls.append(button('体力・シールドを減らす',()=>{player.health=55;player.shield=15;refresh();closeMenu();lock();}));
  controls.append(exit);panel.append(controls);
@@ -186,20 +188,20 @@ function renderMenu(){
 function bind(code){
  const action=bindingKey;
  if(!action)return false;
- if(['Escape','Tab','KeyW','KeyA','KeyS','KeyD','Digit1','Digit2','Digit3','Digit4','Digit5'].includes(code)){
-   bindingKey='';renderMenu();notify('移動・メニュー・装備のキーは固定です');return true;
+ if(['Escape','Tab','KeyW','KeyA','KeyS','KeyD'].includes(code)){
+   bindingKey='';renderMenu();notify('移動とメニューのキーは固定です');return true;
  }
  if((code==='Mouse0'||code==='Mouse2')&&action!=='place')return true;
  if(!code.startsWith('Mouse')||Object.hasOwn(mouseNames,code)){
    const previous=settings.bindings[action];
-   const other=Object.keys(settings.bindings).find(k=>k!==action&&settings.bindings[k]===code);
+   const other=Object.keys(settings.bindings).find(k=>k!==action&&k!=='confirm'&&k!=='reset'&&settings.bindings[k]===code);
    if(other){
      const setup=defaultBindings[other];
      const usable=previous&&(other==='place'||(previous!=='Mouse0'&&previous!=='Mouse2'));
      const unusedDefault=!Object.entries(settings.bindings).some(([k,value])=>k!==action&&k!==other&&value===setup);
      settings.bindings[other]=usable?previous:unusedDefault?setup:null;
    }
-   settings.bindings[action]=code;store('keys',settings.bindings);
+   settings.bindings[action]=code;if(action==='edit')settings.bindings.confirm=code;store('keys',settings.bindings);
  }
  bindingKey='';renderMenu();refresh();return true;
 }
@@ -211,48 +213,65 @@ function aim(max=120,includeTargets=false){
  if(includeTargets)objects.push(...(duel.state&&duel.state.phase!=='lobby'?duelTargets():targets.filter(t=>!t.reset).map(t=>t.root)));
  return ray.intersectObjects(objects,true)[0];
 }
+function reachHit(range){
+ const origin=new T.Vector3(player.x,player.y+(crouched?1.12:1.54),player.z);
+ ray.set(origin,forward);ray.far=range;
+ const meshes=[ground,...fixed,...[...builds.values()].map(p=>p.mesh)];
+ for(const mesh of meshes)mesh.updateMatrixWorld(true);
+ return ray.intersectObjects(meshes,true)[0];
+}
 function proposed(){
- const hit=aim(25), actor=new T.Vector3(player.x,player.y+1.3,player.z);
- if(!hit&&Math.abs(forward.y)<.02)return null;
- const point=hit?.point.clone()||actor.addScaledVector(forward,8);
- if(hit?.object.userData.build){
-   const hitPiece=hit.object.userData.build;
+ // Use the player's reach, not the third-person camera's offset.
+ const hit=reachHit(7.3);
+ const point=hit?.point.clone()||new T.Vector3(player.x+forward.x*4.3,player.y,player.z+forward.z*4.3);
+ const hitPiece=hit?.object.userData.build;
+ if(hitPiece){
    worldAxis.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
    if(worldAxis.dot(forward)>0)worldAxis.negate();
-   if(hitPiece.type==='wall'&&buildType==='wall'&&Math.abs(point.y-hitPiece.y-3)<.18)point.y=hitPiece.y+3.04;
-   else if(hitPiece.type!=='wall'&&buildType==='floor'&&worldAxis.y>.6)point.y=hitPiece.y+3.02;
-   else point.addScaledVector(worldAxis,.1);
+   if(hitPiece.type==='wall'&&buildType==='wall'&&point.y>hitPiece.y+cellSize-.34)point.y=hitPiece.y+cellSize+.03;
+   else point.addScaledVector(worldAxis,.10);
  }
- if(Math.hypot(point.x-player.x,point.z-player.z)>19||Math.abs(point.x)>28.4||point.z< -36.2||point.z>8.2)return null;
- const quarter=(Math.round(player.yaw/(Math.PI/2))+turn)%4;
- const p=descriptor(buildType,point,(quarter+4)%4);
- if(sceneryCollision(p.x,p.y,p.z)||builds.has(p.key)||intersectsBody(p,player.x,player.y,player.z))return null;
+ if(Math.abs(point.x)>28.4||point.z< -36.2||point.z>8.2)return null;
+ const quarter=(Math.round(player.yaw/(Math.PI/2))+turn+4)%4;
+ const p=descriptor(buildType,point,quarter);
+ if(Math.hypot(p.x-player.x,p.z-player.z)>8.4||sceneryCollision(p.x,p.y,p.z)||builds.has(p.key)||
+    intersectsBody(p,player.x,player.y,player.z)||!hasSupport(p,builds.values()))return null;
  return p;
 }
-function place(){
+function place(quiet=false){
  const p=proposed();
  if(duel.state&&duel.state.phase!=='lobby'&&(duel.state.phase!=='fight'||mySide<0))return;
- if(!p)return notify('その位置には建築できません');
+ if(!p){if(!quiet)notify('その位置には建築できません');return;}
  if(builds.size>=340)return notify('建築数の上限です。設定から全消去できます');
  scene.add(createBuild(p));builds.set(p.key,p);if(duel.state)duel.build(p);sound('place');updatePreview();
 }
 function updatePreview(){
  const p=building&&!editor&&!activeMenu?proposed():null;
  if((p?.key||'')===previewKey)return;
- if(preview)scene.remove(preview);
+ if(preview)removeBuild(preview);
  preview=p?createBuild(p,true):null;previewKey=p?.key||'';
  if(preview)scene.add(preview);
 }
 function editMark(){
- const bits=editor.bits;
- [...$('grid').children].forEach((box,i)=>{const removed=!(bits&(1<<i));box.classList.toggle('removed',removed);box.textContent=removed?'×':'·';box.setAttribute('aria-pressed',String(removed));});
- $('editMessage').textContent=validEdit(bits)?(settings.auto?'離すと確定':'確定キーで適用'):'残るマスをひとつにつなげてください';
+ const {bits,piece}=editor,roof=piece.type==='roof';
+ [...$('grid').children].forEach((box,i)=>{
+   const on=!!(bits&(1<<i));box.classList.toggle('removed',roof?!on:!on);box.textContent=roof?(on?'▲':''):(on?'':'×');
+   box.setAttribute('aria-pressed',String(roof?on:!on));
+ });
+ $('editMessage').textContent=validEdit(piece.type,bits)?keyName(settings.bindings.edit)+' 確定 · 右クリックでリセット':'残るマスをひとつにつなげてください';
 }
 function startEdit(){
- const p=aim(19)?.object.userData.build;
- if(!p)return notify('建築物に照準を合わせてください');
- editor={piece:p,bits:p.mask,visited:new Set(),add:false};
- $('editTitle').textContent=shapes[p.type];editPanel.hidden=false;clearControls();
+ const piece=reachHit(7.3)?.object.userData.build;
+ if(!piece||piece.type==='ramp')return notify('壁・床・屋根に照準を合わせてください');
+ const n=editGrid(piece.type),grid=$('grid');
+ grid.style.setProperty('--edit-columns',n);
+ grid.replaceChildren(...Array.from({length:n*n},(_,i)=>{
+   const cell=button('',()=>{});cell.dataset.index=i;cell.setAttribute('aria-label','マス '+(i+1));return cell;
+ }));
+ const tint=createBuild(piece,'edit');
+ piece.mesh.visible=false;scene.add(tint);
+ editor={piece,tint,bits:piece.mask,visited:new Set(),add:false};
+ $('editTitle').textContent=shapes[piece.type];editPanel.hidden=false;clearControls();
  if(document.pointerLockElement)document.exitPointerLock();
  editMark();updatePreview();
 }
@@ -261,18 +280,18 @@ function tileEdit(i){
  if(editor.add)editor.bits|=1<<i;else editor.bits&=~(1<<i);
  editMark();
 }
-function closeEdit(){editor=null;editingPointer=null;editPanel.hidden=true;clearControls();}
+function closeEdit(){
+ if(editor){removeBuild(editor.tint);editor.piece.mesh.visible=true;}
+ editor=null;editingPointer=null;editPanel.hidden=true;clearControls();
+}
 function confirmEdit(){
  if(!editor)return;
  const {piece,bits}=editor;
- if(!validEdit(bits)){editMark();return;}
+ if(!validEdit(piece.type,bits)){editMark();return;}
  if(intersectsBody({...piece,mask:bits},player.x,player.y,player.z))return notify('建築に重なる位置では確定できません');
- scene.remove(piece.mesh);piece.mask=bits;scene.add(createBuild(piece));if(duel.state)duel.build(piece);closeEdit();sound('place');lock();
+ closeEdit();removeBuild(piece.mesh);piece.mask=bits;scene.add(createBuild(piece));if(duel.state)duel.build(piece);sound('place');lock();
 }
-function resetEdit(){if(editor){editor.bits=fullMask;editMark();}}
-for(let i=0;i<9;i++){
- const b=button('·',()=>{});b.dataset.index=i;b.setAttribute('aria-label','マス '+(i+1));$('grid').append(b);
-}
+function resetEdit(){if(editor){editor.bits=fullMask(editor.piece.type);editMark();}}
 $('grid').addEventListener('pointerdown',e=>{
  const cell=e.target.closest('[data-index]');if(!editor||!cell||e.button!==0)return;
  e.preventDefault();editingPointer=e.pointerId;editor.visited.clear();
@@ -286,14 +305,26 @@ $('grid').addEventListener('pointermove',e=>{
 $('grid').addEventListener('pointerup',e=>{if(e.pointerId!==editingPointer)return;editingPointer=null;if(settings.auto)confirmEdit();});
 $('grid').addEventListener('pointercancel',()=>{editingPointer=null;});
 $('resetEdit').onclick=resetEdit;$('cancelEdit').onclick=()=>{closeEdit();lock();};$('confirmEdit').onclick=confirmEdit;
-function sound(type){
+let noiseBuffer;
+function sound(type,kind){
  try{
    audio??=new AudioContext();if(audio.state==='suspended')audio.resume().catch(()=>{});
-   const osc=audio.createOscillator(),gain=audio.createGain(),now=audio.currentTime,shot=type==='shoot';
-   osc.type=shot?'sawtooth':'triangle';osc.frequency.setValueAtTime(shot?158:370,now);
-   osc.frequency.exponentialRampToValueAtTime(shot?38:210,now+.085);
-   gain.gain.setValueAtTime(shot?.12:.046,now);gain.gain.exponentialRampToValueAtTime(.001,now+.11);
-   osc.connect(gain).connect(audio.destination);osc.start(now);osc.stop(now+.115);
+   const now=audio.currentTime, shot=type==='shoot';
+   const [low,high,tail,level]=({ar:[91,2350,.19,.26],shotgun:[61,1680,.33,.34],sniper:[53,2840,.39,.34],smg:[118,3050,.13,.18]}[kind]||[156,820,.13,.11]);
+   if(!noiseBuffer){
+     noiseBuffer=audio.createBuffer(1,Math.round(audio.sampleRate*.45),audio.sampleRate);
+     const samples=noiseBuffer.getChannelData(0);
+     for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+   }
+   const crunch=audio.createBufferSource(),filter=audio.createBiquadFilter(),air=audio.createGain();
+   crunch.buffer=noiseBuffer;filter.type='lowpass';filter.frequency.setValueAtTime(high,now);
+   filter.frequency.exponentialRampToValueAtTime(160,now+tail);
+   air.gain.setValueAtTime(level,now);air.gain.exponentialRampToValueAtTime(.001,now+tail);
+   crunch.connect(filter).connect(air).connect(audio.destination);crunch.start(now);crunch.stop(now+tail);
+   const body=audio.createOscillator(),thump=audio.createGain();
+   body.type='sine';body.frequency.setValueAtTime(low*1.8,now);body.frequency.exponentialRampToValueAtTime(low*.52,now+.09);
+   thump.gain.setValueAtTime(level*(shot?.82:.54),now);thump.gain.exponentialRampToValueAtTime(.001,now+.105);
+   body.connect(thump).connect(audio.destination);body.start(now);body.stop(now+.11);
  }catch{}
 }
 function damageEffect(point,n,shieldHit){
@@ -301,6 +332,12 @@ function damageEffect(point,n,shieldHit){
  const fragments=[];
  for(let i=0;i<5;i++){const e=text('i',undefined,'fragment');$('fx').append(e);fragments.push(e);}
  damageFx.push({point:point.clone().add(new T.Vector3(0,.36,0)),el,fragments,at:sim});
+}
+function removeFloating(){
+ const unlinked=new Set(builds.values()),supported=[];
+ for(const piece of unlinked)if(piece.y===0){unlinked.delete(piece);supported.push(piece);}
+ for(const item of supported)for(const piece of unlinked)if(touchesBuild(item,piece)){unlinked.delete(piece);supported.push(piece);}
+ for(const item of unlinked){removeBuild(item.mesh);builds.delete(item.key);if(duel.state)duel.build(item,true);}
 }
 function damage(hit,item){
  const unit=hit.object.userData.unit,p=hit.object.userData.build;
@@ -313,7 +350,7 @@ function damage(hit,item){
    if(unit.hp<=0){unit.reset=sim+1.55;unit.root.visible=false;}
  }else if(p){
    p.hp-=amount;damageEffect(hit.point,amount,false);
-   if(p.hp<=0){scene.remove(p.mesh);builds.delete(p.key);if(duel.state)duel.build(p,true);}
+   if(p.hp<=0){removeBuild(p.mesh);builds.delete(p.key);if(duel.state)duel.build(p,true);removeFloating();}
  }
 }
 function shot(){
@@ -321,7 +358,7 @@ function shot(){
  if(sim<nextShot||task||duel.state&&duel.state.phase!=='lobby'&&(duel.state.phase!=='fight'||mySide<0))return;
  if(!item.rounds)return duel.state?notify('対戦では回復アイテムを使えません'):heal(item);
  if(ammo[id]<=0)return reload();
- nextShot=sim+item.delay;ammo[id]--;sound('shoot');
+ nextShot=sim+item.delay;ammo[id]--;sound('shoot',id);
  const hit=aim(item.range,true);
  if(hit?.object.userData.duelTarget)duel.fire(id,hit.object.userData.duelTarget);
  else if(hit)damage(hit,item);
@@ -352,14 +389,16 @@ function movement(dt){
  const wall=(x,z)=>sceneryCollision(x,player.y+.04,z)||(duel.state&&duelBlocked(x,player.y,z)&&(!duelBlocked(player.x,player.y,player.z)||Math.abs(z+10)<Math.abs(player.z+10)))||[...builds.values()].some(p=>intersectsBody(p,x,player.y,z));
  if(!wall(player.x+dx,player.z))player.x+=dx;
  if(!wall(player.x,player.z+dz))player.z+=dz;
- let floor=duel.state?duelFloor(player.x,player.z):0;
- for(const p of builds.values()){
-   const v=floorAt(p,player.x,player.z);
-   if(v<=player.y+(player.grounded?.33:.035))floor=Math.max(floor,v);
- }
- player.vy-=16*dt;player.y+=player.vy*dt;
- if(player.y<=floor){player.y=floor;player.vy=0;player.grounded=true;}
- else player.grounded=false;
+ const base=duel.state?duelFloor(player.x,player.z):0;
+ const previous=player.y;
+ player.vy-=16*dt;
+ const next=previous+player.vy*dt;
+ const contact=verticalContact(builds.values(),player.x,player.z,previous,next,crouched?1.17:1.69);
+ if(Number.isFinite(contact.ceiling)){
+   player.y=contact.ceiling;player.vy=0;player.grounded=false;
+ }else if(next<=Math.max(base,contact.floor)){
+   player.y=Math.max(base,contact.floor);player.vy=0;player.grounded=true;
+ }else{player.y=next;player.grounded=false;}
  return !!(right||front);
 }
 function toCamera(){
@@ -409,6 +448,7 @@ function loop(now){
  const dt=Math.min(.033,(now-last)/1000);last=now;sim+=dt;
  const moving=movement(dt);
  toCamera();updatePreview();
+ if(heldBuild&&building&&!editor&&!activeMenu&&sim>=nextBuild){nextBuild=sim+.105;place(true);}
  if(task&&sim>=task.until){task.done();task=null;refresh();}
  if(firing&&!building&&!activeMenu&&!editor&&itemDefs[loadout[selected]].auto)shot();
  const backward=keys.has('KeyS')&&!keys.has('KeyW');
@@ -431,12 +471,16 @@ document.addEventListener('mousemove',e=>{
 world.addEventListener('mousedown',e=>{
  if(activeMenu||editor||sideButton(e))return;
  if(document.pointerLockElement!==world){lock();return;}
- if(building&&settings.bindings.place==='Mouse'+e.button){place();return;}
+ if(building&&settings.bindings.place==='Mouse'+e.button){heldBuild=true;nextBuild=sim+.105;place();return;}
  if(e.button===2&&!building){zoom=true;return;}
  if(e.button===0&&!building){firing=true;shot();}
 });
-addEventListener('mouseup',e=>{if(e.button===0)firing=false;if(e.button===2)zoom=false;});
-document.addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('mouseup',e=>{if(settings.bindings.place==='Mouse'+e.button)heldBuild=false;if(e.button===0)firing=false;if(e.button===2)zoom=false;});
+document.addEventListener('contextmenu',e=>{e.preventDefault();if(editor)resetEdit();});
+addEventListener('wheel',e=>{
+ if(activeMenu||editor||!e.deltaY)return;
+ e.preventDefault();selectItem((selected+Math.sign(e.deltaY)+loadout.length)%loadout.length);
+},{passive:false});
 function runAction(code){
  const k=settings.bindings;
  if(editor){
@@ -449,7 +493,7 @@ function runAction(code){
  if(type){selectBuild(type);return;}
  if(code===k.build){if(building)selectItem(selected);else selectBuild(buildType);}
  if(code===k.rotate&&building){turn=(turn+1)%4;updatePreview();}
- if(code===k.place&&building)place();
+ if(code===k.place&&building){heldBuild=true;nextBuild=sim+.105;place();}
  if(code===k.edit)startEdit();
  if(code===k.reload&&!building)reload();
  if(code===k.camera){showThird=!showThird;notify(showThird?'三人称':'一人称');}
@@ -470,7 +514,7 @@ document.addEventListener('mousedown',e=>{
 },true);
 document.addEventListener('mouseup',e=>{
  if(!sideButton(e))return;
- e.preventDefault();keys.delete('Mouse'+e.button);
+ e.preventDefault();keys.delete('Mouse'+e.button);if(settings.bindings.place==='Mouse'+e.button)heldBuild=false;
 },true);
 document.addEventListener('auxclick',e=>{if(sideButton(e))e.preventDefault();},true);
 addEventListener('blur',clearControls);
@@ -489,10 +533,10 @@ addEventListener('keydown',e=>{
  if(activeMenu)return;
  keys.add(e.code);
  if(e.repeat)return;
- if(/^Digit[1-5]$/.test(e.code)){selectItem(Number(e.code.at(-1))-1);return;}
+ if(/^Digit[1-5]$/.test(e.code)&&!Object.values(settings.bindings).includes(e.code)){selectItem(Number(e.code.at(-1))-1);return;}
  runAction(e.code);
 });
-addEventListener('keyup',e=>keys.delete(e.code));
+addEventListener('keyup',e=>{keys.delete(e.code);if(e.code===settings.bindings.place)heldBuild=false;});
 $('duelRoom').onclick=()=>openMenu('duel');
 $('backMode').onclick=event=>{
  event.preventDefault();document.body.classList.add('modeBack');

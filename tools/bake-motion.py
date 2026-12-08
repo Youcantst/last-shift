@@ -15,6 +15,11 @@ clips = {
     "talk": "Idle_talking",
     "interact": "Action_interact",
     "carry": "Walk_carrying",
+    "crouchIdle": "Idle_crouching",
+    "crouchWalk": "Walk_crouched_forwards",
+    "takeoff": "Jump_take_off",
+    "air": "Jump_in_the_air",
+    "land": "Jump_landing",
 }
 
 
