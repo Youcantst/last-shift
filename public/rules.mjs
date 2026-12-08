@@ -29,7 +29,7 @@ export function roomEquipment(room,index){
 }
 
 function mapRules(stage){
- const {cover,roomEntrances,onDeck:walkable,deckHeight:elevation}=stage;
+ const {cover,onDeck:walkable,deckHeight:elevation}=stage;
  const rooms=roomInfo.map((r,i)=>({...r,...stage.placements[i]}));
  const exit=stage.surfaceExit;
  function visible(a,b){
@@ -49,10 +49,6 @@ const boxes=[
  ...rooms.flatMap((room,i)=>roomEquipment(room,i).map(({u,v,width})=>{
    const cos=Math.cos(room.angle),sin=Math.sin(room.angle);
    return boxCollider({x:room.x+u*cos+v*sin,z:room.z-u*sin+v*cos},width+.13,1.34,room.angle);
- })),
- ...roomEntrances.flatMap(entry=>[-1,1].map(side=>{
-   const u=side*entry.width/2;
-   return boxCollider({x:entry.x+u*Math.cos(entry.angle),z:entry.z-u*Math.sin(entry.angle)},.24,.34,entry.angle);
  })),
  ...[-1,1].map(side=>boxCollider({x:exit.x+side*1.8,z:exit.z},.33,.65)),
 ];

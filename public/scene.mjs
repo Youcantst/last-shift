@@ -5,7 +5,7 @@ import {stageAt,roomSeat,gridSize,hubRadius} from './deck.mjs';
 
 const world=document.querySelector('#world');
 export function createScene(stageId=0){
- const {deckCells,deckEdges,spokes,ring,branches,cover,roomEntrances,tone}=stageAt(stageId);
+ const {deckCells,deckEdges,paths,cover,roomEntrances,tone}=stageAt(stageId);
  const {rooms,exit,canOccupy,elevation,visible,tasks,vents}=rulesAt(stageId);
  const renderer=new T.WebGLRenderer({antialias:true});
  renderer.setPixelRatio(Math.min(devicePixelRatio,matchMedia('(pointer: coarse)').matches?1.5:2));renderer.setSize(innerWidth,innerHeight);
@@ -13,9 +13,9 @@ export function createScene(stageId=0){
  const scene=new T.Scene();scene.background=new T.Color(0x07121d);scene.fog=new T.FogExp2(0x07121d,.009);
  const camera=new T.PerspectiveCamera(67,innerWidth/innerHeight,.075,500);
  const ceiling=new T.Group();scene.add(ceiling);
- scene.add(new T.HemisphereLight(0xffedda,0x5e4a51,2.6));
- const key=new T.DirectionalLight(0xfff2ce,2.15);key.position.set(-12,28,14);scene.add(key);
- const edge=new T.DirectionalLight(0xdccbff,1.05);edge.position.set(11,10,-24);scene.add(edge);
+ scene.add(new T.HemisphereLight(0xeaf3ff,0x4d5560,2.6));
+ const key=new T.DirectionalLight(0xf3f7ff,2.15);key.position.set(-12,28,14);scene.add(key);
+ const edge=new T.DirectionalLight(0xd9e9ff,1.05);edge.position.set(11,10,-24);scene.add(edge);
  const materials=new Map(), geometries=new Map();
  function mat(c,e=0){const k=c+':'+e;if(!materials.has(k))materials.set(k,new T.MeshStandardMaterial({color:c,roughness:.59,metalness:.26,emissive:e?c:0,emissiveIntensity:e}));return materials.get(k);}
  function box(w,h,d,c,x,y,z,parent=scene,e=0){
@@ -94,23 +94,23 @@ export function createScene(stageId=0){
  const material=new T.MeshStandardMaterial({map:tiles,bumpMap:heightMap,bumpScale:.047,roughnessMap:heightMap,vertexColors:true,side:T.DoubleSide,metalness:.14,roughness:.77});
  const wallMaterial=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.65,metalness:.14});
  for(const cell of deckCells){
-   const {i,j,room,sector,x,z}=cell,hub=Math.hypot(x,z)<hubRadius;
+   const {i,j,room,x,z}=cell,hub=Math.hypot(x,z)<hubRadius;
    const corners=[[i,j],[i,j+1],[i+1,j+1],[i+1,j]].map(pair=>pair.map(n=>n*gridSize));
-   const c=hub?0xc4b8a5:room>=0?0x9a8c76:tone;
+   const c=hub?0xb1bdc5:room>=0?rooms[room].color:tone;
    const fraction=(Math.abs(i*23+j*17)%13)/13;
    quad(deck,corners.map(([x,z])=>[x,elevation(x,z),z]),[tint(c,(hub?.87:room>=0?.65:.56)+fraction*.085)],corners.map(([x,z])=>[x*.46,z*.46]));
-   quad(roof,corners.map(([x,z])=>[x,elevation(x,z)+roofHeight(x,z),z]),[tint(hub?0xbeb3a4:room>=0?0x85837c:0x667577,hub?.76:.60)],corners.map(([x,z])=>[x*.38,z*.38]));
+   quad(roof,corners.map(([x,z])=>[x,elevation(x,z)+roofHeight(x,z),z]),[tint(hub?0xd4dae0:room>=0?0x909ca4:0xb3bdc7,hub?.76:.60)],corners.map(([x,z])=>[x*.38,z*.38]));
  }
  const uv=[[0,0],[1,0],[1,1],[0,1]];
  for(const edge of deckEdges()){
    const [[x,z],[u,v]]=edge.points, y=elevation(x,z),h=elevation(u,v);
-   const hub=Math.hypot(edge.x,edge.z)<hubRadius+.3;
-   const c=hub?0xa6937d:edge.room>=0?rooms[edge.room].color:0x899191;
-   const warm=hub?0xd5cabc:edge.room>=0?0xad9e89:0x8d9695;
+   const c=edge.room>=0?rooms[edge.room].color:0x456782;
+   const warm=edge.room>=0?0xb4bdc5:0xd8dfe5;
    const topA=roofHeight(x,z),topB=roofHeight(u,v);
-   quad(walls,[[x,y-.12,z],[u,h-.12,v],[u,h+topB,v],[x,y+topA,z]],
-     [tint(warm,.50),tint(warm,.50),tint(warm,.91),tint(warm,.91)],uv);
-   const layers=[[.04,.22,.30],[.82,.89,.54],[2.56,2.69,.36]];
+   for(const [bottom,upper] of (edge.window?[[0,.95],[2.77,3.55]]:[[0,null]])){
+     quad(walls,[[x,y+bottom-.01,z],[u,h+bottom-.01,v],[u,h+(upper??topB),v],[x,y+(upper??topA),z]],[tint(warm,.77)],uv);
+   }
+   const layers=edge.window?[[.04,.15,.35]]:[[.04,.15,.35],[.82,.89,.74]];
    for(const [lo,hi,shade] of layers){
      const inwardX=(edge.x-(x+u)/2)*.034,inwardZ=(edge.z-(z+v)/2)*.034;
      quad(trim,[[x+inwardX,y+lo,z+inwardZ],[u+inwardX,h+lo,v+inwardZ],[u+inwardX,h+hi,v+inwardZ],[x+inwardX,y+hi,z+inwardZ]],[tint(c,shade)],uv);
@@ -119,38 +119,47 @@ export function createScene(stageId=0){
  deckMesh(deck,material);deckMesh(walls,wallMaterial);
  deckMesh(trim,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
  deckMesh(roof,material,ceiling);
- for(const [i,path] of spokes.entries()){
-   const color=0xe1daca;
-   for(const section of [path,ring[i],...(branches[i]?[branches[i]]:[])]){
-     for(let j=1;j<section.length;j++){
-       const a=section[j-1],b=section[j],len=Math.hypot(a.x-b.x,a.z-b.z);
-       const x=(a.x+b.x)/2,z=(a.z+b.z)/2;
-       const lens=box(.18,.09,len*.64,color,x,elevation(x,z)+3.19,z,ceiling,1.5);
-       lens.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);
-       lens.rotation.x=-Math.atan2(elevation(b.x,b.z)-elevation(a.x,a.z),len);
-     }
-   }
+ const panorama=document.createElement('canvas');panorama.width=1024;panorama.height=512;
+ const orbit=panorama.getContext('2d');
+ orbit.fillStyle='#050d1e';orbit.fillRect(0,0,1024,512);
+ for(let i=0;i<310;i++){
+   orbit.fillStyle=i%6?'#c9dcff88':'#fff';
+   orbit.fillRect((i*173)%1021,(i*i*127+i*57)%509,i%6?1:2,i%6?1:2);
+ }
+ const atmosphere=orbit.createRadialGradient(644,816,615,644,816,727);
+ atmosphere.addColorStop(0,'#356fc2');atmosphere.addColorStop(.78,'#a6e0ff');atmosphere.addColorStop(.85,'#3a8be799');atmosphere.addColorStop(1,'#0c316800');
+ orbit.fillStyle=atmosphere;orbit.fillRect(0,0,1024,512);
+ orbit.save();orbit.beginPath();orbit.arc(644,816,705,0,Math.PI*2);orbit.clip();
+ const ocean=orbit.createLinearGradient(0,100,620,630);
+ ocean.addColorStop(0,'#90d9fb');ocean.addColorStop(.36,'#2466b5');ocean.addColorStop(1,'#10244c');
+ orbit.fillStyle=ocean;orbit.fillRect(0,0,1024,512);
+ orbit.rotate(-.16);
+ for(let i=0;i<150;i++){
+   orbit.fillStyle=i%5?'#dceefa26':'#e5f6ff51';
+   orbit.beginPath();orbit.ellipse((i*191)%1150,190+(i*83)%450,17+(i*23)%106,2+(i*17)%10,Math.sin(i)*.14,0,Math.PI*2);orbit.fill();
+ }
+ orbit.restore();
+ const spaceTexture=new T.CanvasTexture(panorama);spaceTexture.colorSpace=T.SRGBColorSpace;
+ const windowZ=(-stageAt(stageId).halfDepth-4)*gridSize;
+ const pane=new T.Mesh(new T.PlaneGeometry(4*gridSize,1.82),new T.MeshBasicMaterial({map:spaceTexture,side:T.DoubleSide,toneMapped:false}));
+ pane.position.set(0,1.86,windowZ-.008);scene.add(pane);
+ for(const y of [.94,2.79])box(4*gridSize+.14,.10,.13,0x233747,0,y,windowZ);
+ for(const x of [-2*gridSize,2*gridSize])box(.11,1.86,.13,0x233747,x,1.86,windowZ);
+ for(const [a,b] of paths){
+   const length=Math.hypot(a.x-b.x,a.z-b.z),x=(a.x+b.x)/2,z=(a.z+b.z)/2;
+   const heading=Math.atan2(b.x-a.x,b.z-a.z);
+   const lamp=box(.20,.045,length*.84,0xe9f5ff,x,3.51,z,ceiling,2.1);
+   lamp.rotation.y=heading;
+   const stripe=box(.065,.008,length*.96,stageId===1?0xa46d3d:0x335b88,x+Math.cos(heading)*1.86,.009,z-Math.sin(heading)*1.86);
+   stripe.rotation.y=heading;
  }
  for(const entry of roomEntrances){
-   const room=rooms[entry.room],y=elevation(entry.x,entry.z);
-   const frame=new T.Group();frame.position.set(entry.x,y,entry.z);frame.rotation.y=entry.angle;scene.add(frame);
-   const half=entry.width/2;
-   for(const side of [-1,1]){
-     box(.18,2.61,.30,0x545753,side*half,1.302,0,frame);
-     box(.032,1.21,.32,room.color,side*(half-.103),1.29,0,frame,.17);
-   }
-   box(entry.width+.20,.43,.34,0x454945,0,2.79,0,frame);
-   box(entry.width-.21,.05,.19,0xe6d9bf,0,2.58,0,frame,.68);
-   const name=label(room.name,'#f7edd8',false,Math.min(entry.width-.45,2.83));
-   name.position.set(0,2.82,.182);frame.add(name);
-   const returnSign=label('← 連絡通路','#dbe2e0',false,2.36);
-   returnSign.rotation.y=Math.PI;returnSign.position.set(0,2.82,-.182);frame.add(returnSign);
-   const strip=sheet(),cos=Math.cos(entry.angle),sin=Math.sin(entry.angle);
-   const corners=[[-half,-.32],[-half,.37],[half,.37],[half,-.32]].map(([u,v])=>{
-     const x=entry.x+u*cos+v*sin,z=entry.z-u*sin+v*cos;
-     return [x,elevation(x,z)+.024,z];
-   });
-   quad(strip,corners,[tint(0xb8ab8b,.96)],uv);deckMesh(strip,wallMaterial);
+   const room=rooms[entry.room],half=entry.width/2;
+   const recess=new T.Group();recess.position.set(entry.x,0,entry.z);recess.rotation.y=entry.angle;scene.add(recess);
+   box(entry.width, .93,entry.depth,0xd8dfe5,0,3.085,-entry.depth/2,recess);
+   box(entry.width,.026,entry.depth,0x647681,0,.008,-entry.depth/2,recess);
+   const name=label(room.name,'#e3f1ff',false,Math.min(1.22,entry.width));
+   name.position.set(0,2.82,.013);recess.add(name);
  }
  for(const pillar of cover){
    const bottom=elevation(pillar.x,pillar.z);
@@ -192,10 +201,8 @@ export function createScene(stageId=0){
  }
  for(const [i,r] of rooms.entries()){
    const base=elevation(r.x,r.z);
-   const marker=label(r.name,'#fff2df',false,3.8);marker.position.set(r.x,base+2.85,r.z);
-   marker.rotation.y=r.angle;scene.add(marker);
    const a=panel(r),bottom=elevation(a.x,a.z);
-   const station=new T.Group();station.position.set(a.x,bottom,a.z);station.rotation.y=r.angle;scene.add(station);
+   const station=new T.Group();station.position.set(a.x,bottom,a.z);station.rotation.y=Math.PI-r.angle;scene.add(station);
    contact(2.65,1.55,0,0,0,station);
    rounded(1.9,.85,.69,0x504744,0,.43,0,station);
    rounded(1.37,.71,.13,0x343e3d,0,1.26,-.146,station).rotation.x=-.24;
@@ -210,7 +217,17 @@ export function createScene(stageId=0){
        if(v===1.4)contact(width+1.65,1.61,u,.0,v,roomSet);
        for(const side of [-1,1])box(.09,.35,1.04,0x796e5f,u+side*(width/2-.084),.31,v,roomSet);
        box(width+.12,.12,1.20,r.color,u,.65,v,roomSet,.27);
-       if(i===2){
+       if(i===3||i===8||i===11){
+         const tank=new T.Mesh(new T.CylinderGeometry(width*.33,width*.36,1.60,18),mat(0xa6b1bd));
+         tank.position.set(u,1.45,v);roomSet.add(tank);
+         for(const height of [.89,1.92]){
+           const band=new T.Mesh(new T.CylinderGeometry(width*.38,width*.38,.12,18),mat(0x354753));
+           band.position.set(u,height,v);roomSet.add(band);
+         }
+         const pipe=new T.Mesh(new T.CylinderGeometry(.079,.079,.49,12),mat(i===3?0xd28941:0x58929f));
+         pipe.position.set(u,2.42,v);roomSet.add(pipe);
+         box(.028,.57,.032,0x83c9e6,u,1.48,v+width*.35,roomSet,1.1);
+       }else if(i===2){
          for(const k of [-.24,0,.24])sphere(.24,side<0?0x608536:0x6ca24e,u+k,.83,v,roomSet,.14).scale.y=1.54;
        }else if(i===3||i===0){
          const cylinder=new T.Mesh(new T.CylinderGeometry(.26,.31,.62,14),mat(r.color,.15));cylinder.position.set(u,.96,v);roomSet.add(cylinder);
@@ -753,7 +770,7 @@ export function createScene(stageId=0){
    objectiveMarkers.forEach((marker,i)=>{
      const progress=state?.tasks[i],task=tasks[i];
      const p=progress&&taskTarget(task,progress);
-     marker.visible=phase==='play'&&!!p&&!progress?.done&&!obscure&&(!progress.carrier||progress.carrier===playerId);
+     marker.visible=phase==='play'&&!!p&&!progress?.done&&!obscure&&!!me&&visible(me,p)&&(!progress.carrier||progress.carrier===playerId);
      if(marker.visible)marker.position.set(p.x,elevation(p.x,p.z),p.z);
    });
    for(const [i,petal] of petals.entries()){
