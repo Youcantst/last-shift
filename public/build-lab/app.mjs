@@ -1,3 +1,4 @@
+import {isBuildInFront} from './build-reach.mjs';
 import {duelClient} from './duel.mjs';
 import {T,scene,camera,renderer,ground,targets,fixed,avatar,ready,applySkin,drawWeapon,sceneryCollision,animateAvatar,duelSkin,showDuel,duelFloor,duelBlocked,duelTargets} from './world.mjs';
 import {shapes,fullMask,editGrid,cellSize,descriptor,createBuild,removeBuild,validEdit,hasSupport,touchesBuild,verticalContact,intersectsBody} from './building.mjs';
@@ -103,7 +104,7 @@ function duelMenu(){
 
    panel.append(button('装備を選ぶ',()=>openMenu('armory')),button('ルームを退出',()=>{duel.leave();closeMenu();}));
  }
- panel.append(button('閉じる',()=>{closeMenu();lock();}));
+ panel.append(button('LAST SHIFTに戻る',returnToLastShift),button('閉じる',()=>{closeMenu();lock();}));
 }
 function refresh(){
  $('hp').value=$('hpText').textContent=player.health;$('shield').value=$('shieldText').textContent=player.shield;
@@ -183,7 +184,7 @@ function renderMenu(){
    controls.append(button('建築を全消去',()=>{for(const p of builds.values())removeBuild(p.mesh);builds.clear();notify('建築を消去しました');closeMenu();lock();}));
  }else if(activeMenu==='intro')controls.append(button('操作設定',()=>openMenu('settings')));
  if(activeMenu==='armory'&&!duel.state)controls.append(button('体力・シールドを減らす',()=>{player.health=55;player.shield=15;refresh();closeMenu();lock();}));
- controls.append(exit);panel.append(controls);
+ controls.append(button('LAST SHIFTに戻る',returnToLastShift),exit);panel.append(controls);
 }
 function bind(code){
  const action=bindingKey;
@@ -234,14 +235,14 @@ function proposed(){
  if(Math.abs(point.x)>28.4||point.z< -36.2||point.z>8.2)return null;
  const quarter=(Math.round(player.yaw/(Math.PI/2))+turn+4)%4;
  const p=descriptor(buildType,point,quarter);
- if(Math.hypot(p.x-player.x,p.z-player.z)>8.4||sceneryCollision(p.x,p.y,p.z)||builds.has(p.key)||
+ if(!isBuildInFront(p,player)||Math.hypot(p.x-player.x,p.z-player.z)>8.4||sceneryCollision(p.x,p.y,p.z)||builds.has(p.key)||
     intersectsBody(p,player.x,player.y,player.z)||!hasSupport(p,builds.values()))return null;
  return p;
 }
 function place(quiet=false){
  const p=proposed();
  if(duel.state&&duel.state.phase!=='lobby'&&(duel.state.phase!=='fight'||mySide<0))return;
- if(!p){if(!quiet)notify('その位置には建築できません');return;}
+ if(!p){if(!quiet)notify('目の前の、支えがある場所に建築できます');return;}
  if(builds.size>=340)return notify('建築数の上限です。設定から全消去できます');
  scene.add(createBuild(p));builds.set(p.key,p);if(duel.state)duel.build(p);sound('place');updatePreview();
 }
@@ -538,10 +539,15 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>{keys.delete(e.code);if(e.code===settings.bindings.place)heldBuild=false;});
 $('duelRoom').onclick=()=>openMenu('duel');
-$('backMode').onclick=event=>{
- event.preventDefault();document.body.classList.add('modeBack');
+function returnToLastShift(){
+ if(document.body.classList.contains('modeBack'))return;
+ document.body.classList.add('modeBack');
+ if(document.pointerLockElement)document.exitPointerLock();
+ clearControls();
+ if(duel.state)duel.leave();
  setTimeout(()=>location.assign('/'),420);
-};
+}
+$('backMode').onclick=event=>{event.preventDefault();returnToLastShift();};
 duelSkin(Number(localStorage.getItem('shift-suit')));
 $('armory').onclick=()=>openMenu('armory');$('settings').onclick=()=>openMenu('settings');
 drawWeapon(loadout[selected]);applySkin(settings.skin);refresh();openMenu('intro');requestAnimationFrame(loop);

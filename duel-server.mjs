@@ -1,3 +1,4 @@
+import {isBuildInFront} from './public/build-lab/build-reach.mjs';
 import {randomBytes} from 'node:crypto';
 
 const weapons={ar:{damage:32,delay:127,range:87},shotgun:{damage:88,delay:850,range:25},sniper:{damage:122,delay:1060,range:125},smg:{damage:19,delay:74,range:52}};
@@ -12,7 +13,7 @@ export function attachDuels(io){
  function publish(room){io.to(room.code).emit('duelState',snapshot(room));}
  function prepare(room){
    room.fighters=values(room).slice(0,2);
-   room.phase='approach';room.starts=0;room.returns=0;room.winner=null;
+   room.phase='approach';room.pieces=new Map();room.starts=0;room.returns=0;room.winner=null;
    for(const player of values(room)){
      const side=room.fighters.indexOf(player);
      Object.assign(player,{side,x:0,y:0,z:side===0?-1:side===1?-19:-24,yaw:side===1?Math.PI:0,hp:100,shield:100,last:0,lastShot:0});
@@ -91,7 +92,16 @@ export function attachDuels(io){
      const {key,kind,bits,remove,turn,x,y,z}=data;
      if(typeof key!=='string'||key.length>64||!['wall','floor','ramp','roof'].includes(kind)||
        ![x,y,z,turn,bits].every(Number.isFinite)||Math.hypot(x-player.x,z-player.z)>15||y<0||y>40)return;
-     socket.to(room.code).emit('duelBuild',{key,kind,bits,remove:remove===true,turn,x,y,z});
+     const piece={key,kind,bits,remove:remove===true,turn,x,y,z};
+     const existing=room.pieces.get(key);
+     if(!existing){
+       if(piece.remove)return;
+       if(!isBuildInFront({x,z,type:kind,angle:turn},player,.42)||Math.hypot(x-player.x,z-player.z)>9){
+         socket.emit('duelBuild',{key,remove:true});return;
+       }
+     }else if(existing.x!==x||existing.y!==y||existing.z!==z||existing.kind!==kind||existing.turn!==turn)return;
+     if(piece.remove)room.pieces.delete(key);else room.pieces.set(key,piece);
+     socket.to(room.code).emit('duelBuild',piece);
    });
  });
  setInterval(()=>{

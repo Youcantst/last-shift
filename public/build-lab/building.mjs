@@ -1,7 +1,8 @@
 import * as T from 'three';
 import {mergeGeometries} from './vendor/addons/utils/BufferGeometryUtils.js';
 
-export const cellSize=4;
+import {cellSize} from './build-reach.mjs';
+export {cellSize};
 const half=cellSize/2,tau=Math.PI/2,skin=.12;
 export const shapes={wall:'壁',floor:'床',ramp:'階段',roof:'屋根'};
 export const editGrid=type=>type==='wall'?3:type==='ramp'?1:2;

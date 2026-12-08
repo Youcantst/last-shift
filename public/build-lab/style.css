@@ -5,3 +5,5 @@ body.modeBack #hud,body.modeBack #overlay,body.modeBack #world { transform:trans
 #edit #grid button { background:#1683e3; border:2px solid #a3e9ff; color:white }
 #edit #grid button.removed { background:#16446a; border-color:#6291b3 }
 #edit .edit-panel { background:#0d2234dc }
+#backMode { pointer-events:auto; display:inline-flex; align-items:center; min-height:36px; padding:6px 9px; border:1px solid var(--border); border-radius:6px; background:#263238; white-space:nowrap }
+header nav { flex-wrap:wrap; justify-content:flex-end }
