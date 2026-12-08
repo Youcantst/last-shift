@@ -1,5 +1,22 @@
 export const importedSuits=[
- 'コントラクト ギラー','クロークシャドー','カラミティ - STAGE 5','ファストボール',
- 'ドリフト - STAGE 4','ブラックナイト','ドゥーム','チャンピオン フォーカス',
-].map((name,index)=>({name,asset:'crew-'+index,shell:0x657887,visor:0x24384d,shape:0}));
-export const importedOffset=6;
+ {id:7,name:'クロークシャドー',asset:'crew-1',shell:0x76262e,visor:0x24384d,shape:0},
+ {id:12,name:'ドゥーム',asset:'crew-6',shell:0x355947,visor:0x3c5051,shape:0},
+];
+const roster=[
+ ['衛星測量士',0x465e75,0xc2a35b,3,0xe6c56f],
+ ['酸素管理官',0x7baf9c,0x143d47,4,0xe7f6c7],
+ ['機関技師',0x8e5250,0x423647,5,0xf4a467],
+ ['航路案内士',0xcbc9dc,0x674870,6,0xebafd5],
+ ['貨物監督',0xab8a54,0x20323c,7,0x2b454f],
+ ['太陽観測員',0x4d495d,0xb47e38,3,0xfad98e],
+ ['氷層調査員',0x416e99,0xb2e3eb,5,0xd5f9fb],
+ ['軌道巡回員',0x576c50,0x214840,4,0xc5dcb0],
+ ['重力研究員',0x806b9f,0x40364a,6,0xe8c6f4],
+ ['医療オペレーター',0xd2d9ce,0x35655f,7,0xe37e7e],
+ ['船体検査員',0x8d776d,0x273743,5,0xd2c5ae],
+ ['遠征隊長',0x304554,0x3f7788,7,0x77d7ed],
+ ['信号解析員',0xb7888d,0x492d3b,3,0xffd9cb],
+ ['鉱区調整員',0x8d6c49,0x53402d,6,0xfba76a],
+ ['気象観測員',0x548990,0x264e5a,4,0xf7e8a4],
+];
+export const newOriginalSuits=roster.map(([name,shell,visor,shape,accent],index)=>({id:14+index,name,shell,visor,shape,accent}));

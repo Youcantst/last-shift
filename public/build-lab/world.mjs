@@ -1,6 +1,7 @@
+import {originalSuitModel} from '../original-avatar.mjs';
 import {motion} from '../motion.mjs';
 import {loadAvatar,createRig} from '../avatar-model.mjs';
-import {suits} from '../rules.mjs';
+import {suits,suitIndex} from '../rules.mjs';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(66,innerWidth/innerHeight,.06,220);
@@ -123,11 +124,15 @@ function applySkin(name){
    if(o.isMesh&&o.name.includes('SuperHero')){o.material.color.setHex(palettes[name]||palettes.sage);o.material.roughness=.66;}
  });
 }
+async function duelAppearance(id){
+ const design=suits[suitIndex(id)];
+ if(design.asset)return loadAvatar(design.asset);
+ const frame=originalSuitModel(design);
+ return {frame,...createRig(frame)};
+}
 export async function duelSkin(id){
- const asset=suits[id]?.asset;
- if(!asset)return;
  try{
-   const loaded=await loadAvatar(asset);
+   const loaded=await duelAppearance(id);
    styleAvatar?.frame.removeFromParent();styleAvatar=loaded;
    loaded.frame.rotation.y=Math.PI;avatar.add(loaded.frame);
    if(runner)runner.visible=false;
@@ -250,8 +255,7 @@ function showDuel(state,self){
      actor=target(p.x,p.z);duelActors.set(p.id,actor);
      actor.stride=0;actor.gait=0;actor.aim=new T.Vector3(p.x,p.y,p.z);
      actor.root.traverse(o=>{if(o.isMesh)o.userData.duelTarget=p.id;});
-     const asset=suits[p.suit]?.asset;
-     if(asset)loadAvatar(asset).then(appearance=>{
+     duelAppearance(p.suit).then(appearance=>{
        const {frame}=appearance;
        if(!duelActors.has(p.id))return;
        frame.rotation.y=Math.PI;

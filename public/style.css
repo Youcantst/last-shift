@@ -79,3 +79,5 @@ body.playing .status { top: max(56px, calc(env(safe-area-inset-top) + 46px)) }
 .switchingMode #modeCurtain { transform:translateX(0) }
 .switchingMode #front,.switchingMode #top { transform:translateY(110dvh); transition:transform .58s ease-in }
 @media (prefers-reduced-motion:reduce){ #modeCurtain,.switchingMode #front,.switchingMode #top { transition:none } }
+.avatarCards { max-height:232px; overflow:auto; padding:2px; overscroll-behavior:contain; scrollbar-color:#4b798b transparent; }
+.avatarCards button { min-height:66px }

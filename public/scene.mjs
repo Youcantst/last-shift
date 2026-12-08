@@ -1,3 +1,4 @@
+import {makeOriginalSuit} from './original-avatar.mjs';
 import {loadAvatar} from './avatar-model.mjs';
 import {motion} from './motion.mjs';
 import {suits,suitIndex} from './rules.mjs';
@@ -342,62 +343,8 @@ export function createScene(stageId=0){
  }
  function character(slot,name,hideTag=false,style=0) {
    const root=new T.Group(),suit=new T.Group();root.add(suit);scene.add(root);
-   const color=colors[slot],limbs=[],design=suits[suitIndex(style)];
-   const shell=design.shell, trim=0x26313d;
-   function capsule(radius,length,c,x,y,z,owner){
-     const mesh=new T.Mesh(new T.CapsuleGeometry(radius,length,5,12),mat(c));
-     mesh.position.set(x,y,z);owner.add(mesh);return mesh;
-   }
-   const torso=capsule(.30,.46,trim,0,1.37,0,suit);torso.scale.set(1.13,1.02,.62);
-   rounded(.53,.43,.14,shell,0,1.49,.151,suit);
-   rounded(.47,.12,.124,shell,0,1.22,.144,suit);
-   for(const y of [1.18,1.245])box(.31,.012,.020,trim,0,y,.214,suit);
-   box(.057,.24,.019,color,.17,1.48,.23,suit,.20);
-   rounded(.61,.09,.29,trim,0,1.11,0,suit);
-   rounded(.224,.122,.046,0x283532,-.055,1.51,.247,suit);
-   for(let n=0;n<3;n++)box(.045,.012,.014,n===0?0x96b792:0x5e7262,-.112+n*.057,1.538,.277,suit,.41);
-   for(const s of [-1,1]){
-     rounded(.079,.37,.068,0x515457,s*.211,1.37,.136,suit).rotation.z=s*.12;
-     rounded(.172,.053,.076,color,s*.20,1.123,.10,suit);
-   }
-   rounded(.47,.43,.247,0x383f44,0,1.49,-.237,suit);
-   rounded(.272,.19,.068,0x505458,0,1.54,-.386,suit);
-   box(.23,.028,.02,color,0,1.567,-.429,suit,.37);
-   for(const x of [-.192,.192])capsule(.055,.29,0x777a77,x,1.47,-.314,suit);
-   capsule(.22,.14,0x2c3f4b,0,.99,0,suit).scale.set(1.2,.68,.85);
-   capsule(.095,.12,0x203440,0,1.79,0,suit);
-   const helmet=sphere(.241,shell,0,1.98,.007,suit);helmet.scale.set(.98,1.13,1);
-   if(design.shape===1)rounded(.41,.09,.19,shell,0,2.108,.157,suit);
-   if(design.shape===2){
-     rounded(.076,.146,.085,trim,.192,2.066,.117,suit);
-     box(.016,.047,.024,color,.229,2.078,.141,suit,1.1);
-   }
-   sphere(.216,design.visor,0,1.985,.177,suit).scale.set(.94,.58,.52);
-   const glint=sphere(.110,0x8abfd9,-.036,2.027,.262,suit,.35);
-   glint.scale.set(1.12,.078,.105);glint.rotation.z=-.055;
-   for(const side of [-1,1]){
-     const cap=sphere(.061,0x303341,side*.219,1.965,.013,suit);cap.scale.set(.69,1.16,.96);
-     box(.061,.043,.032,0xe8c380,side*.157,1.52,.245,suit,.31);
-   }
-   for(const s of [-1,1]){
-     const leg=new T.Group();leg.position.set(s*.17,1.02,0);suit.add(leg);
-     capsule(.106,.27,shell,0,-.216,0,leg);
-     const knee=new T.Group();knee.position.y=-.43;leg.add(knee);
-     capsule(.087,.29,0x354b59,0,-.209,0,knee);
-     box(.17,.16,.11,0x4f6473,0,.01,.073,knee);
-     const ankle=new T.Group();ankle.position.y=-.456;knee.add(ankle);
-     rounded(.183,.145,.31,0x31383b,0,-.047,.083,ankle);
-     rounded(.186,.031,.32,0x202322,0,-.124,.087,ankle);
-     for(let bar=0;bar<3;bar++)box(.102,.012,.013,0x666a61,0,.02,.063+bar*.037,ankle);
-     const arm=new T.Group();arm.position.set(s*.36,1.67,0);suit.add(arm);
-     rounded(.239,.227,.29,shell,0,-.01,0,arm);
-     box(.176,.028,.025,color,0,-.035,.152,arm,.22);
-     capsule(.081,.19,trim,0,-.16,0,arm);
-     const elbow=new T.Group();elbow.position.y=-.31;arm.add(elbow);
-     capsule(.069,.17,0x344d58,0,-.14,0,elbow);
-     capsule(.06,.08,0x172b37,0,-.30,.028,elbow);
-     limbs.push({leg,knee,ankle,arm,elbow,s});
-   }
+   const color=colors[slot],design=suits[suitIndex(style)];
+   const limbs=makeOriginalSuit(suit,design,color,{mat,box,rounded,sphere});
    const hiddenSuitMeshes=[];
    suit.traverse(part=>{if(part.isMesh)hiddenSuitMeshes.push(part);});
    const appearance={model:null};

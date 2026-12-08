@@ -1,3 +1,4 @@
+import {suitIndex} from './public/rules.mjs';
 import {isBuildInFront} from './public/build-lab/build-reach.mjs';
 import {randomBytes} from 'node:crypto';
 
@@ -55,7 +56,7 @@ export function attachDuels(io){
        if(!room||room.players.size>=4){room=null;return reply('入室できる部屋がありません');}
      }
      player={id:socket.id,name,side:-1,x:0,y:0,z:-25,yaw:0,hp:100,shield:100,last:0,lastShot:0,
-       suit:Number.isInteger(data.suit)&&data.suit>=0&&data.suit<14?data.suit:0};
+       suit:suitIndex(data.suit)};
      room.players.set(player.id,player);socket.join(room.code);reply(null);
      if(room.phase==='lobby'&&room.players.size===2)prepare(room);
      publish(room);

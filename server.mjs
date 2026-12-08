@@ -1,5 +1,5 @@
 import {existsSync} from 'node:fs';
-import {importedSuits,importedOffset} from './public/avatar-library.mjs';
+import {importedSuits} from './public/avatar-library.mjs';
 import {attachDuels} from './duel-server.mjs';
 import {suitIndex} from './public/rules.mjs';
 import {hallSpawn,roomSeat,stages} from './public/deck.mjs';
@@ -12,7 +12,7 @@ import {roles,maxPlayers,jobs,locations,templates,rulesAt,newTasks,taskTarget,dr
 const app=express(), http=createServer(app), io=new Server(http,{maxHttpBufferSize:8192});
 app.use('/vendor',express.static('node_modules/three/build'));
 app.use('/avatar-assets',express.static('local-avatars'));
-app.get('/avatar-options',(_req,res)=>res.json(importedSuits.flatMap(({asset},i)=>existsSync('local-avatars/'+asset+'.glb')?[importedOffset+i]:[])));
+app.get('/avatar-options',(_req,res)=>res.json(importedSuits.flatMap(({asset,id})=>existsSync('local-avatars/'+asset+'.glb')?[id]:[])));
 app.use(express.static('public'));
 attachDuels(io.of('/duel'));
 const games=new Map();

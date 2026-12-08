@@ -132,18 +132,18 @@ const selectedSuit=()=>suitIndex(Number(suitField.value));
 
 const availableSuits=new Set();
 function restoreSuit(){
- const stored=Number(localStorage.getItem('shift-suit'));
+ const stored=suitIndex(Number(localStorage.getItem('shift-suit')));
  suitField.value=String(availableSuits.has(stored)?stored:0);
 }
 function registerSuit(id){
  const suit=suits[id];
  if(!suit||availableSuits.has(id))return;
  availableSuits.add(id);option(suitField,id,suit.name);
- if(suit.asset){
+ {
    const card=button(suit.name,()=>{suitField.value=String(id);suitField.dispatchEvent(new Event('change'));});
    card.dataset.suit=id;
    const portrait=document.createElement('img');
-   portrait.src='/avatar-assets/'+suit.asset+'.png';portrait.alt='';portrait.loading='lazy';
+   portrait.src='/avatar-assets/'+(suit.asset||'original-'+id)+'.png';portrait.alt='';portrait.loading='lazy';
    card.prepend(portrait);$('avatarCards').append(card);
  }
 }
