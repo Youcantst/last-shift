@@ -718,7 +718,7 @@ export function createScene(stageId=0){
        const talking=Number.isFinite(speechAge)?smooth(0,190,speechAge)*(1-smooth(2200,2850,speechAge)):0;
        const interaction=report?smooth(0,220,timeInPhase)*(1-smooth(650,1150,timeInPhase)):0;
        const bob=(1-Math.cos(p.stride*4*Math.PI))*(.017+.024*p.run)*p.weight+Math.sin(idlePhase*2*Math.PI)*.008*(1-p.weight);
-       p.suit.position.y=bob+falling*.12;
+       p.suit.position.y=bob*(p.appearance.model ? .45 : 1)+falling*.12;
        const stagger=reacting&&!isEnergy?(smooth(770,990,age)-smooth(990,1180,age))*.21:0;
        p.suit.rotation.z=-falling*Math.PI*.48+stagger+.036*Math.sin(p.stride*2*Math.PI)*p.weight-turn*.08;
        p.suit.rotation.x=falling*.25+p.run*.135-(reacting&&isEnergy?.19*Math.sin(age*.019):0);
@@ -779,8 +779,10 @@ export function createScene(stageId=0){
          }
        }
        if(p.appearance.model){
-         p.appearance.model.pose(p.limbs);
-         p.appearance.model.plantFeet(!flight&&!ejection&&!falling&&!q.isGhost,delta);
+         const grounded=!flight&&!ejection&&!falling&&!q.isGhost&&!report;
+         p.appearance.model.pose(p.limbs,{phase:p.stride,weight:p.weight,sprint:p.run,turn,
+           breathe:Math.sin(idlePhase*2*Math.PI),grounded});
+         p.appearance.model.plantFeet(grounded,delta);
        }
      }
      if(isEnergy&&attacker&&victim&&age>=875&&age<1160){

@@ -88,24 +88,60 @@ export function createRig(frame){
  const baseRotation=new T.Quaternion(),delta=new T.Quaternion(),parentRotation=new T.Quaternion();
  const frameRotation=new T.Quaternion();
  const target=new T.Vector3(),pitch=new T.Quaternion(),roll=new T.Quaternion();
- const axisX=new T.Vector3(1,0,0),axisZ=new T.Vector3(0,0,1);
+ const axisX=new T.Vector3(1,0,0),axisY=new T.Vector3(0,1,0),axisZ=new T.Vector3(0,0,1);
+ const pelvis=bones.get('pelvis');
+ const trunk=[pelvis,bones.get('spine_02'),bones.get('spine_03'),bones.get('neck_01')].filter(Boolean);
+ const trunkRest=trunk.map(bone=>({bone,rest:bone.quaternion.clone()}));
+ const leanRotation=new T.Quaternion(),twistRotation=new T.Quaternion(),axis=new T.Vector3();
+ const chestRotation=new T.Quaternion(),hipsRotation=new T.Quaternion();
+ const armSide=joints[3].map((joint,i)=>{
+   if(!joint)return i===0?-1:1;
+   const p=frame.worldToLocal(joint.bone.getWorldPosition(origin));
+   const opposite=joints[3][1-i]?.bone;
+   return opposite?Math.sign(p.x-frame.worldToLocal(opposite.getWorldPosition(childPosition)).x):Math.sign(p.x);
+ });
+ function turnBone(bone,x,y,z){
+   if(!bone)return;
+   bone.getWorldQuaternion(baseRotation);
+   leanRotation.setFromAxisAngle(axis.copy(axisZ).applyQuaternion(frameRotation),z);
+   pitch.setFromAxisAngle(axis.copy(axisX).applyQuaternion(frameRotation),x);
+   twistRotation.setFromAxisAngle(axis.copy(axisY).applyQuaternion(frameRotation),y);
+   baseRotation.premultiply(leanRotation.multiply(twistRotation).multiply(pitch));
+   bone.parent.getWorldQuaternion(parentRotation).invert();
+   bone.quaternion.copy(parentRotation.multiply(baseRotation));
+   bone.updateMatrixWorld(true);
+ }
  const toes=['l','r'].flatMap(side=>[bones.get('foot_'+side),bones.get('ball_'+side)]).filter(Boolean);
  function lowestFoot(){
    return Math.min(...toes.map(toe=>frame.worldToLocal(toe.getWorldPosition(position)).y));
  }
  const neutralFoot=lowestFoot();
  let floorOffset=0;
- function pose(limbs){
+ function pose(limbs,{phase=0,weight=0,sprint=0,breathe=0,turn=0,grounded=false}={}){
    frame.getWorldQuaternion(frameRotation);
    for(const row of joints)for(const joint of row)if(joint)joint.bone.quaternion.copy(joint.rest);
+   for(const {bone,rest} of trunkRest)bone.quaternion.copy(rest);
    frame.updateMatrixWorld(true);
+   const rhythm=Math.sin(phase*Math.PI*2)*weight;
+   const shift=Math.cos(phase*Math.PI*2)*weight;
+   turnBone(pelvis,0,rhythm*.095,shift*.031);
+   turnBone(bones.get('spine_02'),weight*(.035+.085*sprint)+breathe*.021,-rhythm*.135,turn*.065-shift*.050);
+   turnBone(bones.get('spine_03'),breathe*.014,-rhythm*.042,-shift*.012);
+   turnBone(bones.get('neck_01'),-weight*.028-breathe*.021,rhythm*.036,shift*.016);
+   hipsRotation.copy(frameRotation).multiply(twistRotation.setFromAxisAngle(axisY,rhythm*.035));
+   chestRotation.copy(frameRotation).multiply(twistRotation.setFromAxisAngle(axisY,-rhythm*.077));
    for(const [i,{leg,knee,ankle,arm,elbow}] of limbs.entries()){
+     const stride=grounded?T.MathUtils.clamp(leg.rotation.x,-.54-.20*sprint,.53+.12*sprint):leg.rotation.x;
+     const kneeFlex=grounded?T.MathUtils.clamp(knee.rotation.x,.035,.86+.28*sprint):knee.rotation.x;
+     const shank=stride+kneeFlex;
+     const footAngle=shank+ankle.rotation.x;
+     const cuff=armSide[i]*T.MathUtils.clamp(Math.abs(arm.rotation.z),.18,.88);
      const directions=[
-       [leg.rotation.x,0,false],
-       [leg.rotation.x+knee.rotation.x,0,false],
-       [leg.rotation.x+knee.rotation.x+ankle.rotation.x,0,true],
-       [arm.rotation.x,arm.rotation.z,false],
-       [arm.rotation.x+elbow.rotation.x,arm.rotation.z,false],
+       [stride,0,false],
+       [shank,0,false],
+       [grounded?T.MathUtils.clamp(footAngle,-.24,.31):footAngle,0,true],
+       [arm.rotation.x,cuff,false],
+       [arm.rotation.x+elbow.rotation.x,cuff*.74,false],
      ];
      for(const [j,[angle,spread,foot]] of directions.entries()){
        const joint=joints[j][i];
@@ -113,7 +149,7 @@ export function createRig(frame){
        const {bone,direction}=joint;
        target.set(0,foot?0:-1,foot?1:0)
          .applyQuaternion(pitch.setFromAxisAngle(axisX,angle))
-         .applyQuaternion(roll.setFromAxisAngle(axisZ,spread)).applyQuaternion(frameRotation);
+         .applyQuaternion(roll.setFromAxisAngle(axisZ,spread)).applyQuaternion(j<2?hipsRotation:j===2?frameRotation:chestRotation);
        bone.getWorldQuaternion(baseRotation);toward.copy(direction).applyQuaternion(baseRotation);
        baseRotation.premultiply(delta.setFromUnitVectors(toward,target));
        bone.parent.getWorldQuaternion(parentRotation).invert();

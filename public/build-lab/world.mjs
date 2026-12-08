@@ -167,7 +167,7 @@ function sceneryCollision(x,y,z){
  if(Math.abs(x)>29.30||z>9.3||z< -37.25)return true;
  return obstacles.some(o=>y<o.h&&Math.abs(x-o.x)<o.w+.27&&Math.abs(z-o.z)<o.d+.27);
 }
-let locomotion='idle',motionClock=0,lastGrounded=true;
+let locomotion='idle',motionClock=0,lastGrounded=true,gaitWeight=0,runWeight=0;
 let poseOffsets=null,lastPose=null,blendAge=1;
 const gripLeft=new T.Vector3(),gripRight=new T.Vector3();
 const lowerBody=['idle','walk','run','crouchIdle','crouchWalk'];
@@ -178,6 +178,7 @@ function sample(clip,t,loop){
  return clip.frames[a].map((angle,i)=>T.MathUtils.lerp(angle,clip.frames[b][i],position-a));
 }
 function animateAvatar(player,dt,thirdPerson,move,sprint,buildMode,backward,crouched){
+ animateDuelActors(dt);
  const rig=styleAvatar||baseRig,model=styleAvatar?.frame||runner;
  avatar.position.set(player.x,player.y,player.z);avatar.rotation.y=player.yaw;
  avatar.visible=thirdPerson;weapon.visible=!buildMode&&weapon.children.length>0;
@@ -193,14 +194,17 @@ function animateAvatar(player,dt,thirdPerson,move,sprint,buildMode,backward,crou
  motionClock+=dt*(backward&&looping&&move?-1:1);
  const target=sample(motion[next]||motion.idle,motionClock,looping);
  const channels=target.map((a,i)=>poseOffsets?T.MathUtils.lerp(poseOffsets[i],a,blendAge):a);
+ gaitWeight=T.MathUtils.lerp(gaitWeight,move&&player.grounded?1:0,Math.min(1,dt*10));
+ runWeight=T.MathUtils.lerp(runWeight,sprint&&move?1:0,Math.min(1,dt*8));
  lastPose=channels;
  model.position.y=T.MathUtils.lerp(model.position.y,crouched&&player.grounded?-.25:0,Math.min(1,dt*12));
  equipTime=Math.min(1,equipTime+dt*1.8);
+ const pace=Math.sin(motionClock/(motion[next]?.seconds||1)*Math.PI*2)*gaitWeight;
  const reach=T.MathUtils.smoothstep(equipTime,0,.28),over=T.MathUtils.smoothstep(equipTime,.28,.60),settle=T.MathUtils.smoothstep(equipTime,.56,1);
  // The handle starts behind the neck, travels above the shoulder, then settles in the firing grip.
  const raised=.22*Math.sin(Math.PI*over);
- weapon.position.set(T.MathUtils.lerp(.09,.27,settle),
-   T.MathUtils.lerp(1.66+.29*reach+raised,crouched?1.05:1.37,settle),
+ weapon.position.set(T.MathUtils.lerp(.09,.27,settle)+pace*.031,
+   T.MathUtils.lerp(1.66+.29*reach+raised,crouched?1.05:1.37,settle)+Math.abs(pace)*.037,
    T.MathUtils.lerp(.30-.16*over,-.42,settle));
  weapon.rotation.set(T.MathUtils.lerp(-.76+over*1.14,0,settle),0,T.MathUtils.lerp(-.27,0,settle));
  rig.pose([-1,1].map((s,i)=>{
@@ -208,7 +212,9 @@ function animateAvatar(player,dt,thirdPerson,move,sprint,buildMode,backward,crou
    return {leg:{rotation:{x:channels[j]}},knee:{rotation:{x:channels[j+1]}},ankle:{rotation:{x:channels[j+2]}},
      arm:{rotation:{x:weapon.visible?-.68-reach*(1-settle)*1.12:channels[j+3],z:weapon.visible?s*(.21+reach*(1-settle)*.48):channels[j+5]*.68}},
      elbow:{rotation:{x:weapon.visible?-1.02:channels[j+4]}}};
- }));
+ }),{phase:motionClock/(motion[next]?.seconds||1),weight:gaitWeight,sprint:runWeight,
+   breathe:Math.sin(performance.now()*.0025),grounded:player.grounded&&!crouched});
+ if(styleAvatar&&!crouched)rig.plantFeet(player.grounded,dt);
  if(weapon.visible){
    avatar.updateMatrixWorld(true);
    weapon.localToWorld(gripLeft.set(-.036,-.02,foreGrip));
@@ -242,17 +248,38 @@ function showDuel(state,self){
    let actor=duelActors.get(p.id);
    if(!actor){
      actor=target(p.x,p.z);duelActors.set(p.id,actor);
+     actor.stride=0;actor.gait=0;actor.aim=new T.Vector3(p.x,p.y,p.z);
      actor.root.traverse(o=>{if(o.isMesh)o.userData.duelTarget=p.id;});
      const asset=suits[p.suit]?.asset;
-     if(asset)loadAvatar(asset).then(({frame})=>{
+     if(asset)loadAvatar(asset).then(appearance=>{
+       const {frame}=appearance;
        if(!duelActors.has(p.id))return;
        frame.rotation.y=Math.PI;
        actor.root.traverse(o=>{if(o.isMesh){o.material=new T.MeshBasicMaterial({visible:false});}});
        frame.traverse(o=>{if(o.isMesh)o.userData.duelTarget=p.id;});
-       actor.root.add(frame);
+       actor.root.add(frame);actor.appearance=appearance;
      }).catch(()=>{});
    }
-   actor.root.position.set(p.x,p.y,p.z);actor.root.rotation.y=p.yaw;
+   actor.motion=Math.hypot(actor.aim.x-p.x,actor.aim.z-p.z)>.025?1:0;
+   actor.aim.set(p.x,p.y,p.z);actor.root.rotation.y=p.yaw;
+ }
+}
+function animateDuelActors(dt){
+ for(const actor of duelActors.values()){
+   let blend=T.MathUtils.clamp(dt*20,0,1);
+   if(actor.root.position.distanceTo(actor.aim)>6)blend=1;
+   actor.root.position.lerp(actor.aim,blend);
+   if(!actor.appearance)continue;
+   actor.gait=T.MathUtils.lerp(actor.gait,actor.motion,Math.min(1,dt*9));
+   actor.stride+=dt*actor.gait;
+   const clock=actor.stride/motion.walk.seconds,steps=sample(motion.walk,actor.stride,true);
+   const neutral=[-.065,.12,-.055,.075,-.28,.22];
+   const angle=(i,j)=>T.MathUtils.lerp(neutral[j],steps[i*6+j],actor.gait);
+   actor.appearance.pose([-1,1].map((side,i)=>({
+     leg:{rotation:{x:angle(i,0)}},knee:{rotation:{x:angle(i,1)}},ankle:{rotation:{x:angle(i,2)}},
+     arm:{rotation:{x:angle(i,3),z:side*Math.abs(angle(i,5))}},elbow:{rotation:{x:angle(i,4)}},
+   })),{phase:clock,weight:actor.gait,grounded:true});
+   actor.appearance.plantFeet(true,dt);
  }
 }
 function duelFloor(x,z){
