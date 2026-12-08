@@ -731,7 +731,9 @@ export function createScene(stageId=0){
        for(const {leg,knee,ankle,arm,elbow,s} of p.limbs){
          const angle=channel=>{
            const index=(s===1?6:0)+channel;
-           const rest=clipAngle(motion.idle,idlePhase,index);
+           const idleMotion=clipAngle(motion.idle,idlePhase,index);
+           const neutral=[-.065,.12,-.055,.075,-.28,s*.14][channel];
+           const rest=p.appearance.model?blend(neutral,idleMotion,.13):idleMotion;
            const stride=blend(clipAngle(travel,p.stride,index),clipAngle(motion.run,p.stride,index),p.run);
            const idle=channel>=3&&talking?blend(rest,clipAngle(motion.talk,speechAge/2933,index,false),talking):rest;
            const pose=blend(idle,stride,p.weight);
@@ -776,7 +778,10 @@ export function createScene(stageId=0){
            elbow.rotation.x=blend(elbow.rotation.x,-1.18+beat*.28,weight);
          }
        }
-       p.appearance.model?.pose(p.limbs);
+       if(p.appearance.model){
+         p.appearance.model.pose(p.limbs);
+         p.appearance.model.plantFeet(!flight&&!ejection&&!falling&&!q.isGhost,delta);
+       }
      }
      if(isEnergy&&attacker&&victim&&age>=875&&age<1160){
        const source=scenePlayers.get(attacker.id);

@@ -10,7 +10,7 @@ const fabric=[
  [[/body2/i,'#b69985','#b58e70',0],[/body1/i,'#333243','#c48270',0],[/head/i,'#e8d9c5','#bd847d',0]],
  [[/blackknight.*body|body.*blackknight/i,'#31343a','#5e6066',0],[/nutcracker|nohair/i,'#272827','#565356',0]],
  [[/body/i,'#355947','#639274',1],[/faceacc/i,'#3c5051','#94958d',1],[/head/i,'#9caba9','#c5bab0',0]],
- [[/body/i,'#313c56','#cbab5a',0],[/hair/i,'#2e273a','#58506a',0],[/faceacc/i,'#3a4059','#d3b26d',0],[/head/i,'#ae8271','#d4a794',0]],
+ [[/body/i,'#292f43','#7d7050',0],[/hair/i,'#292633','#55505e',0],[/faceacc/i,'#303340','#8e7b52',0],[/head/i,'#ae8271','#d4a794',0]],
 ];
 const recolored=new WeakMap();
 function fabricMap(texture,base,detail,channel){
@@ -74,27 +74,59 @@ export function createRig(frame){
  frame.updateMatrixWorld(true);
  const bones=new Map();
  frame.traverse(node=>{if(node.isBone)bones.set(node.name.toLowerCase(),node);if(node.isMesh)node.frustumCulled=false;});
- const worldX=new T.Vector3(1,0,0),worldZ=new T.Vector3(0,0,1);
- const joints=['thigh','calf','foot','upperarm','lowerarm'].map(joint=>['l','r'].map(side=>{
-   const bone=bones.get(joint+'_'+side);
-   if(!bone)return null;
-   const inverse=bone.getWorldQuaternion(new T.Quaternion()).invert();
-   return {bone,rest:bone.quaternion.clone(),x:worldX.clone().applyQuaternion(inverse),z:worldZ.clone().applyQuaternion(inverse)};
+ const origin=new T.Vector3(),childPosition=new T.Vector3();
+ const worldRotation=new T.Quaternion(),inverse=new T.Quaternion();
+ const joints=[['thigh','calf'],['calf','foot'],['foot','ball'],['upperarm','lowerarm'],['lowerarm','hand']].map(([name,child])=>['l','r'].map(side=>{
+   const bone=bones.get(name+'_'+side),tip=bones.get(child+'_'+side);
+   if(!bone||!tip)return null;
+   bone.getWorldPosition(origin);tip.getWorldPosition(childPosition);
+   inverse.copy(bone.getWorldQuaternion(worldRotation)).invert();
+   const direction=childPosition.clone().sub(origin).normalize().applyQuaternion(inverse);
+   return {bone,rest:bone.quaternion.clone(),direction};
  }));
- const q=new T.Quaternion(),roll=new T.Quaternion();
+ const wrist=new T.Vector3(),position=new T.Vector3(),toward=new T.Vector3(),wanted=new T.Vector3();
+ const baseRotation=new T.Quaternion(),delta=new T.Quaternion(),parentRotation=new T.Quaternion();
+ const frameRotation=new T.Quaternion();
+ const target=new T.Vector3(),pitch=new T.Quaternion(),roll=new T.Quaternion();
+ const axisX=new T.Vector3(1,0,0),axisZ=new T.Vector3(0,0,1);
+ const toes=['l','r'].flatMap(side=>[bones.get('foot_'+side),bones.get('ball_'+side)]).filter(Boolean);
+ function lowestFoot(){
+   return Math.min(...toes.map(toe=>frame.worldToLocal(toe.getWorldPosition(position)).y));
+ }
+ const neutralFoot=lowestFoot();
+ let floorOffset=0;
  function pose(limbs){
-   for(const [i,limb] of limbs.entries()){
-     const radians=[limb.leg.rotation.x,limb.knee.rotation.x,limb.ankle.rotation.x,limb.arm.rotation.x,limb.elbow.rotation.x];
-     for(const [j,angle] of radians.entries()){
+   frame.getWorldQuaternion(frameRotation);
+   for(const row of joints)for(const joint of row)if(joint)joint.bone.quaternion.copy(joint.rest);
+   frame.updateMatrixWorld(true);
+   for(const [i,{leg,knee,ankle,arm,elbow}] of limbs.entries()){
+     const directions=[
+       [leg.rotation.x,0,false],
+       [leg.rotation.x+knee.rotation.x,0,false],
+       [leg.rotation.x+knee.rotation.x+ankle.rotation.x,0,true],
+       [arm.rotation.x,arm.rotation.z,false],
+       [arm.rotation.x+elbow.rotation.x,arm.rotation.z,false],
+     ];
+     for(const [j,[angle,spread,foot]] of directions.entries()){
        const joint=joints[j][i];
        if(!joint)continue;
-       joint.bone.quaternion.copy(joint.rest).multiply(q.setFromAxisAngle(joint.x,angle));
-       if(j===3)joint.bone.quaternion.multiply(roll.setFromAxisAngle(joint.z,limb.arm.rotation.z*.45));
+       const {bone,direction}=joint;
+       target.set(0,foot?0:-1,foot?1:0)
+         .applyQuaternion(pitch.setFromAxisAngle(axisX,angle))
+         .applyQuaternion(roll.setFromAxisAngle(axisZ,spread)).applyQuaternion(frameRotation);
+       bone.getWorldQuaternion(baseRotation);toward.copy(direction).applyQuaternion(baseRotation);
+       baseRotation.premultiply(delta.setFromUnitVectors(toward,target));
+       bone.parent.getWorldQuaternion(parentRotation).invert();
+       bone.quaternion.copy(parentRotation.multiply(baseRotation));
+       bone.updateMatrixWorld(true);
      }
    }
  }
- const wrist=new T.Vector3(),position=new T.Vector3(),toward=new T.Vector3(),wanted=new T.Vector3();
- const baseRotation=new T.Quaternion(),delta=new T.Quaternion(),parentRotation=new T.Quaternion();
+ function plantFeet(enabled,dt){
+   const correction=enabled&&Number.isFinite(neutralFoot)?T.MathUtils.clamp(neutralFoot-lowestFoot(),-.20,.20):0;
+   floorOffset=T.MathUtils.lerp(floorOffset,correction,Math.min(1,dt*18));
+   frame.position.y=floorOffset;
+ }
  function handsTo(grips){
    for(const [i,side] of ['l','r'].entries()){
      const hand=bones.get('hand_'+side),upper=bones.get('upperarm_'+side),lower=bones.get('lowerarm_'+side);
@@ -112,5 +144,5 @@ export function createRig(frame){
      }
    }
  }
- return {pose,handsTo,head:bones.get('head')};
+ return {pose,plantFeet,handsTo,head:bones.get('head')};
 }
