@@ -1,3 +1,4 @@
+import {createVoice} from './voice.mjs';
 import {suits,suitIndex} from './rules.mjs';
 import {roles,colors,marks,locations,jobs,templates,rulesAt,newTasks,physicalTask,taskTarget,maxPlayers,totalTasks,terminalChallenge} from './rules.mjs';
 import {stages,stageAt,gridSize,hubRadius,hallSpawn,roomSeat} from './deck.mjs';
@@ -5,6 +6,26 @@ import {createScene} from './scene.mjs';
 
 const $=id=>document.getElementById(id);
 const socket=io();
+const voice=createVoice(socket,{meter:$('micMeter'),status:$('micStatus')});
+document.addEventListener('pointerdown',voice.unlock,{once:true});
+$('voiceButton').onclick=()=>{
+ voice.unlock();keys.clear();clearPad();
+ if(document.pointerLockElement)document.exitPointerLock();
+ $('micMode').value=voice.micOn?'open':'muted';
+ $('voiceSettings').showModal();
+};
+$('micMode').onchange=async event=>{
+ const select=event.currentTarget;
+ if(select.value==='muted')voice.mute();
+ else if(!await voice.openMic()&&!voice.micOn)select.value='muted';
+};
+const hearVoice=$('hearVoice');
+try{hearVoice.checked=localStorage.getItem('shift-hearing')!=='off';}catch{}
+voice.setHearing(hearVoice.checked);
+hearVoice.onchange=()=>{
+ voice.setHearing(hearVoice.checked);
+ try{localStorage.setItem('shift-hearing',hearVoice.checked?'on':'off');}catch{}
+};
 const front=$('front'),lobby=$('lobby'),hud=$('hud'),overlay=$('overlay'),dialog=$('dialog');
 const field=$('name'),clock=()=>Date.now()+offset;
 let state=null,offset=0,publicRooms=[],credentials,challenge=null,modal='',modeKey='',cut=null,toastTimer,renderToken='',roomListToken='',hudToken='',messageCount=-1,jobSequence=[],audio;
@@ -139,6 +160,7 @@ socket.on('connect',()=>{
  }
 });
 socket.on('disconnect',()=>{
+ voice.sync(null);
  $('connection').textContent='再接続中';$('connection').parentElement.classList.add('off');if(state)notify('接続が切れました。再接続中…');
 });
 socket.on('rooms',value=>{publicRooms=value;renderRooms();});
@@ -151,7 +173,7 @@ socket.on('state',value=>{
  if(free||!credentials||credentials.code!==value.code)return;
  const oldPhase=state?.phase;
  const changed=value.phase!==oldPhase;
- state=value;offset=value.now-Date.now();
+ state=value;offset=value.now-Date.now();voice.sync(state);
  if(value.phase==='play'||value.phase==='lobby')setStage(value.stage);
  if((value.phase==='play'&&(!oldPhase||oldPhase==='arrival'))||(value.phase==='lobby'&&changed)){yaw=value.players.find(p=>p.id===value.me.id)?.angle??Math.PI;pitch=0;}
  if(changed&&value.phase==='talk'){yaw=roomSeat(value.players.find(p=>p.id===value.me.id)?.seat??0).angle;pitch=0;}
@@ -190,6 +212,7 @@ function leave(){
  socket.emit('leave',session);returnToTitle();
 }
 function returnToTitle(){
+ voice.sync(null);voice.mute();
  forget();state=null;challenge=null;modal='';keys.clear();clearPad();lookPointer=null;setTouchSprint(false);
  history.replaceState(null,'',location.pathname);render();
 }
@@ -262,6 +285,7 @@ function available(){
  if(!me||state.phase!=='play')return null;
  if(!me.alive||state.blackout>now&&state.me.role!=='impostor')return null;
  const body=state.players.find(p=>p.body&&near(me,p,2.8));
+ if((body||distance(me,{x:0,z:0})<2.6)&&state.meetingLockedUntil>now)return {label:`会議解禁まで ${Math.ceil((state.meetingLockedUntil-now)/1000)}秒`};
  if(body)return {type:'meeting',target:body.id,label:`E　${body.name}の死体を通報`};
  if(state.me.role==='impostor'&&map.vents.some(v=>near(me,v,2.5)))return {type:'openVent',label:'E　ダクト出口を選ぶ'};
  if(near(me,map.exit,2.7)&&state.tasks.every(t=>t.done)&&state.me.role!=='impostor')return {type:'escape',label:'E　脱出する'};
@@ -425,7 +449,7 @@ addEventListener('blur',()=>{
  lockMotionPending=document.pointerLockElement===canvasArea;
 });
 setInterval(()=>{
- if(!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return;
+ if($('voiceSettings').open||!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return;
  let x=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+pad.x;
  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+pad.z;
  if(modal||challenge||lobbyDetails||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<2240))x=z=0;
@@ -728,7 +752,10 @@ renderRooms();render();
 let prev=performance.now();
 function frame(ts){
  if(free&&state?.phase==='talk'&&clock()>=state.until){state.phase='play';render();}
- if(!document.hidden)scene?.update(state,ts,Math.min(.05,(ts-prev)/1000),cut,offset,{yaw,pitch,thirdPerson});
+ if(!document.hidden){
+   const speaking=voice.spatial(free?null:state,map,ts);
+   scene?.update(state,ts,Math.min(.05,(ts-prev)/1000),cut,offset,{yaw,pitch,thirdPerson,speaking});
+ }
  prev=ts;requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -57,3 +57,15 @@ body.playing, body.playing .center, body.playing .dialog, body.playing #chatlog 
 @media (max-width: 620px) {
   #roster:has(.kick) { grid-template-columns: 1fr }
 }
+#voiceHud { position: fixed; z-index: 6; top: max(8px, env(safe-area-inset-top)); left: 12px; display: flex; align-items: center; gap: 6px }
+body:not(.playing) #voiceHud { top: auto; bottom: 12px }
+body.playing .status { top: max(56px, calc(env(safe-area-inset-top) + 46px)) }
+#micMeter { width: 64px; height: 14px; accent-color: var(--aqua) }
+#voiceSettings { color: var(--ink); max-width: min(92vw, 380px); padding: 20px; }
+#voiceSettings::backdrop { background: #081018bf }
+.voice-hearing { display: flex; align-items: center; gap: 8px; font-size: 14px }
+.voice-hearing input { width: auto }
+@media (max-width: 620px) {
+  #waitingBar { top: max(50px, calc(env(safe-area-inset-top) + 42px)) }
+  #lobby { padding-top: max(105px, calc(env(safe-area-inset-top) + 94px)) }
+}

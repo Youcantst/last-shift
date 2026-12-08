@@ -36,5 +36,13 @@
  <div id="touchActions"><button id="touchSprint" type="button" aria-pressed="false">ダッシュ</button><button id="touchView" type="button">三人称へ</button><button id="touchMap">マップ</button><button id="touchMenu">メニュー</button><button id="touchKill">キル</button><button id="touchDark">停電</button><button id="touchBanana">バナナ化</button><button id="touchScan">鑑定</button><button id="touchUse">操作</button></div>
 </div>
 <section id="overlay" class="center" hidden><div id="dialog" class="panel dialog"></div></section>
+<aside id="voiceHud"><button id="voiceButton" type="button" class="secondary">ボイス設定</button><meter id="micMeter" min="0" max="1" value="0" aria-label="自分のマイク音量"></meter></aside>
+<dialog id="voiceSettings" class="panel dialog">
+ <h2>ボイス設定</h2>
+ <label class="field">マイク<select id="micMode"><option value="muted">ミュート</option><option value="open">オープンマイク</option></select></label>
+ <label class="voice-hearing"><input id="hearVoice" type="checkbox" checked> 他のプレイヤーの音声を聞く</label>
+ <p id="micStatus" role="status">マイクをミュート中</p>
+ <form method="dialog"><button class="primary">閉じる</button></form>
+</dialog>
 <div id="toast" role="status" hidden></div>
 <script src="/socket.io/socket.io.js"></script><script type="module" src="/app.mjs"></script></body></html>

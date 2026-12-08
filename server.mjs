@@ -33,7 +33,7 @@ const spawn=(p,i)=>{Object.assign(p,hallSpawn(i));p.input={x:0,z:0};};
 const tell=(p,event,data)=>{if(p.online)io.to(p.socket).emit(event,data)};
 function view(g,p) {
  return {code:g.code,title:g.title,public:g.public,impostors:g.impostors,host:g.host,phase:g.phase,end:g.end,introUntil:g.introUntil,
-   blackout:g.blackout,banana:g.banana,meeting:g.meeting,until:g.until,eligible:g.eligible?.length,
+   blackout:g.blackout,banana:g.banana,meeting:g.meeting,meetingLockedUntil:g.meetingLockedUntil,until:g.until,eligible:g.eligible?.length,
    stage:g.stage??0,mapVote:g.mapVotes?.get(p.id),mapTally:g.phase==='mapVote'?stages.map(s=>[...g.mapVotes.values()].filter(v=>v===s.id).length):undefined,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now:time(),vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,
    tasks:g.tasks,
    players:(g.phase==='lobby'?connected(g):players(g)).map(q=>{
@@ -98,7 +98,7 @@ function startRound(g,now){
    q.role=i<g.impostors?'impostor':i===g.impostors?'seer':i===g.impostors+1?'killer':'agent';
    q.cd={kill:0,dark:0,banana:0,vent:0};q.used=false;q.challenge=null;
  });
- g.tasks=newTasks();g.meeting=0;g.blackout=0;g.banana=0;g.introUntil=now+4800;
+ g.tasks=newTasks();g.meetingLockedUntil=now+60000;g.meeting=g.meetingLockedUntil;g.blackout=0;g.banana=0;g.introUntil=now+4800;
  g.report=null;changePhase(g,'play',now,0);recordRoster(g);
 }
 function remove(g,p){
@@ -155,6 +155,34 @@ io.on('connection',socket=>{
    lobbySpawn(player,slot);game.players.set(player.id,player);
    if(!game.players.get(game.host)?.online)game.host=player.id;
    attach(game,player);respond(cb,null);
+ });
+ let lastVoiceFrame=0;
+ socket.on('voiceAudio',frame=>{
+   if(!g||!p||p.socket!==socket.id||!Buffer.isBuffer(frame?.samples)||frame.samples.length!==960||
+     !Array.isArray(frame.to)||frame.to.length>=maxPlayers)return;
+   const now=time();
+   if(now-lastVoiceFrame<18)return;
+   lastVoiceFrame=now;
+   if(g.phase==='flight'||g.phase==='arrival')return;
+   const inCouncil=meetingPhase(g),a=inCouncil?roomSeat(p.seat??p.slot):p;
+   for(const id of new Set(frame.to)){
+     const target=g.players.get(id);
+     if(!target?.online||target===p||(!inCouncil&&p.alive===false&&target.alive===true))continue;
+     const b=inCouncil?roomSeat(target.seat??target.slot):target;
+     if(dist(a,b)<(inCouncil?16:14))io.to(target.socket).volatile.emit('voiceAudio',{from:p.id,samples:frame.samples});
+   }
+ });
+ socket.on('voiceSignal',message=>{
+   if(!g||!p||p.socket!==socket.id||!message||typeof message!=='object')return;
+   const target=g.players.get(message.to);
+   if(!target?.online||target===p)return;
+   const description=message.description,candidate=message.candidate;
+   if((description?.type==='offer'||description?.type==='answer')&&typeof description.sdp==='string'&&description.sdp.length<=7000){
+     tell(target,'voiceSignal',{from:p.id,description:{type:description.type,sdp:description.sdp}});
+   }else if(typeof candidate?.candidate==='string'&&candidate.candidate.length<=1200){
+     const {sdpMid,sdpMLineIndex,usernameFragment}=candidate;
+     tell(target,'voiceSignal',{from:p.id,candidate:{candidate:candidate.candidate,sdpMid,sdpMLineIndex,usernameFragment}});
+   }
  });
  socket.on('leave',(session,cb)=>{
    // Buffered exits can arrive after reconnect, when this socket has no room yet.
@@ -244,6 +272,7 @@ io.on('connection',socket=>{
      if(req.type==='banana'&&impostor&&p.cd.banana<=now){g.banana=now+10000;p.cd.banana=now+90000;}
      if(req.type==='scan'&&p.role==='seer'&&!p.used&&!dark&&target?.alive&&p!==target&&g.banana<=now){p.used=true;tell(p,'notice',`${target.name}の役職は${roles[target.role]}です`);}
      if(req.type==='meeting'){
+       if(now<g.meetingLockedUntil)return fail('試合開始から1分間は会議を開けません');
        if(dark)return fail('停電中です');
        if(target?.body&&nearby(target.bodyLocation,2.8))openMeeting(g,p,target);
        else if(!req.target&&dist(p,{x:0,z:0})<2.6&&g.meeting<=now)openMeeting(g,p,null);

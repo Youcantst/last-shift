@@ -18,9 +18,9 @@ export function hallSpawn(slot){
 }
 
 const layouts=[
- {name:'環状ステーション',detail:'中央ホールと外周をつなぐ６本の通路',tone:0x536571,halfWidth:43,halfDepth:34,hand:1,order:[0,1,4,10,7,5,3,9,2,6,8,11]},
- {name:'貨物船',detail:'長い両舷と広い搬入口',tone:0x675f57,halfWidth:49,halfDepth:32,hand:-1,order:[10,0,9,7,6,5,3,8,1,2,4,11]},
- {name:'研究基地',detail:'短い横連絡路と小さな実験区画',tone:0x516766,halfWidth:39,halfDepth:39,hand:1,order:[6,4,1,2,8,11,3,5,9,10,0,7]},
+ {name:'環状ステーション',detail:'中央ホールと外周をつなぐ６本の通路',tone:0x536571,wall:0xd8dfe5,roomWall:0xb4bdc5,light:0xe9f5ff,hub:0xb1bdc5,halfWidth:43,halfDepth:34,hand:1,order:[0,1,4,10,7,5,3,9,2,6,8,11]},
+ {name:'貨物船',detail:'長い両舷と広い搬入口',tone:0x4b4544,wall:0x82776c,roomWall:0x99785f,light:0xffdaad,hub:0xa18365,halfWidth:49,halfDepth:32,hand:-1,order:[10,0,9,7,6,5,3,8,1,2,4,11]},
+ {name:'研究基地',detail:'短い横連絡路と小さな実験区画',tone:0x426b67,wall:0xc4e0d9,roomWall:0x9ebdb5,light:0xc4ffff,hub:0x8db6b2,halfWidth:39,halfDepth:39,hand:1,order:[6,4,1,2,8,11,3,5,9,10,0,7]},
 ];
 const roomColors=[0xd6a65f,0x709ac0,0x7b9b79,0xc98b60,0x9f9aba,0x8895a5,0x8dadae,0xc5a17b,0x6fa6a6,0xac9376,0xb2a372,0x749290];
 const point=(x,z)=>({x:x*gridSize,z:z*gridSize});
@@ -31,11 +31,14 @@ const key=(i,j)=>i*512+j;
 function makeDeck(config,id){
  const {halfWidth:w,halfDepth:d,hand,order}=config;
  const width=4, reach=16;
- const hallRoute=[[-12,-d,-12,-17],[12,-d,12,-17],[-12,17,-12,d],[12,17,12,d],[-w,0,-17,0],[17,0,w,0]];
+ const backdrop=[
+   [[-12,-d,-12,-17],[12,-d,12,-17],[-12,17,-12,d],[12,17,12,d],[-w,0,-17,0],[17,0,w,0]],
+   [[-w,0,-17,0],[17,0,w,0],[-27,-d,-27,d],[27,-d,27,d],[0,15,0,d]],
+   [[0,-d,0,-16],[0,16,0,d],[-w,-19,0,-19],[0,19,w,19],[-22,-19,-22,d],[22,-d,22,19]],
+ ];
  const corridors=[
    [-w,-d,w,-d],[w,-d,w,d],[w,d,-w,d],[-w,d,-w,-d],
-   ...hallRoute,
-   ...(id===2?[[-w,-15,-19,-15],[-19,-15,-19,0]]:id===1?[[19,0,19,16],[19,16,w,16]]:[]),
+   ...backdrop[id],
  ];
  const paths=corridors.map(([x0,z0,x1,z1])=>[point(x0,z0),point(x1,z1)]);
  const halls=corridors.map(([x0,z0,x1,z1])=>rect(Math.min(x0,x1)-width,Math.min(z0,z1)-width,Math.max(x0,x1)+width,Math.max(z0,z1)+width));

@@ -7,7 +7,8 @@ import {stageAt,roomSeat,gridSize,hubRadius} from './deck.mjs';
 
 const world=document.querySelector('#world');
 export function createScene(stageId=0){
- const {deckCells,deckEdges,paths,cover,roomEntrances,tone}=stageAt(stageId);
+ const stage=stageAt(stageId);
+ const {deckCells,deckEdges,paths,cover,roomEntrances,tone}=stage;
  const {rooms,exit,canOccupy,elevation,visible,tasks,vents}=rulesAt(stageId);
  const renderer=new T.WebGLRenderer({antialias:true});
  renderer.setPixelRatio(Math.min(devicePixelRatio,matchMedia('(pointer: coarse)').matches?1.5:2));renderer.setSize(innerWidth,innerHeight);
@@ -98,7 +99,7 @@ export function createScene(stageId=0){
  for(const cell of deckCells){
    const {i,j,room,x,z}=cell,hub=Math.hypot(x,z)<hubRadius;
    const corners=[[i,j],[i,j+1],[i+1,j+1],[i+1,j]].map(pair=>pair.map(n=>n*gridSize));
-   const c=hub?0xb1bdc5:room>=0?rooms[room].color:tone;
+   const c=hub?stage.hub:room>=0?rooms[room].color:tone;
    const fraction=(Math.abs(i*23+j*17)%13)/13;
    quad(deck,corners.map(([x,z])=>[x,elevation(x,z),z]),[tint(c,(hub?.87:room>=0?.65:.56)+fraction*.085)],corners.map(([x,z])=>[x*.46,z*.46]));
    quad(roof,corners.map(([x,z])=>[x,elevation(x,z)+roofHeight(x,z),z]),[tint(hub?0xd4dae0:room>=0?0x909ca4:0xb3bdc7,hub?.76:.60)],corners.map(([x,z])=>[x*.38,z*.38]));
@@ -107,7 +108,7 @@ export function createScene(stageId=0){
  for(const edge of deckEdges()){
    const [[x,z],[u,v]]=edge.points, y=elevation(x,z),h=elevation(u,v);
    const c=edge.room>=0?rooms[edge.room].color:0x456782;
-   const warm=edge.room>=0?0xb4bdc5:0xd8dfe5;
+   const warm=edge.room>=0?stage.roomWall:stage.wall;
    const topA=roofHeight(x,z),topB=roofHeight(u,v);
    for(const [bottom,upper] of (edge.window?[[0,.95],[2.77,3.55]]:[[0,null]])){
      quad(walls,[[x,y+bottom-.01,z],[u,h+bottom-.01,v],[u,h+(upper??topB),v],[x,y+(upper??topA),z]],[tint(warm,.77)],uv);
@@ -133,7 +134,12 @@ export function createScene(stageId=0){
  orbit.fillStyle=atmosphere;orbit.fillRect(0,0,1024,512);
  orbit.save();orbit.beginPath();orbit.arc(644,816,705,0,Math.PI*2);orbit.clip();
  const ocean=orbit.createLinearGradient(0,100,620,630);
- ocean.addColorStop(0,'#90d9fb');ocean.addColorStop(.36,'#2466b5');ocean.addColorStop(1,'#10244c');
+  const planetColors=[
+   ['#90d9fb','#2466b5','#10244c'],
+   ['#ffe6b0','#ad623b','#3c282f'],
+   ['#bcffe2','#3d958e','#153847'],
+ ][stageId]||['#90d9fb','#2466b5','#10244c'];
+ planetColors.forEach((color,i)=>ocean.addColorStop([0,.36,1][i],color));
  orbit.fillStyle=ocean;orbit.fillRect(0,0,1024,512);
  orbit.rotate(-.16);
  for(let i=0;i<150;i++){
@@ -150,7 +156,7 @@ export function createScene(stageId=0){
  for(const [a,b] of paths){
    const length=Math.hypot(a.x-b.x,a.z-b.z),x=(a.x+b.x)/2,z=(a.z+b.z)/2;
    const heading=Math.atan2(b.x-a.x,b.z-a.z);
-   const lamp=box(.20,.045,length*.84,0xe9f5ff,x,3.51,z,ceiling,2.1);
+   const lamp=box(.20,.045,length*.84,stage.light,x,3.51,z,ceiling,2.1);
    lamp.rotation.y=heading;
    const stripe=box(.065,.008,length*.96,stageId===1?0xa46d3d:0x335b88,x+Math.cos(heading)*1.86,.009,z-Math.sin(heading)*1.86);
    stripe.rotation.y=heading;
@@ -174,6 +180,21 @@ export function createScene(stageId=0){
  chandelier.rotation.x=Math.PI/2;chandelier.position.y=5.48;ceiling.add(chandelier);
  const dome=new T.Mesh(new T.TorusGeometry(8.13,.13,10,80),mat(0x8b5945,.2));
  dome.rotation.x=Math.PI/2;dome.position.y=5.70;ceiling.add(dome);
+ if(stageId===1){
+   for(const z of [-5.2,0,5.2]){
+     box(19,.34,.33,0x685b4a,0,4.89,z,ceiling);
+     for(const x of [-7.2,7.2]){
+       box(2.4,.12,.40,0xffac56,x,4.69,z,ceiling,1.25);
+       box(.29,.66,.62,0x4b3f36,x,5.03,z,ceiling);
+     }
+   }
+ }else if(stageId===2){
+   for(const [x,z] of [[-4.8,-4.8],[4.8,-4.8],[4.8,4.8],[-4.8,4.8]]){
+     const ring=new T.Mesh(new T.TorusGeometry(2.38,.053,8,48),mat(0x84f3e1,1.5));
+     ring.rotation.x=Math.PI/2;ring.position.set(x,4.55,z);ceiling.add(ring);
+     box(.14,.08,3.5,0xb6e7ec,x,4.78,z,ceiling,.95);
+   }
+ }
  const hubSign=label('中央ホール  /  LAST SHIFT','#ffe0aa',false,4.6);
  hubSign.position.set(0,4.18,-11.2);scene.add(hubSign);
  const shadeCanvas=document.createElement('canvas');shadeCanvas.width=shadeCanvas.height=64;
@@ -401,7 +422,8 @@ export function createScene(stageId=0){
    for(const s of [-1,1])sphere(.049,0x302630,.21+s*.115,1.17,.197,banana);
    banana.visible=false;
    const tag=label(marks[slot]+' '+name,color,true,2.55);tag.position.y=2.5;root.add(tag);tag.visible=!hideTag;
-   return {root,suit,limbs,banana,knife,embedded,digits,energy,residue,tag,name,slot,style,shadow:contact(1.28,.93,0,0,0,root)};
+   const speech=label('🔊','#b4ffeb',true,.72);speech.material.depthTest=true;speech.position.y=2.68;speech.visible=false;root.add(speech);
+   return {root,suit,limbs,speech,banana,knife,embedded,digits,energy,residue,tag,name,slot,style,shadow:contact(1.28,.93,0,0,0,root)};
  }
  const scenePlayers=new Map(), props=[];
  for(const [i,x,z] of [[0,2.5,0],[3,6,0],[4,10,-1],[5,15,-14],[1,-2,-5]]){
@@ -534,7 +556,8 @@ export function createScene(stageId=0){
  const blend=T.MathUtils.lerp;
  let previousFocus, walkWeight=0, runWeight=0, motionPhase=0, cameraArm=0, lastSceneTime=0;
  function dispose(p){
-   p.root.removeFromParent();p.tag.material.map.dispose();p.tag.material.dispose();
+   p.root.removeFromParent();
+   for(const badge of [p.tag,p.speech]){badge.material.map.dispose();badge.material.dispose();}
    for(const digit of p.digits||[]){digit.material.map.dispose();digit.material.dispose();}
    for(const material of p.ghostMaterials||[])material.dispose();
  }
@@ -563,7 +586,12 @@ export function createScene(stageId=0){
    const i=Math.floor(frame);
    return blend(clip.frames[i][index],clip.frames[Math.min(i+1,clip.frames.length-1)][index],frame-i);
  }
- function update(state,ts,delta,cut,offset,{yaw=0,pitch=0,thirdPerson=false}={}) {
+ function flightPath(player,t){
+   const angle=player.slot*Math.PI/6;
+   const travel=smooth(.06+player.slot*.013,1,t);
+   return {x:Math.sin(angle)*26*travel,y:67*travel*travel,z:-102*travel*travel+Math.cos(angle)*19*travel};
+ }
+ function update(state,ts,delta,cut,offset,{yaw=0,pitch=0,thirdPerson=false,speaking=new Set()}={}) {
    const now=Math.max(lastSceneTime,Date.now()+offset);
    lastSceneTime=now;
    const phase=state?.phase;
@@ -611,12 +639,13 @@ export function createScene(stageId=0){
        if(!p||p.name!==q.name){if(p)dispose(p);p=character(q.slot,q.name,false,q.suit);p.root.position.set(q.x,sceneHeight(q.x,q.z),q.z);p.stride=0;p.weight=0;p.run=0;if(q.isGhost)spectral(p);scenePlayers.set(q.id,p);}
        let base=sceneHeight(q.x,q.z);
        if(q.isGhost)base+=.25+Math.sin(ts*.003+q.slot)*.10;
-       if(flight)base+=lift*lift*44+q.slot*.22*lift;
+       const launch=flight?flightPath(q,lift):null;
+       if(launch)base+=launch.y;
        const strike=attacker===q&&victim;
        const reacting=victim===q&&attacker;
        const reach=strike&&!isEnergy?.68*(smooth(430,810,age)-smooth(1450,2040,age)):0;
        let tx=q.x,tz=q.z;
-       if(flight){tx+=q.x*lift*.52;tz-=36*lift*lift*lift;}
+       if(launch){tx+=launch.x;tz+=launch.z;}
        if(ejection?.target===q.id){
          const slide=smooth(400,1160,ejectedFor);tx*=1-slide;tz*=1-slide;
          base-=Math.pow(Math.max(0,ejectedFor-1750)/1000,1.09)*5.4;
@@ -663,6 +692,8 @@ export function createScene(stageId=0){
        p.suit.visible=!p.banana.visible&&!energyCorpse;
        p.tag.position.y=q.alive?2.5:.68;
        p.tag.visible=!report&&!flight&&!ejection&&!obscure&&!bananas&&q!==me&&q.sourceId!==state.me.id&&(q.alive||(q.body&&Math.hypot(q.x-viewPoint.x,q.z-viewPoint.z)<3))&&(waiting||councilMode||visible(viewPoint,q));
+       p.speech.visible=p.tag.visible&&q.alive&&speaking.has(q.sourceId||q.id);
+       p.speech.position.y=p.tag.position.y+.30;
        const emoteAge=councilMode?now-(q.emote||0):Infinity;
        const doingEmote=emoteAge>=0&&emoteAge<2000;
        p.digits.forEach(d=>d.visible=doingEmote);
@@ -838,11 +869,13 @@ export function createScene(stageId=0){
      camera.position.set(2.95-elapsed*.00035,106.32,3.45);camera.lookAt(.38,105.3,.1);
    }else if(flight){
      const u=lift;
-     camera.position.set(3.5-5*u,bayY+3.6+44*u*u,12-36*u*u*u);
-     camera.lookAt(0,bayY+1.65+44*u*u,-36*u*u*u);
+     const path=flightPath(me,u);
+     const x=me.x+path.x,y=bayY+path.y,z=me.z+path.z;
+     camera.position.set(x+2.55,y+3.1,z+6.5);
+     camera.lookAt(x,y+1.3,z);
      streakPoints.forEach((p,i)=>{
        const z=(p.z+i+timeInPhase*(.006+.025*u))%75-21;
-       streakData.set([p.x,bayY+8+44*u*u+p.y,z,p.x,bayY+8+44*u*u+p.y,z-1.4-u*5.2],i*6);
+       streakData.set([x+p.x,y+6+p.y,me.z+path.z+z,x+p.x,y+6+p.y,me.z+path.z+z-1.4-u*5.2],i*6);
      });streakGeo.attributes.position.needsUpdate=true;
    }else if(councilMode){
      if(ejection){
