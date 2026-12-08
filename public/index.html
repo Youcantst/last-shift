@@ -6,6 +6,7 @@
 <section class="panel menu" aria-label="ルーム選択">
 <div class="tabs"><button data-tab="list" class="active">部屋一覧</button><button data-tab="create">部屋を作る</button></div>
 <label class="field">プレイヤー名<input id="name" maxlength="16" placeholder="名前を入力" autocomplete="nickname"></label>
+<label class="field">キャラクター<select id="suit"></select></label>
 <div id="listTab"><div class="sectionline"><strong>公開ルーム</strong><span id="roomCount"></span></div><div id="roomList"></div>
 <form id="join"><label for="code">招待コード</label><div class="inline"><input id="code" maxlength="6" placeholder="6文字のコード" autocomplete="off"><button class="secondary">参加</button></div></form></div>
 <form id="create" hidden><label class="field">部屋名<input id="title" maxlength="30" placeholder="基地の名前（任意）"></label>

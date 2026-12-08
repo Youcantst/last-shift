@@ -28,3 +28,7 @@
 ## Renderに公開する場合
 
 このリポジトリをRenderのBlueprintに接続すると、`render.yaml` の設定でNode.jsサーバーを起動できます。作成されたWeb ServiceのURLを参加者に共有してください。ルームと試合の状態はサーバーのメモリに保存されるため、再起動すると進行中の試合は終了します。
+
+## アニメーション
+
+キャラクターの移動とジェスチャーには、KinemIQ Free Animation Pack の Quaternius モーション（CC0）を使用しています。元の FBX は `tools/bake-motion.py` でゲーム用の関節角に変換できます。

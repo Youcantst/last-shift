@@ -1,3 +1,4 @@
+import {suits,suitIndex} from './rules.mjs';
 import {roles,colors,marks,locations,jobs,templates,rulesAt,newTasks,physicalTask,taskTarget,maxPlayers,totalTasks,terminalChallenge} from './rules.mjs';
 import {stages,stageAt,gridSize,hubRadius,hallSpawn,roomSeat} from './deck.mjs';
 import {createScene} from './scene.mjs';
@@ -52,7 +53,7 @@ function resetPractice(role='agent'){
  setStage(0);
  state={phase:'play',stage:0,meeting:0,blackout:0,banana:0,known:[],tasks:newTasks(),
    me:{id:'local',role,cd:{},used:false},
-   players:[{id:'local',name,slot:0,...hallSpawn(4),alive:true},
+   players:[{id:'local',name,slot:0,suit:selectedSuit(),...hallSpawn(4),alive:true},
      ...[{x:2,z:5},{x:map.rooms[2].x,z:map.rooms[2].z},{x:map.rooms[4].x,z:map.rooms[4].z}].map((p,i)=>({...p,id:'bot'+i,name:'BOT '+(i+1),slot:i+1,alive:true,online:true}))]};
  challenge=null;cut=null;offset=0;modeKey='';yaw=Math.PI;pitch=0;
 }
@@ -105,6 +106,11 @@ try{credentials=JSON.parse(sessionStorage.getItem('shift-session'));field.value=
 function node(tag,txt,cls){const el=document.createElement(tag);if(txt!==undefined)el.textContent=txt;if(cls)el.className=cls;return el;}
 function button(txt,fn,cls='secondary'){const el=node('button',txt,cls);el.type='button';el.onclick=fn;return el;}
 function option(sel,value,text){const o=node('option',text);o.value=value;sel.append(o);}
+const suitField=$('suit');
+const selectedSuit=()=>suitIndex(Number(suitField.value));
+suits.forEach(({name},i)=>option(suitField,i,name));
+try{suitField.value=String(suitIndex(Number(localStorage.getItem('shift-suit'))));}catch{}
+suitField.onchange=()=>{try{localStorage.setItem('shift-suit',String(selectedSuit()));}catch{}};
 function notify(text){
  clearTimeout(toastTimer);$('toast').textContent=text;$('toast').hidden=false;
  toastTimer=setTimeout(()=>$('toast').hidden=true,3400);
@@ -112,7 +118,7 @@ function notify(text){
 function enter(data){
  $('frontError').textContent='';
  if(!socket.connected){$('frontError').textContent='サーバーに接続中です';return;}
- socket.timeout(5000).emit('enter',{name:field.value,...data},(err,msg)=>{
+ socket.timeout(5000).emit('enter',{name:field.value,suit:selectedSuit(),...data},(err,msg)=>{
    if(err||msg)$('frontError').textContent=msg||'接続がタイムアウトしました';
  });
 }

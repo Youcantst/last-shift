@@ -1,3 +1,4 @@
+import {suitIndex} from './public/rules.mjs';
 import {hallSpawn,roomSeat,stages} from './public/deck.mjs';
 import express from 'express';
 import {createServer} from 'node:http';
@@ -38,7 +39,7 @@ function view(g,p) {
      const waiting=g.phase==='lobby'||launchPhases.includes(g.phase);
      const location=waiting||q.alive?q:q.bodyLocation;
      const moving=Math.hypot(q.input.x,q.input.z)>0.01;
-     return {id:q.id,name:q.name,slot:q.slot,ready:q.ready,online:q.online,x:location?.x??0,z:location?.z??0,angle:location?.angle??0,
+     return {id:q.id,name:q.name,slot:q.slot,suit:q.suit,ready:q.ready,online:q.online,x:location?.x??0,z:location?.z??0,angle:location?.angle??0,
        alive:waiting||q.alive,body:q.body,death:q.death,seat:meetingPhase(g)?q.seat:undefined,emote:meetingPhase(g)?q.emote:undefined,
        ally:p.role==='impostor'&&q.role==='impostor',moving:(waiting||q.alive)&&moving,sprinting:(waiting||q.alive)&&moving&&q.input.sprint===true,
        ghost:!waiting&&(p.alive===false||meetingPhase(g))&&q.alive===false?{x:q.x,z:q.z,angle:q.angle,moving,sprinting:moving&&q.input.sprint===true}:undefined};
@@ -132,7 +133,7 @@ io.on('connection',socket=>{
    if(!game||game.phase!=='lobby'||game.players.size>=maxPlayers)return respond(cb,'入室できる部屋がありません');
    if(players(game).some(q=>q.name.toLowerCase()===name.toLowerCase()))return respond(cb,'その名前は使用中です');
    const slot=Array.from({length:maxPlayers},(_,i)=>i).find(i=>!players(game).some(q=>q.slot===i));
-   const player={id:id(),token:id(),name,slot,ready:false,online:true,input:{x:0,z:0},x:0,z:0};
+   const player={id:id(),token:id(),name,slot,suit:suitIndex(req.suit),ready:false,online:true,input:{x:0,z:0},x:0,z:0};
    lobbySpawn(player,slot);game.players.set(player.id,player);game.host??=player.id;
    attach(game,player);respond(cb,null);
  });
@@ -186,7 +187,7 @@ io.on('connection',socket=>{
        const entry=key==='p'?g.players.get(value)?.name:(key==='t'?jobs:locations)[value];
        if(typeof entry!=='string'){valid=false;return '';}return entry;
      });
-     if(valid){g.messages.push({name:p.name,text:msg});p.lastChat=now;}
+     if(valid){g.messages.push({name:p.name,text:msg,speaker:p.id,at:now});p.lastChat=now;}
    } else if(g.phase==='vote'&&p.alive&&req.type==='vote'){
      if(now<g.until&&!g.votes.has(p.id)&&(req.target==='skip'||g.eligible.includes(req.target)))g.votes.set(p.id,req.target);
    } else if(running(g)&&p.alive) {

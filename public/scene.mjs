@@ -1,3 +1,5 @@
+import {motion} from './motion.mjs';
+import {suits,suitIndex} from './rules.mjs';
 import * as T from 'three';
 import {colors,marks,panel,meetingTableRadius,roomEquipment,rulesAt,taskTarget} from './rules.mjs';
 
@@ -316,15 +318,20 @@ export function createScene(stageId=0){
    }
    return launcher;
  }
- function character(slot,name,ghost=false) {
+ function character(slot,name,hideTag=false,style=0) {
    const root=new T.Group(),suit=new T.Group();root.add(suit);scene.add(root);
-   const color=colors[slot],limbs=[];
+   const color=colors[slot],limbs=[],design=suits[suitIndex(style)];
+   const shell=design.shell, trim=0x26313d;
    function capsule(radius,length,c,x,y,z,owner){
      const mesh=new T.Mesh(new T.CapsuleGeometry(radius,length,5,12),mat(c));
      mesh.position.set(x,y,z);owner.add(mesh);return mesh;
    }
-   const torso=capsule(.32,.4,color,0,1.37,0,suit);torso.scale.set(1.13,1.02,.62);
-   rounded(.45,.36,.13,0x41484b,0,1.48,.172,suit);
+   const torso=capsule(.30,.46,trim,0,1.37,0,suit);torso.scale.set(1.13,1.02,.62);
+   rounded(.53,.43,.14,shell,0,1.49,.151,suit);
+   rounded(.47,.12,.124,shell,0,1.22,.144,suit);
+   for(const y of [1.18,1.245])box(.31,.012,.020,trim,0,y,.214,suit);
+   box(.057,.24,.019,color,.17,1.48,.23,suit,.20);
+   rounded(.61,.09,.29,trim,0,1.11,0,suit);
    rounded(.224,.122,.046,0x283532,-.055,1.51,.247,suit);
    for(let n=0;n<3;n++)box(.045,.012,.014,n===0?0x96b792:0x5e7262,-.112+n*.057,1.538,.277,suit,.41);
    for(const s of [-1,1]){
@@ -337,8 +344,13 @@ export function createScene(stageId=0){
    for(const x of [-.192,.192])capsule(.055,.29,0x777a77,x,1.47,-.314,suit);
    capsule(.22,.14,0x2c3f4b,0,.99,0,suit).scale.set(1.2,.68,.85);
    capsule(.095,.12,0x203440,0,1.79,0,suit);
-   sphere(.246,color,0,1.98,.014,suit).scale.set(.94,1.12,.98);
-   sphere(.216,0x202837,0,1.985,.177,suit).scale.set(.94,.58,.52);
+   const helmet=sphere(.241,shell,0,1.98,.007,suit);helmet.scale.set(.98,1.13,1);
+   if(design.shape===1)rounded(.41,.09,.19,shell,0,2.108,.157,suit);
+   if(design.shape===2){
+     rounded(.076,.146,.085,trim,.192,2.066,.117,suit);
+     box(.016,.047,.024,color,.229,2.078,.141,suit,1.1);
+   }
+   sphere(.216,design.visor,0,1.985,.177,suit).scale.set(.94,.58,.52);
    const glint=sphere(.110,0x8abfd9,-.036,2.027,.262,suit,.35);
    glint.scale.set(1.12,.078,.105);glint.rotation.z=-.055;
    for(const side of [-1,1]){
@@ -347,7 +359,7 @@ export function createScene(stageId=0){
    }
    for(const s of [-1,1]){
      const leg=new T.Group();leg.position.set(s*.17,1.02,0);suit.add(leg);
-     capsule(.113,.25,color,0,-.216,0,leg);
+     capsule(.106,.27,shell,0,-.216,0,leg);
      const knee=new T.Group();knee.position.y=-.43;leg.add(knee);
      capsule(.087,.29,0x354b59,0,-.209,0,knee);
      box(.17,.16,.11,0x4f6473,0,.01,.073,knee);
@@ -356,8 +368,9 @@ export function createScene(stageId=0){
      rounded(.186,.031,.32,0x202322,0,-.124,.087,ankle);
      for(let bar=0;bar<3;bar++)box(.102,.012,.013,0x666a61,0,.02,.063+bar*.037,ankle);
      const arm=new T.Group();arm.position.set(s*.36,1.67,0);suit.add(arm);
-     sphere(.149,color,0,0,0,arm);
-     capsule(.084,.19,color,0,-.16,0,arm);
+     rounded(.239,.227,.29,shell,0,-.01,0,arm);
+     box(.176,.028,.025,color,0,-.035,.152,arm,.22);
+     capsule(.081,.19,trim,0,-.16,0,arm);
      const elbow=new T.Group();elbow.position.y=-.31;arm.add(elbow);
      capsule(.069,.17,0x344d58,0,-.14,0,elbow);
      capsule(.06,.08,0x172b37,0,-.30,.028,elbow);
@@ -387,8 +400,8 @@ export function createScene(stageId=0){
    sphere(.12,0x6b5725,-.25,1.88,0,banana);
    for(const s of [-1,1])sphere(.049,0x302630,.21+s*.115,1.17,.197,banana);
    banana.visible=false;
-   const tag=label(marks[slot]+' '+name,color,true,2.55);tag.position.y=2.5;root.add(tag);tag.visible=!ghost;
-   return {root,suit,limbs,banana,knife,embedded,digits,energy,residue,tag,name,ghost,shadow:contact(1.28,.93,0,0,0,root)};
+   const tag=label(marks[slot]+' '+name,color,true,2.55);tag.position.y=2.5;root.add(tag);tag.visible=!hideTag;
+   return {root,suit,limbs,banana,knife,embedded,digits,energy,residue,tag,name,slot,style,shadow:contact(1.28,.93,0,0,0,root)};
  }
  const scenePlayers=new Map(), props=[];
  for(const [i,x,z] of [[0,2.5,0],[3,6,0],[4,10,-1],[5,15,-14],[1,-2,-5]]){
@@ -475,7 +488,7 @@ export function createScene(stageId=0){
    if(!model||modelSlot!==me.slot){
      if(model)dispose(model);
      modelSlot=me.slot;
-     model=character(me.slot,'',true);revealStage.add(model.root);
+     model=character(me.slot,'',true,me.suit);revealStage.add(model.root);
    }
    const progress=clamp(1-(state.introUntil-now)/4800,0,1);
    model.root.rotation.y=-.39+progress*.69;
@@ -505,6 +518,7 @@ export function createScene(stageId=0){
    const hand=new T.Group();rig.add(hand);
    const sleeve=new T.Mesh(new T.CapsuleGeometry(.071,.34,6,16),mat(0x515956));
    sleeve.rotation.x=Math.PI/2-.27;sleeve.position.set(0,-.061,.155);hand.add(sleeve);
+   hand.userData.sleeve=sleeve;
    const glove=rounded(.112,.091,.138,0x333a39,0,0,-.035,hand);
    glove.rotation.x=-.10;
    rounded(.075,.027,.081,0x555e57,-side*.007,.042,-.038,hand);
@@ -525,14 +539,29 @@ export function createScene(stageId=0){
    for(const material of p.ghostMaterials||[])material.dispose();
  }
  function spectral(p){
-   const palette=[0x60bdf6,0xaf8cfe,0xff9cde],color=palette[p.root.id%3];
-   const material=new T.MeshBasicMaterial({color,transparent:true,opacity:.55,depthWrite:false});
+   const palette=[0x2977ff,0x8744ff,0xe942bb],ink=[0x1741b4,0x5424a6,0xa32278];
+   const tone=p.slot%palette.length;
+   const material=new T.MeshStandardMaterial({color:ink[tone],emissive:palette[tone],emissiveIntensity:.34,
+     transparent:true,opacity:.88,roughness:.68});
    p.ghostMaterials=[material];
-   for(const child of p.suit.children)if(!p.limbs.some(l=>l.arm===child))child.visible=false;
-   p.suit.traverse(obj=>{if(obj.isMesh&&obj.visible)obj.material=material;});
-   const body=new T.Mesh(new T.CylinderGeometry(.29,.09,.68,16),material);body.position.y=1.31;p.suit.add(body);
-   const tail=new T.Mesh(new T.ConeGeometry(.20,.93,16),material);tail.rotation.z=Math.PI;tail.position.y=.61;p.suit.add(tail);
-   const head=new T.Mesh(new T.SphereGeometry(.235,22,14),material);head.scale.y=1.09;head.position.y=1.96;p.suit.add(head);
+   for(const child of p.suit.children)if(!p.limbs.some(l=>l.arm===child||l.leg===child))child.visible=false;
+   for(const {arm,leg,ankle} of p.limbs){
+     arm.traverse(obj=>{if(obj.isMesh)obj.material=material;});
+     leg.traverse(obj=>{if(obj.isMesh)obj.material=material;});
+     ankle.clear();
+     // The calf remains articulated. Only the boot is replaced with a tapered point.
+     const foot=new T.Mesh(new T.ConeGeometry(.096,.30,16),material);
+     foot.rotation.z=Math.PI;foot.position.y=-.08;ankle.add(foot);
+   }
+   const body=new T.Mesh(new T.CapsuleGeometry(.245,.40,7,22),material);
+   body.scale.set(1.18,1,.72);body.position.y=1.40;p.suit.add(body);
+   const head=new T.Mesh(new T.SphereGeometry(.232,22,14),material);
+   head.scale.y=1.09;head.position.y=1.95;p.suit.add(head);
+ }
+ function clipAngle(clip,phase,index,loop=true){
+   const frame=(loop?(phase%1+1)%1:Math.max(0,Math.min(1,phase)))*(clip.frames.length-1);
+   const i=Math.floor(frame);
+   return blend(clip.frames[i][index],clip.frames[Math.min(i+1,clip.frames.length-1)][index],frame-i);
  }
  function update(state,ts,delta,cut,offset,{yaw=0,pitch=0,thirdPerson=false}={}) {
    const now=Math.max(lastSceneTime,Date.now()+offset);
@@ -544,6 +573,9 @@ export function createScene(stageId=0){
    const ejection=phase==='result'&&state.cinema?.type==='eject'?state.cinema:null;
    const timeInPhase=now-(state?.phaseAt||0);
    const ejectedFor=ejection?now-ejection.at:0;
+   const lastSpeech=phase==='talk'?state.messages?.at(-1):null;
+   const carriers=new Set(state?.tasks?.map(task=>task.carrier));
+
    const rendered=(state?.players||[]).map(q=>{
      if(report)return {...q,x:1.03,z:.22,angle:-Math.PI/2,alive:true,body:false,ghost:null};
      if(councilMode){
@@ -576,7 +608,7 @@ export function createScene(stageId=0){
      const victim=animated?rendered.find(p=>p.id===cut.target):null;
      for(const q of castPlayers){
        let p=scenePlayers.get(q.id);
-       if(!p||p.name!==q.name){if(p)dispose(p);p=character(q.slot,q.name);p.root.position.set(q.x,sceneHeight(q.x,q.z),q.z);p.stride=0;p.weight=0;p.run=0;if(q.isGhost)spectral(p);scenePlayers.set(q.id,p);}
+       if(!p||p.name!==q.name){if(p)dispose(p);p=character(q.slot,q.name,false,q.suit);p.root.position.set(q.x,sceneHeight(q.x,q.z),q.z);p.stride=0;p.weight=0;p.run=0;if(q.isGhost)spectral(p);scenePlayers.set(q.id,p);}
        let base=sceneHeight(q.x,q.z);
        if(q.isGhost)base+=.25+Math.sin(ts*.003+q.slot)*.10;
        if(flight)base+=lift*lift*44+q.slot*.22*lift;
@@ -610,7 +642,9 @@ export function createScene(stageId=0){
        p.root.visible=report?q.sourceId===state.report.id||q.id===state.report.id:
          (q.alive||q.body)&&(!obscure||q===me)&&(flight||councilMode||q!==me||!me.alive||cinematic||thirdPerson)&&(councilMode||q.sourceId!==me.id||thirdPerson&&!cinematic);
        if(ejection&&ejectedFor>=3250)p.root.visible=ejection.target===q.id;
-       p.root.rotation.y=q===me&&thirdPerson&&!strike&&!reacting?yaw:strike?Math.atan2(victim.x-q.x,victim.z-q.z):reacting?Math.atan2(attacker.x-q.x,attacker.z-q.z):(q.angle||0);
+       const facing=q===me&&thirdPerson&&!strike&&!reacting?yaw:strike?Math.atan2(victim.x-q.x,victim.z-q.z):reacting?Math.atan2(attacker.x-q.x,attacker.z-q.z):(q.angle||0);
+       const turn=Math.atan2(Math.sin(facing-p.root.rotation.y),Math.cos(facing-p.root.rotation.y));
+       p.root.rotation.y+=turn*(strike||reacting||report||councilMode?1:1-Math.exp(-delta*18));
        if(ejection?.kicker===q.id&&ejectedFor<1400){
          const target=rendered.find(p=>p.id===ejection.target);
          p.root.rotation.y=Math.atan2(target.x-tx,target.z-tz);
@@ -636,11 +670,16 @@ export function createScene(stageId=0){
        const gait=q.alive&&q.moving&&!strike?1:0;
        p.weight=blend(p.weight,gait,Math.min(1,delta*9));
        p.run=blend(p.run,q.sprinting&&gait?1:0,Math.min(1,delta*8));
-       p.stride+=delta*(.4+p.weight*(8.2+4*p.run));
-       const bob=(1-Math.cos(p.stride*2))*(.021+.024*p.run)*p.weight;
+       const travel=carriers.has(q.id)?motion.carry:motion.walk;
+       p.stride+=delta*p.weight/blend(travel.seconds,motion.run.seconds,p.run);
+       const idlePhase=ts/(1000*motion.idle.seconds)+q.slot*.143;
+       const speechAge=lastSpeech?.speaker===q.sourceId||lastSpeech?.speaker===q.id?now-lastSpeech?.at:Infinity;
+       const talking=Number.isFinite(speechAge)?smooth(0,190,speechAge)*(1-smooth(2200,2850,speechAge)):0;
+       const interaction=report?smooth(0,220,timeInPhase)*(1-smooth(650,1150,timeInPhase)):0;
+       const bob=(1-Math.cos(p.stride*4*Math.PI))*(.017+.024*p.run)*p.weight+Math.sin(idlePhase*2*Math.PI)*.008*(1-p.weight);
        p.suit.position.y=bob+falling*.12;
        const stagger=reacting&&!isEnergy?(smooth(770,990,age)-smooth(990,1180,age))*.21:0;
-       p.suit.rotation.z=-falling*Math.PI*.48+stagger+.038*Math.sin(p.stride)*p.weight;
+       p.suit.rotation.z=-falling*Math.PI*.48+stagger+.036*Math.sin(p.stride*2*Math.PI)*p.weight-turn*.08;
        p.suit.rotation.x=falling*.25+p.run*.135-(reacting&&isEnergy?.19*Math.sin(age*.019):0);
        if(flight)p.suit.rotation.x=lift*.98;
        if(ejection?.target===q.id){
@@ -649,13 +688,20 @@ export function createScene(stageId=0){
        }
        p.banana.position.y=bob;
        for(const {leg,knee,ankle,arm,elbow,s} of p.limbs){
-         const step=Math.sin(p.stride)*s*p.weight;
-         leg.rotation.x=step*(.52+.34*p.run)+falling*(s===1?.18:-.29);
-         knee.rotation.x=Math.max(0,-step)*(.68+.52*p.run)+falling*.46+(q.body&&q.death?.kind==='knife'?(smooth(1000,1330,deathAge)-smooth(1480,1760,deathAge))*.78:0);
-         ankle.rotation.x=-leg.rotation.x*.27-knee.rotation.x*.18+Math.max(0,step)*p.run*.24;
-         arm.rotation.x=-step*(.39+.33*p.run)-falling*.38-stagger*1.4;
-         elbow.rotation.x=-.17-p.run*.76-Math.max(0,step)*.35-falling*.42;
-         arm.rotation.z=s*.13;
+         const angle=channel=>{
+           const index=(s===1?6:0)+channel;
+           const rest=clipAngle(motion.idle,idlePhase,index);
+           const stride=blend(clipAngle(travel,p.stride,index),clipAngle(motion.run,p.stride,index),p.run);
+           const idle=channel>=3&&talking?blend(rest,clipAngle(motion.talk,speechAge/2933,index,false),talking):rest;
+           const pose=blend(idle,stride,p.weight);
+           return interaction&&s===-1?blend(pose,clipAngle(motion.interact,timeInPhase/1200,index,false),interaction):pose;
+         };
+         leg.rotation.x=angle(0)+falling*(s===1?.18:-.29);
+         knee.rotation.x=angle(1)+falling*.46;
+         ankle.rotation.x=angle(2);
+         arm.rotation.x=angle(3)-falling*.38-stagger*1.4;
+         elbow.rotation.x=angle(4)-falling*.42;
+         arm.rotation.z=angle(5)*.68;
          if(strike||reacting){
            if(reacting){
              const reach=(smooth(690,990,age)-smooth(1170,1710,age))*.9;
@@ -683,7 +729,10 @@ export function createScene(stageId=0){
          if(ejection?.operator===q.id&&s===1)arm.rotation.x=-1.4*(smooth(1330,1740,ejectedFor)-smooth(1740,2000,ejectedFor));
          if(doingEmote){
            const beat=Math.sin(emoteAge*.012+s*Math.PI/2);
-           arm.rotation.x=-.88+beat*.27;arm.rotation.z=s*.72;elbow.rotation.x=-1.18+beat*.28;
+           const weight=smooth(0,180,emoteAge)*(1-smooth(1750,2000,emoteAge));
+           arm.rotation.x=blend(arm.rotation.x,-.88+beat*.27,weight);
+           arm.rotation.z=blend(arm.rotation.z,s*.72,weight);
+           elbow.rotation.x=blend(elbow.rotation.x,-1.18+beat*.28,weight);
          }
        }
      }
@@ -708,10 +757,13 @@ export function createScene(stageId=0){
      runWeight=blend(runWeight,me.sprinting||me.ghost?.sprinting?1:0,Math.min(1,delta*7));
      motionPhase+=delta*(7.5+runWeight*4.7);
      tool.position.set(.275,-.258,-.57);tool.rotation.set(-swing*1.65,.16,-.31+swing*.56);
+     const sleeveMaterial=mat(suits[suitIndex(me.suit)].shell);
      hands.forEach((hand,i)=>{
+       hand.userData.sleeve.material=sleeveMaterial;
        hand.visible=i===0||!tool.visible;
-       hand.position.set(i===0?-.233:.236,-.392+Math.sin(motionPhase+i*Math.PI)*.030*walkWeight,-.48);
-       hand.rotation.set(.11+Math.cos(motionPhase+i*Math.PI)*.11*walkWeight,i===0?.19:-.19,i===0?-.11:.11);
+       const step=motionPhase+i*Math.PI, breathing=Math.sin(ts*.0022)*.005;
+       hand.position.set(i===0?-.233:.236,-.392+breathing+Math.sin(step)*.032*walkWeight,-.48+Math.cos(step)*.048*walkWeight);
+       hand.rotation.set(.11+Math.cos(step)*.13*walkWeight,i===0?.19:-.19,i===0?-.11:.11);
      });
      const fov=(thirdPerson&&!cinematic&&!intro?65:67)+(rig.visible?runWeight*5:0);
      if(Math.abs(fov-camera.fov)>.06){camera.fov=fov;camera.updateProjectionMatrix();}

@@ -1,5 +1,14 @@
 import {stages,stageAt,terminalPoint,localPoint} from './deck.mjs';
 export const maxPlayers=12;
+export const suits=[
+ {name:'軌道クルー',shell:0xd1dae3,visor:0x264364,shape:0},
+ {name:'船外作業員',shell:0xcd7850,visor:0x432c32,shape:1},
+ {name:'極地探査員',shell:0x86a6bf,visor:0x223e61,shape:2},
+ {name:'夜間整備員',shell:0x45465e,visor:0x30284b,shape:1},
+ {name:'救助隊員',shell:0xc9b67d,visor:0x474030,shape:2},
+ {name:'通信士',shell:0x569194,visor:0x173e47,shape:0},
+];
+export const suitIndex=value=>Number.isInteger(value)&&suits[value]?value:0;
 export const roles={agent:'エージェント',seer:'シーア',killer:'キラー',impostor:'インポスター'};
 export const colors=['#53dcf7','#f87c72','#b293fb','#65deaa','#f4bf63','#ed89c0','#aabefa','#e3e9f1','#bdc975','#f6a47e','#8bb7bc','#c79594'];
 export const marks=['◆','●','▲','✚','★','■','✦','⬟','◉','✧','◈','◇'];
