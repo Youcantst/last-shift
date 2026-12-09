@@ -1,6 +1,6 @@
-import {isBuildInFront} from './build-reach.mjs';
+import {duelStairSupport,isBuildInFront} from './build-reach.mjs';
 import {duelClient} from './duel.mjs';
-import {T,scene,camera,renderer,ground,targets,fixed,avatar,ready,applySkin,drawWeapon,sceneryCollision,animateAvatar,duelSkin,showDuel,duelFloor,duelBlocked,duelTargets} from './world.mjs';
+import {T,scene,camera,renderer,ground,targets,fixed,avatar,ready,applySkin,drawWeapon,sceneryCollision,animateAvatar,duelSkin,showDuel,duelFloor,duelTreads,duelBlocked,duelTargets} from './world.mjs';
 import {shapes,fullMask,showEditCells,cellSize,descriptor,createBuild,removeBuild,validEdit,hasSupport,touchesBuild,verticalContact,intersectsBody} from './building.mjs';
 const $=id=>document.getElementById(id), world=$('world'), panel=$('panel'), overlay=$('overlay');
 const itemDefs={
@@ -234,7 +234,7 @@ function aim(max=120,includeTargets=false){
 function reachHit(range){
  const origin=new T.Vector3(player.x,player.y+(crouched?1.12:1.54),player.z);
  ray.set(origin,forward);ray.far=range;
- const meshes=[ground,...fixed,...[...builds.values()].map(p=>p.mesh)];
+ const meshes=[ground,...fixed,...(duel.state?duelTreads:[]),...[...builds.values()].map(p=>p.mesh)];
  for(const mesh of meshes)mesh.updateMatrixWorld(true);
  return ray.intersectObjects(meshes,true)[0];
 }
@@ -252,9 +252,11 @@ function proposed(){
  }
  if(Math.abs(point.x)>28.4||point.z< -36.2||point.z>8.2)return null;
  const quarter=(Math.round(player.yaw/(Math.PI/2))+turn+4)%4;
- const p=descriptor(buildType,point,quarter);
+ let p=descriptor(buildType,point,quarter);
+ const stairHeight=duel.state?duelStairSupport(p):0;
+ if(stairHeight&&point.y<=stairHeight+.2)p=descriptor(buildType,point,quarter,stairHeight);
  if(!isBuildInFront(p,player)||Math.hypot(p.x-player.x,p.z-player.z)>8.4||sceneryCollision(p.x,p.y,p.z)||builds.has(p.key)||
-    !hasSupport(p,builds.values()))return null;
+    !(stairHeight&&p.y===stairHeight)&&!hasSupport(p,builds.values()))return null;
  return p;
 }
 function place(quiet=false){
@@ -344,7 +346,7 @@ function damageEffect(point,n,shieldHit){
 }
 function removeFloating(){
  const unlinked=new Set(builds.values()),supported=[];
- for(const piece of unlinked)if(piece.y===0){unlinked.delete(piece);supported.push(piece);}
+ for(const piece of unlinked)if(piece.y===0||(duel.state&&duelStairSupport(piece)===piece.y)){unlinked.delete(piece);supported.push(piece);}
  for(const item of supported)for(const piece of unlinked)if(touchesBuild(item,piece)){unlinked.delete(piece);supported.push(piece);}
  for(const item of unlinked){removeBuild(item.mesh);builds.delete(item.key);if(duel.state)duel.build(item,true);}
 }

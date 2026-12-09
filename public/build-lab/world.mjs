@@ -1,3 +1,4 @@
+import {duelFloor,duelGateZ,duelWidth,duelStairDepth} from './build-reach.mjs';
 import {originalSuitModel} from '../original-avatar.mjs';
 import {motion} from '../motion.mjs';
 import {loadAvatar,createRig} from '../avatar-model.mjs';
@@ -229,12 +230,12 @@ function animateAvatar(player,dt,thirdPerson,move,sprint,buildMode,backward,crou
 }
 export {T,scene,camera,renderer,ground,targets,fixed,avatar,ready,applySkin,drawWeapon,sceneryCollision,animateAvatar};
 
-const duelGateZ=-10, duelWidth=3.6;
+export const duelTreads=[];
 const arena=new T.Group();arena.visible=false;scene.add(arena);
 for(const side of [-1,1]){
  for(let step=0;step<12;step++){
-   const h=(11-step)*.2,z=duelGateZ+side*(6-(step+.5)*.5);
-   box(duelWidth,h,.5,side>0?0xb68557:0x51818c,0,h/2,z,arena);
+   const z=duelGateZ+side*(duelStairDepth-(step+.5)*.5),h=duelFloor(0,z);
+   if(h>0)duelTreads.push(box(duelWidth,h,.5,side>0?0xb68557:0x51818c,0,h/2,z,arena));
    box(duelWidth,.024,.046,0xe2d0a1,0,h,z-side*.21,arena,false);
  }
 }
@@ -285,11 +286,6 @@ function animateDuelActors(dt){
    })),{phase:clock,weight:actor.gait,grounded:true});
    actor.appearance.plantFeet(true,dt);
  }
-}
-function duelFloor(x,z){
- const depth=Math.abs(z-duelGateZ);
- if(Math.abs(x)>duelWidth/2||depth>=6)return 0;
- return Math.floor(depth*2)*.2;
 }
 function duelBlocked(x,y,z){return duelGate.visible&&Math.abs(x)<2&&Math.abs(z-duelGateZ)<.35&&y<2.4&&y+1.7>0;}
 const duelTargets=()=>[...duelActors.values()].map(t=>t.root);

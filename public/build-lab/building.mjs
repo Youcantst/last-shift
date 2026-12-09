@@ -34,9 +34,9 @@ export function validEdit(type,mask){
  }
  return seen===mask;
 }
-export function descriptor(type,point,rotation){
+export function descriptor(type,point,rotation,baseHeight){
  const angle=rotation*tau,x=snap(point.x),z=snap(point.z);
- const y=Math.max(0,Math.min(20,Math.floor((point.y+.075)/cellSize)*cellSize));
+ const y=baseHeight??Math.max(0,Math.min(20,Math.floor((point.y+.075)/cellSize)*cellSize));
  const d={type,x,y,z,angle,mask:fullMask(type),hp:235};
  if(type==='wall'){d.x+=Math.round(Math.sin(angle))*half;d.z+=Math.round(Math.cos(angle))*half;}
  const axis=type==='wall'?rotation%2:type==='ramp'||type==='roof'||type==='floor'?rotation%4:0;

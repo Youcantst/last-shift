@@ -1,9 +1,8 @@
 import {suitIndex} from './public/rules.mjs';
-import {isBuildInFront} from './public/build-lab/build-reach.mjs';
+import {duelGateZ as gateZ,isBuildInFront} from './public/build-lab/build-reach.mjs';
 import {randomBytes} from 'node:crypto';
 
 const weapons={ar:{damage:32,delay:127,range:87},shotgun:{damage:88,delay:850,range:25},sniper:{damage:122,delay:1060,range:125},smg:{damage:19,delay:74,range:52}};
-const gateZ=-10;
 export function attachDuels(io){
  const rooms=new Map();
  const values=room=>[...room.players.values()];
