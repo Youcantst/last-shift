@@ -1,3 +1,4 @@
+import {crossGate,departureTime,launchButton,openingTime,reaches} from './public/escape.mjs';
 import {ejectionForStage} from './public/ejection.mjs';
 import {jumpDuration} from './public/jump.mjs';
 import {attachAdminAccess} from './admin-access.mjs';
@@ -44,7 +45,7 @@ function view(g,p) {
  return {code:g.code,title:g.title,public:g.public,impostors:g.impostors,host:g.host,phase:g.phase,end:g.end,introUntil:g.introUntil,
    blackout:g.blackout,banana:g.banana,meeting:g.meeting,meetingLockedUntil:g.meetingLockedUntil,until:g.until,eligible:g.eligible?.length,
    stage:g.stage??0,mapVote:g.mapVotes?.get(p.id),mapTally:g.phase==='mapVote'?stages.map(s=>[...g.mapVotes.values()].filter(v=>v===s.id).length):undefined,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now:time(),vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,
-   tasks:g.tasks,
+   tasks:g.tasks,gateOpen:g.gateOpen===true,escapeBy:g.escapeBy,
    admin:p.debug?{...p.debug,nextImpostor:p.nextImpostor===true,roles:players(g).map(q=>({name:q.name,role:roles[q.role]||'未配役'}))}:undefined,
    nearbyChat:(g.phase==='lobby'||running(g))?connected(g).filter(q=>q.alive===p.alive&&q.bubble?.until>time()&&dist(p,q)<9&&(g.phase==='lobby'||rulesAt(g.stage).visible(p,q))).map(q=>({id:q.id,...q.bubble})):[],
    players:(g.phase==='lobby'?connected(g):players(g)).map(q=>{
@@ -52,11 +53,11 @@ function view(g,p) {
      const location=waiting||q.alive?q:q.bodyLocation;
      const moving=Math.hypot(q.input.x,q.input.z)>0.01;
      return {id:q.id,name:q.name,slot:q.slot,suit:q.suit,ready:q.ready,online:q.online,x:location?.x??0,z:location?.z??0,angle:location?.angle??0,
-       alive:waiting||q.alive,jumpAt:waiting||q.alive?q.jumpAt:undefined,backward:q.input.backward===true,body:q.body,death:q.death,seat:meetingPhase(g)?q.seat:undefined,emote:meetingPhase(g)?q.emote:undefined,
+       alive:waiting||q.alive,ventMotion:q.ventTrip?{at:q.ventTrip.at,arrived:q.ventTrip.arrived}:undefined,jumpAt:waiting||q.alive?q.jumpAt:undefined,backward:q.input.backward===true,body:q.body,death:q.death,seat:meetingPhase(g)?q.seat:undefined,emote:meetingPhase(g)?q.emote:undefined,
        ally:p.role==='impostor'&&q.role==='impostor',moving:(waiting||q.alive)&&moving,sprinting:(waiting||q.alive)&&moving&&q.input.sprint===true,
        ghost:!waiting&&(p.alive===false||meetingPhase(g))&&q.alive===false?{x:q.x,z:q.z,angle:q.angle,moving,sprinting:moving&&q.input.sprint===true}:undefined};
    }),
-   me:{id:p.id,role:p.role,used:p.used,cd:p.cd,allies:p.role==='impostor'?players(g).filter(q=>q!==p&&q.role==='impostor').map(q=>q.name):[]}};
+   me:{id:p.id,role:p.role,ventTrip:p.ventTrip,used:p.used,cd:p.cd,allies:p.role==='impostor'?players(g).filter(q=>q!==p&&q.role==='impostor').map(q=>q.name):[]}};
 }
 function emit(g,{periodic=false}={}){
  for(const p of connected(g)){
@@ -65,10 +66,17 @@ function emit(g,{periodic=false}={}){
  }
 }
 function stop(g){for(const p of players(g))p.input={x:0,z:0};}
+function openGateIfComplete(g,now){
+ if(!running(g)||g.gateOpen||!g.tasks.length||!g.tasks.every(task=>task.done))return false;
+ g.gateOpen=true;g.blackout=0;g.banana=0;
+ changePhase(g,'gateOpening',now,openingTime);
+ for(const p of players(g))p.challenge=null;
+ emit(g);return true;
+}
 function finish(g,winner,why){g.phase='end';g.end={winner,why,roles:players(g).map(p=>({name:p.name,role:p.role}))};stop(g);}
 function leaveBody(p){
  p.bodyLocation={x:p.x,z:p.z,angle:p.angle};
- p.alive=false;p.body=true;p.input={x:0,z:0};p.challenge=null;
+ p.alive=false;p.body=true;p.input={x:0,z:0};p.challenge=null;p.ventTrip=null;
 }
 function wins(g){
  const alive=players(g).filter(p=>p.alive);
@@ -77,6 +85,7 @@ function wins(g){
 }
 function changePhase(g,phase,now,duration){
  g.phase=phase;g.phaseAt=now;g.until=now+duration;stop(g);
+ if(phase!=='play')for(const p of players(g))p.ventTrip=null;
 }
 function openMeeting(g,p,body){
  const now=time();
@@ -115,9 +124,9 @@ function startRound(g,now){
  assignment.forEach((q,i)=>{
    spawn(q,i,g.stage);q.jumpAt=0;q.nextImpostor=false;q.alive=q.token!==null;q.body=false;q.bodyLocation=null;q.death=null;
    q.role=i<g.impostors?'impostor':i===g.impostors?'seer':i===g.impostors+1?'killer':'agent';
-   q.cd={kill:0,dark:0,banana:0,vent:0};q.used=false;q.challenge=null;q.bubble=null;q.lastBubble=0;
+   q.cd={kill:0,dark:0,banana:0,vent:0};q.used=false;q.challenge=null;q.ventTrip=null;q.bubble=null;q.lastBubble=0;
  });
- g.tasks=newTasks();g.meetingLockedUntil=now+60000;g.meeting=g.meetingLockedUntil;g.blackout=0;g.banana=0;g.introUntil=now+4800;
+ g.gateOpen=false;g.escapeBy=null;g.tasks=newTasks();g.meetingLockedUntil=now+60000;g.meeting=g.meetingLockedUntil;g.blackout=0;g.banana=0;g.introUntil=now+4800;
  g.report=null;changePhase(g,'play',now,0);recordRoster(g);
 }
 function remove(g,p){
@@ -238,6 +247,7 @@ io.on('connection',socket=>{
      depart(g,target);emit(g);list();return respond(cb,null);
    }
    if(running(g)&&g.introUntil>now)return respond(cb,null);
+   if(p.ventTrip)return respond(cb,'ダクトを移動中です');
    if(req.type==='jump'){
      if(moveAllowed(g)&&(!running(g)||p.alive)&&now-(p.jumpAt||0)>=jumpDuration+160){
        p.jumpAt=now;emit(g);
@@ -261,7 +271,7 @@ io.on('connection',socket=>{
      return;
    }
    if(g.phase==='end'&&req.type==='replay'&&p.id===g.host){
-     g.phase='lobby';g.stage=0;g.end=null;g.cinema=null;g.tasks=[];g.messages=[];g.votes=null;g.blackout=0;g.banana=0;
+     g.phase='lobby';g.stage=0;g.end=null;g.gateOpen=false;g.escapeBy=null;g.cinema=null;g.tasks=[];g.messages=[];g.votes=null;g.blackout=0;g.banana=0;
      for(const q of players(g).filter(q=>!q.online))remove(g,q);
      for(const q of players(g)){q.ready=false;q.role=null;q.alive=null;q.body=false;q.bodyLocation=null;lobbySpawn(q,q.slot);}
      list();
@@ -305,7 +315,7 @@ io.on('connection',socket=>{
      const impostor=p.role==='impostor';
      const dark=!impostor&&g.blackout>now;
      if(req.type==='kill'&&(impostor||(p.role==='killer'&&!p.used))){
-       if(dark||!target||p===target||!target.alive||target.debug?.god||!nearby(target,2.25)||!map.clearAttack(p,target)||(impostor&&(target.role==='impostor'||p.cd.kill>now)))return fail('いまは攻撃できません');
+       if(dark||!target||p===target||!target.alive||target.ventTrip&&!target.ventTrip.arrived&&now-target.ventTrip.at>570||target.debug?.god||!nearby(target,2.25)||!map.clearAttack(p,target)||(impostor&&(target.role==='impostor'||p.cd.kill>now)))return fail('いまは攻撃できません');
        if(impostor)p.cd.kill=now+15000;else{p.used=true;if(target.role==='impostor')tell(p,'notice','倒した相手はインポスターでした');}
        dropTask(g,target);leaveBody(target);
        target.death={kind:impostor?'knife':'energy',at:now};
@@ -327,16 +337,23 @@ io.on('connection',socket=>{
        const from=map.vents.find(v=>nearby(v,2.5)),to=map.vents[req.choice];
        if(!from||!to||from===to)return fail('別のダクト出口を選んでください');
        for(const q of players(g))if(q!==p&&(dist(q,from)<7||dist(q,to)<7))tell(q,'ventSound');
-       Object.assign(p,{x:to.x,z:to.z,input:{x:0,z:0}});p.cd.vent=now+3000;
+       p.ventTrip={at:now,to:{x:to.x,z:to.z},arrived:false};
+       p.input={x:0,z:0};p.cd.vent=now+3700;
      }
-     if(req.type==='escape'&&!impostor&&!dark&&nearby(map.exit,2.7)&&g.tasks.every(t=>t.done))finish(g,'エージェント','タスク完了・脱出成功');
+     if(req.type==='escape'){
+       if(!g.gateOpen||impostor||!reaches(p,launchButton,1.85))return fail('ゲートの奥にある発進ボタンに近づいてください');
+       g.escapeBy={id:p.id,name:p.name};
+       changePhase(g,'evacLaunch',now,departureTime);
+       emit(g);return respond(cb,null);
+     }
      if(req.type==='cancelTask')p.challenge=null;
      if(req.type==='task'&&!dark&&Number.isInteger(req.task)){
        const task=map.tasks[req.task],progress=g.tasks[req.task];
        if(!task||!progress||progress.done||!nearby(taskTarget(task,progress),2.45))return fail('装置から離れています');
        if(task.type!=='terminal'){
          if(!impostor)physicalTask(task,progress,p);
-         return emit(g),respond(cb,null);
+         if(!openGateIfComplete(g,now))emit(g);
+         return respond(cb,null);
        }
        const {mode,values,answers}=terminalChallenge(task.room,task.step,randomInt);
        p.challenge={task:req.task,answers,entered:0,at:now};
@@ -351,6 +368,7 @@ io.on('connection',socket=>{
          p.challenge=null;
          if(!impostor)progress.done=true;
          tell(p,'taskStatus',{done:true,text:'タスク完了'});
+         if(openGateIfComplete(g,now))return respond(cb,null);
        }else tell(p,'taskStatus',{progress:c.entered});
      }
 
@@ -377,6 +395,8 @@ setInterval(()=>{
      else if(g.phase==='countdown')changePhase(g,'flight',now,6000);
      else if(g.phase==='flight')changePhase(g,'arrival',now,1000);
      else if(g.phase==='arrival')startRound(g,now);
+     else if(g.phase==='gateOpening'){changePhase(g,'play',now,0);emit(g);}
+     else if(g.phase==='evacLaunch'){finish(g,'エージェント',g.escapeBy.name+' が脱出に成功');emit(g);}
      else if(g.phase==='report')changePhase(g,'talk',now,40000);
      else if(g.phase==='talk')changePhase(g,'vote',now,10000);
      else if(g.phase==='vote')resolve(g,now);
@@ -392,10 +412,19 @@ setInterval(()=>{
    if(moveAllowed(g)){
      const map=rulesAt(g.stage);
      for(const p of players(g)){
+       if(p.ventTrip){
+         const age=now-p.ventTrip.at;
+         if(age>=2440&&!p.ventTrip.arrived){Object.assign(p,p.ventTrip.to);p.ventTrip.arrived=true;}
+         if(age>=3070)p.ventTrip=null;
+         continue;
+       }
        if(!p.online||now-(p.lastInput||0)>250){p.input={x:0,z:0};continue;}
        const speed=(p.input.sprint?.321:.205)*(running(g)&&!p.alive?1.65:1);
        const x=p.input.x*speed,z=p.input.z*speed;
-       if(running(g))map.movePlayer(p,x,z);
+       if(running(g)){
+         map.movePlayer(p,x,z);
+         if(g.gateOpen&&p.alive&&crossGate(p,map.exit,now,map.canOccupy)){p.input={x:0,z:0};emit(g);}
+       }
        else if(Math.hypot(p.x+x,p.z+z)<11.8){p.x+=x;p.z+=z;}
      }
      if(running(g))wins(g);

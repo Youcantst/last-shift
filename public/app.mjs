@@ -1,3 +1,4 @@
+import {crossGate,departureTime,insideRefuge,launchButton,openingTime} from './escape.mjs';
 import {ejectionForStage} from './ejection.mjs';
 import {jumpDuration} from './jump.mjs';
 import {adminPanel} from './admin-panel.mjs';
@@ -94,7 +95,19 @@ function practice(type,data){
    Object.assign(me,{x:stairs.target.x,z:stairs.target.z,jumpAt:0});
    keys.clear();clearPad();
  }
- if(type==='vent'&&map.vents[data.choice])Object.assign(me,map.vents[data.choice]);
+ if(type==='vent'&&map.vents[data.choice]&&!state.me.ventTrip){
+   const to=map.vents[data.choice],practiceState=state;
+   const ventTrip={at:now,to,arrived:false};
+   me.ventMotion=ventTrip;state.me.ventTrip=ventTrip;
+   setTimeout(()=>{
+     if(state!==practiceState||state.me.ventTrip!==ventTrip)return;
+     Object.assign(me,{x:to.x,z:to.z});ventTrip.arrived=true;
+   },2440);
+   setTimeout(()=>{
+     if(state!==practiceState||state.me.ventTrip!==ventTrip)return;
+     delete me.ventMotion;delete state.me.ventTrip;render();
+   },3070);
+ }
  if(type==='jump'&&me.alive&&now-(me.jumpAt||0)>=jumpDuration+160)me.jumpAt=now;
  if(type==='nearbyChat')state.nearbyChat=[{id:me.id,text:data.text,until:now+5000}];
  if(type==='chat'&&state.phase==='talk'&&now-(state.chatAt||0)>=8000){
@@ -121,7 +134,10 @@ function practice(type,data){
      state.phase='talk';state.phaseAt=clock();state.until=clock()+40000;state.eligible=1;state.messages=[];render();
    },3500);
  }
- if(type==='escape')notify('脱出地点に到着しました');
+ if(type==='escape'){
+   state.phase='evacLaunch';state.phaseAt=now;state.until=now+departureTime;
+   state.escapeBy={id:me.id,name:me.name};
+ }
  if(type==='task'){
    const t=map.tasks[data.task],progress=state.tasks[data.task];
    if(t.type!=='terminal'){physicalTask(t,progress,me);render();return;}
@@ -363,12 +379,16 @@ function available(){
    if(stairs)return {type:'stairs',index:stairs.index,label:'E　'+stairs.name+(stairs.level?' · 上層へ':' · 下層へ')};
  }
  if(!me||state.phase!=='play')return null;
+ if(state.me.ventTrip)return null;
  if(!me.alive||state.blackout>now&&state.me.role!=='impostor')return null;
  const body=state.players.find(p=>p.body&&near(me,p,2.8));
  if((body||distance(me,{x:0,z:0})<2.6)&&state.meetingLockedUntil>now)return {label:`会議解禁まで ${Math.ceil((state.meetingLockedUntil-now)/1000)}秒`};
  if(body)return {type:'meeting',target:body.id,label:`E　${body.name}の死体を通報`};
  if(state.me.role==='impostor'&&map.vents.some(v=>near(me,v,2.5)))return {type:'openVent',label:'E　ダクト出口を選ぶ'};
- if(near(me,map.exit,2.7)&&state.tasks.every(t=>t.done)&&state.me.role!=='impostor')return {type:'escape',label:'E　脱出する'};
+ if(state.gateOpen){
+   if(state.me.role!=='impostor'&&near(me,launchButton,1.85))return {type:'escape',label:'E　発進ボタンを押す'};
+   if(near(me,map.exit,2.9))return {label:'ゲートの輪に入る'};
+ }
  if(distance(me,{x:0,z:0})<2.6)return state.meeting>now?{label:`緊急会議まで ${Math.ceil((state.meeting-now)/1000)}秒`}:{type:'meeting',label:'E　緊急会議'};
  const i=map.tasks.findIndex((t,i)=>{
    const p=state.tasks[i];
@@ -543,7 +563,7 @@ addEventListener('blur',()=>{
  lockMotionPending=document.pointerLockElement===canvasArea;
 });
 function movementInput(turnCamera=false){
- if($('voiceSettings').open||!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return null;
+ if($('voiceSettings').open||state?.me.ventTrip||!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return null;
  let x=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+pad.x;
  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+pad.z;
  if(admin.open||!chatForm.hidden||modal||challenge||lobbyDetails||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<2240))x=z=0;
@@ -561,6 +581,7 @@ setInterval(()=>{
  me.moving=!!(dx||dz);
  me.angle=yaw;
  map.movePlayer(me,dx,dz);
+ if(state.gateOpen&&me.alive)crossGate(me,map.exit,clock(),map.canOccupy);
  renderHud();
 },48);
 const mapImages=new Map();
@@ -578,6 +599,13 @@ function mapImage(level){
  mapImages.set(cacheKey,canvas);return canvas;
 }
 function drawMap(me,canvas=$('minimap')){
+ if(insideRefuge(me.x,me.z)){
+   const ctx=canvas.getContext('2d'),w=canvas.width,scale=w/29,x=n=>w*.5+(n-225)*scale,z=n=>w*.5+n*scale;
+   ctx.clearRect(0,0,w,w);ctx.fillStyle='#537379';ctx.fillRect(x(218.4),z(-10.9),13.2*scale,22.8*scale);
+   ctx.fillStyle='#ffcb75';ctx.fillRect(x(launchButton.x)-3,z(launchButton.z)-3,6,6);
+   ctx.fillStyle='#fff';ctx.fillRect(x(me.x)-2,z(me.z)-2,4,4);
+   $('position').textContent='ゲート先 · 脱出デッキ';return;
+ }
  const level=deckOf(me.x),origin=level*lowerOffset;
  const ctx=canvas.getContext('2d'),w=canvas.width,scale=w*2.38/240,to=n=>w/2+n*scale;
  ctx.clearRect(0,0,w,w);ctx.drawImage(mapImage(level),0,0,w,w);
@@ -588,6 +616,7 @@ function drawMap(me,canvas=$('minimap')){
  for(const [i,t] of map.tasks.entries()){
    const p=state.tasks[i];if(p&&!p.done&&(!p.carrier||p.carrier===me.id))mark(taskTarget(t,p),'#ffcf6e',w>240?6:3);
  }
+ if(state.gateOpen)mark(map.exit,'#ffc46b',w>240?12:7);
  if(state.me.role==='impostor')for(const v of map.vents)mark(v,'#e38dff',w>240?7:4);
  const stage=stageAt(activeStage);
  for(const stair of stage.stairs){
@@ -620,7 +649,7 @@ function renderHud(){
  const token=JSON.stringify([role,done,me.alive,ability,free,state.stage]);
  if(token!==hudToken){
    hudToken=token;$('role').textContent=(free?'フリーモード · ':'')+(roles[role]||'');
-   $('objective').textContent=!me.alive?'幽霊で観戦中':isImpostor?'エージェント陣営を全員排除':done===totalTasks?'タスク完了・脱出口へ':`基地タスク ${done} / ${totalTasks}`;
+   $('objective').textContent=!me.alive?'幽霊で観戦中':isImpostor?'エージェント陣営を全員排除':done===totalTasks?'ゲートを通り、発進ボタンへ':`基地タスク ${done} / ${totalTasks}`;
    $('jobProgress').max=totalTasks;$('jobProgress').value=done;
    $('abilities').replaceChildren(...ability.map(([key,value])=>{const el=node('div',undefined,'ability');el.append(node('b',key),value);return el;}));
  }
@@ -783,8 +812,8 @@ function render(){
  const cinematicTiming=phase==='result'&&state.cinema?.type==='eject'&&state.cinema.style==='cargo'?ejectionForStage(state.stage):null;
  const elapsed=cinematicTiming?clock()-state.cinema.at:0;
  const cargoTimer=cinematicTiming&&elapsed>=cinematicTiming.timerAt&&elapsed<cinematicTiming.burstAt;
- $('phaseBanner').hidden=!cargoTimer&&!['countdown','report'].includes(phase);
- $('phaseBanner').textContent=cargoTimer?'貨物コンテナ　'+Math.ceil((cinematicTiming.burstAt-elapsed)/1000)+'秒':
+ $('phaseBanner').hidden=!cargoTimer&&!['countdown','report','gateOpening','evacLaunch'].includes(phase);
+ $('phaseBanner').textContent=phase==='gateOpening'?'全タスク完了 · 脱出ゲート開放':phase==='evacLaunch'?state.escapeBy.name+' が脱出デッキから発進':cargoTimer?'貨物コンテナ　'+Math.ceil((cinematicTiming.burstAt-elapsed)/1000)+'秒':
    phase==='report'?`${state.report.name}が通報した！`:phase==='countdown'?`${stageAt(state.stage).name}　${Math.max(0,Math.ceil((state.until-clock())/1000))}`:'';
  $('guide').hidden=!state||revealing()||phase==='flight'||phase==='arrival';
  $('guide').textContent=meetingPhase()?'Y 発言　／　6 → 7 エモート':inLobby?'WASD 移動　／　L ルーム設定　／　Y チャット': 'WASD 移動　／　Shift 走る　／　E 操作　／　N マップ　／　R 視点　／　Space ジャンプ　／　Y チャット';
@@ -925,6 +954,14 @@ function frame(ts){
      if(error<delta){delta=error;targetYaw=angle;}
    }
    if(targetYaw!==undefined)yaw=targetYaw;
+ }
+ if(free&&state?.phase==='play'&&!state.gateOpen&&state.tasks.every(task=>task.done)){
+   state.gateOpen=true;state.phase='gateOpening';state.phaseAt=clock();state.until=clock()+openingTime;
+   modal='';challenge=null;keys.clear();clearPad();render();
+ }
+ if(free&&state?.phase==='gateOpening'&&clock()>=state.until){state.phase='play';render();}
+ if(free&&state?.phase==='evacLaunch'&&clock()>=state.until){
+   state.phase='end';state.end={winner:'エージェント',why:state.escapeBy.name+' が脱出に成功',roles:[{name:state.escapeBy.name,role:state.me.role}]};render();
  }
  if(free&&state?.phase==='talk' &&clock()>=state.until){state.phase='play';render();}
  if(!document.hidden){

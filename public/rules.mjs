@@ -1,3 +1,4 @@
+import {insideRefuge} from './escape.mjs';
 import {importedSuits,newOriginalSuits} from './avatar-library.mjs';
 import {stages,stageAt,terminalPoint,localPoint} from './deck.mjs';
 export const maxPlayers=12;
@@ -41,7 +42,9 @@ export function roomEquipment(room,index){
 }
 
 function mapRules(stage){
- const {cover,onDeck:walkable,deckHeight:elevation}=stage;
+ const {cover,onDeck,deckHeight}=stage;
+ const walkable=(x,z)=>insideRefuge(x,z)||onDeck(x,z);
+ const elevation=(x,z)=>insideRefuge(x,z)?0:deckHeight(x,z);
  const rooms=roomInfo.map((r,i)=>({...r,...stage.placements[i]}));
  const exit=stage.surfaceExit;
  function visible(a,b){
