@@ -334,26 +334,21 @@ export function createScene(stageId=0){
  contact(4.35,3.91,0,0,0);
  const button=new T.Mesh(new T.CylinderGeometry(.38,.48,.12,24),mat(0xff725d,1.1));button.position.y=.91;scene.add(button);
  const halo=new T.Mesh(new T.RingGeometry(1.95,2.02,56),new T.MeshBasicMaterial({color:0x6ae7cc,side:T.DoubleSide}));halo.rotation.x=-Math.PI/2;halo.position.y=.035;scene.add(halo);
- const portal=new T.Group(),gateHeight=1.43;
+ const portal=new T.Group(),gateHeight=1.10,gateWidth=3.27;
  portal.position.set(exit.x,elevation(exit.x,exit.z),exit.z);scene.add(portal);
- const gateFrame=new T.Mesh(new T.TorusGeometry(1.43,.085,14,72),mat(0x777e7e,.12));
- gateFrame.position.y=gateHeight;portal.add(gateFrame);
- const gateCover=new T.Mesh(new T.CircleGeometry(1.36,56),new T.MeshStandardMaterial({color:0x293a46,metalness:.65,roughness:.51,side:T.DoubleSide}));
- gateCover.position.y=gateHeight;portal.add(gateCover);
- const gateView=new T.WebGLRenderTarget(512,512);
- const gateSkin=new T.Group();gateSkin.position.y=gateHeight;portal.add(gateSkin);
- const window=new T.Mesh(new T.CircleGeometry(1.37,72),new T.MeshBasicMaterial({map:gateView.texture,toneMapped:false,side:T.DoubleSide}));
- window.position.z=.01;
- gateSkin.add(window);
- const edgeRing=new T.Mesh(new T.TorusGeometry(1.40,.062,10,88),mat(0xff964a,2.15));gateSkin.add(edgeRing);
- const sparks=new Float32Array(168*3),sparkGeometry=new T.BufferGeometry();
- sparkGeometry.setAttribute('position',new T.BufferAttribute(sparks,3));
- const glitter=new T.Points(sparkGeometry,new T.PointsMaterial({color:0xffc26d,size:.056,transparent:true,opacity:.9}));
- glitter.frustumCulled=false;gateSkin.add(glitter);
+ function frameGate(group){
+   for(const n of [-1,1])box(.33,2.3,.65,0x4cc5da,n*1.8,1.15,0,group,.62);
+   box(3.95,.32,.65,0x4cc5da,0,2.36,0,group,.55);
+ }
+ frameGate(portal);
+ const gateCover=box(gateWidth,gateHeight*2,.28,0x293a46,0,gateHeight,0,portal);
+ const gateView=new T.WebGLRenderTarget(576,384);
+ const gateSkin=new T.Mesh(new T.PlaneGeometry(gateWidth,gateHeight*2),new T.MeshBasicMaterial({map:gateView.texture,toneMapped:false,side:T.DoubleSide}));
+ gateSkin.position.set(0,gateHeight,-.11);portal.add(gateSkin);
  const gateMarker=label('脱出ゲート','#ffd28c',true,3.1);
  gateMarker.position.set(exit.x,portal.position.y+3.21,exit.z);
  gateMarker.material.depthTest=false;gateMarker.material.depthWrite=false;gateMarker.renderOrder=12;scene.add(gateMarker);
- const gateCamera=new T.PerspectiveCamera(66,1,.08,195);
+ const gateCamera=new T.PerspectiveCamera(66,576/384,.08,195);
  let gatePaint=0;
  const refugeRoot=new T.Group();refugeRoot.position.x=refuge.x;scene.add(refugeRoot);
  box(13.2,.38,22.8,0x63767b,0,-.19,.5,refugeRoot);
@@ -371,7 +366,7 @@ export function createScene(stageId=0){
  const launchLamp=box(.44,.095,.37,0x66e3be,0,.885,launchButton.z,refugeRoot,1.05);
  const launchSign=label('発進','#afffe9',true,1.15);
  launchSign.position.set(0,1.32,launchButton.z);launchSign.material.depthTest=true;refugeRoot.add(launchSign);
- const returnRing=new T.Mesh(new T.TorusGeometry(1.38,.074,12,76),mat(0xefa362,1.55));returnRing.position.set(0,1.4,refugeReturn.z);refugeRoot.add(returnRing);
+ const returnGate=new T.Group();returnGate.position.z=refugeReturn.z;refugeRoot.add(returnGate);frameGate(returnGate);
  const returnLabel=label('基地へ戻る','#ffdcaa',true,1.8);
  returnLabel.position.set(0,3.04,refugeReturn.z);returnLabel.material.depthTest=true;refugeRoot.add(returnLabel);
  const water=new T.Mesh(new T.PlaneGeometry(172,145),mat(0x547e87,.17));water.rotation.x=-Math.PI/2;water.position.set(0,-4.65,19);refugeRoot.add(water);
@@ -741,15 +736,10 @@ export function createScene(stageId=0){
    ductRoom.visible=!!crawl;
    const gateScale=state?.gateOpen?(gateOpening?smooth(370,2840,timeInPhase):1):0;
    gateSkin.visible=gateScale>.006;
-   gateSkin.scale.setScalar(Math.max(.001,gateScale));
    gateCover.visible=gateScale<.995;
-   gateCover.scale.setScalar(Math.max(.001,1-gateScale));
+   gateCover.scale.y=Math.max(.001,1-gateScale);
+   gateCover.position.y=gateHeight*(1+gateScale);
    gateMarker.visible=!!(state?.gateOpen&&phase==='play'&&!crawl);
-   if(gateSkin.visible)for(let i=0;i<sparks.length;i+=3){
-     const t=(ts*.00077+i*.031)%1,a=i*2.399+ts*.0025,r=1.39+.31*t*t;
-     sparks[i]=Math.cos(a)*r;sparks[i+1]=Math.sin(a)*r;sparks[i+2]=.045+.23*t;
-   }
-   if(gateSkin.visible)sparkGeometry.attributes.position.needsUpdate=true;
    const ejectedFor=ejection?now-ejection.at:0;
    const timing=ejectionForStage(state?.stage);
    const icy=ejection&&timing.style==='ice',cargo=ejection&&timing.style==='cargo';

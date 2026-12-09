@@ -387,7 +387,7 @@ function available(){
  if(state.me.role==='impostor'&&map.vents.some(v=>near(me,v,2.5)))return {type:'openVent',label:'E　ダクト出口を選ぶ'};
  if(state.gateOpen){
    if(state.me.role!=='impostor'&&near(me,launchButton,1.85))return {type:'escape',label:'E　発進ボタンを押す'};
-   if(near(me,map.exit,2.9))return {label:'ゲートの輪に入る'};
+   if(near(me,map.exit,2.9))return {label:'ゲートを通る'};
  }
  if(distance(me,{x:0,z:0})<2.6)return state.meeting>now?{label:`緊急会議まで ${Math.ceil((state.meeting-now)/1000)}秒`}:{type:'meeting',label:'E　緊急会議'};
  const i=map.tasks.findIndex((t,i)=>{
