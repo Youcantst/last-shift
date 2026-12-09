@@ -554,7 +554,7 @@ export function createScene(stageId=0){
    const travel=smooth(.06+player.slot*.013,1,t);
    return {x:Math.sin(angle)*26*travel,y:67*travel*travel,z:-102*travel*travel+Math.cos(angle)*19*travel};
  }
- function update(state,ts,delta,cut,offset,{yaw=0,pitch=0,thirdPerson=false,speaking=new Set()}={}) {
+ function update(state,ts,delta,cut,offset,{yaw=0,pitch=0,thirdPerson=false,speaking=new Set(),localView=null}={}) {
    const now=Math.max(lastSceneTime,Date.now()+offset);
    lastSceneTime=now;
    const phase=state?.phase;
@@ -607,7 +607,7 @@ export function createScene(stageId=0){
        const jumpProgress=jumpAge<130?jumpAge/130:jumpAge<545?(jumpAge-130)/415:(jumpAge-545)/(jumpDuration-545);
        const jumpMix=airborne?Math.min(1,jumpAge/75,(jumpDuration-jumpAge)/100):0;
        let base=sceneHeight(q.x,q.z)+jumpHeight(jumpAge);
-       if(q.isGhost)base+=.25+Math.sin(ts*.003+q.slot)*.10;
+       if(q.isGhost)base+=.30+Math.sin(ts*.0025+q.slot)*.085;
        const launch=flight?flightPath(q,lift):null;
        if(launch)base+=launch.y;
        const strike=attacker===q&&victim;
@@ -616,12 +616,13 @@ export function createScene(stageId=0){
        let tx=q.x,tz=q.z;
        if(launch){tx+=launch.x;tz+=launch.z;}
        if(ejection?.target===q.id){
-         const slide=smooth(400,1160,ejectedFor);tx*=1-slide;tz*=1-slide;
+         const slide=smooth(510,1270,ejectedFor);tx*=1-slide;tz*=1-slide;
          const stunned=smooth(460,780,ejectedFor)-smooth(780,1310,ejectedFor);
-         const fallTime=Math.max(0,(ejectedFor-1830)/1000);
+         const fallTime=Math.max(0,(ejectedFor-1900)/1000);
          base+=stunned*.45;
          base-=4.9*Math.min(fallTime,1.4)**2+4.1*Math.max(0,fallTime-1.4);
-         tx+=.95*fallTime;tz-=1.7*fallTime;
+         const drift=Math.max(0,fallTime-1.1);
+         tx+=.85*drift;tz-=1.25*drift;
        }
        if(ejection?.operator===q.id){const reach=smooth(700,1450,ejectedFor);tx=blend(tx,4.6,reach);tz=blend(tz,.2,reach);}
        if(ejection?.kicker===q.id&&ejectedFor<1450){
@@ -634,7 +635,9 @@ export function createScene(stageId=0){
          const approach=Math.max(0,d-.58)/Math.max(d,.1)*reach;
          tx=blend(tx,victim.x,approach);tz=blend(tz,victim.z,approach);
        }
-       if(flight||report||ejection||Math.abs(p.root.position.x-tx)>16||Math.abs(p.root.position.y-base)>4)p.root.position.set(tx,base,tz);
+       const localActor=localView&&!cinematic&&!intro&&(q.isGhost?q.sourceId===state.me.id:q===me&&q.alive);
+       if(localActor){tx=localView.x;tz=localView.z;}
+       if(localActor||flight||report||ejection||Math.abs(p.root.position.x-tx)>16||Math.abs(p.root.position.y-base)>4)p.root.position.set(tx,base,tz);
        else{
          p.root.position.x=blend(p.root.position.x,tx,Math.min(1,delta*18));
          p.root.position.z=blend(p.root.position.z,tz,Math.min(1,delta*18));
@@ -679,7 +682,7 @@ export function createScene(stageId=0){
        const doingEmote=emoteAge>=0&&emoteAge<2000;
        p.digits.forEach(d=>d.visible=doingEmote);
        p.shadow.visible=!q.isGhost&&(q.alive||q.body);
-       const gait=q.alive&&q.moving&&!strike?1:0;
+       const gait=!q.isGhost&&q.alive&&(localActor?localView.moving:q.moving)&&!strike?1:0;
        p.weight=blend(p.weight,gait,Math.min(1,delta*9));
        p.run=blend(p.run,q.sprinting&&gait?1:0,Math.min(1,delta*8));
        const travel=carriers.has(q.id)?motion.carry:motion.walk;
@@ -691,12 +694,15 @@ export function createScene(stageId=0){
        const bob=(1-Math.cos(p.stride*4*Math.PI))*(.017+.024*p.run)*p.weight+Math.sin(idlePhase*2*Math.PI)*.008*(1-p.weight);
        p.suit.position.y=bob*(p.appearance.model ? .45 : 1)+falling*.12;
        const stagger=reacting&&!isEnergy?(smooth(770,990,age)-smooth(990,1180,age))*.21:0;
+       p.suit.rotation.y=0;
        p.suit.rotation.z=-falling*Math.PI*.48+stagger+.036*Math.sin(p.stride*2*Math.PI)*p.weight-turn*.08;
        p.suit.rotation.x=falling*.25+p.run*.135-(reacting&&isEnergy?.19*Math.sin(age*.019):0);
+       if(q.isGhost){p.suit.rotation.x=q.moving?.13:.025;p.suit.rotation.z=Math.sin(ts*.0019+q.slot)*.025;}
        if(flight)p.suit.rotation.x=lift*.98;
        if(ejection?.target===q.id){
          p.suit.rotation.z=smooth(550,1250,ejectedFor)*.66+Math.max(0,ejectedFor-1750)*.0016;
-         p.suit.rotation.x=Math.max(0,ejectedFor-1750)*.0015;
+         p.suit.rotation.x=Math.max(0,ejectedFor-1900)*.0013;
+         p.suit.rotation.y=Math.max(0,ejectedFor-3100)*.00065;
        }
        p.banana.position.y=bob;
        for(const {leg,knee,ankle,arm,elbow,s} of p.limbs){
@@ -733,6 +739,15 @@ export function createScene(stageId=0){
                elbow.rotation.x=-raise*.71-strikeDown*.35;
              }
            }
+         }
+         if(ejection?.target===q.id&&ejectedFor>=1870){
+           const drift=smooth(1870,2430,ejectedFor);
+           arm.rotation.x=-.65*drift;arm.rotation.z=s*(.24+drift*.53);
+           elbow.rotation.x=-.58*drift;leg.rotation.x=s*.20*drift;knee.rotation.x=.34*drift;
+         }
+         if(q.isGhost){
+           leg.rotation.x=-.19+s*.025;knee.rotation.x=.26;ankle.rotation.x=-.16;
+           arm.rotation.x=.12+Math.sin(ts*.002+q.slot+s)*.055;elbow.rotation.x=-.16;arm.rotation.z=s*.20;
          }
          if(flight){arm.rotation.x=-lift*2.2;leg.rotation.x=lift*.25*s;}
          if(report&&s===1){
@@ -771,10 +786,10 @@ export function createScene(stageId=0){
        cinema=cut;
      }
      const focus=scenePlayers.get(!cinematic&&me.ghost?me.id+'/ghost':me.id)?.root.position||new T.Vector3(viewPoint.x,sceneHeight(viewPoint.x,viewPoint.z),viewPoint.z);
-     walkWeight=blend(walkWeight,(me.moving||me.ghost?.moving)?1:0,Math.min(1,delta*8));
+     walkWeight=blend(walkWeight,!me.ghost&&(localView?.moving??me.moving)?1:0,Math.min(1,delta*8));
      const swing=0;
      tool.visible=phase==='play'&&state.tasks.some(t=>t.carrier===me.id);
-     runWeight=blend(runWeight,me.sprinting||me.ghost?.sprinting?1:0,Math.min(1,delta*7));
+     runWeight=blend(runWeight,!me.ghost&&(localView?.sprinting??me.sprinting)?1:0,Math.min(1,delta*7));
      motionPhase+=delta*(7.5+runWeight*4.7);
      tool.position.set(.275,-.258,-.57);tool.rotation.set(-swing*1.65,.16,-.31+swing*.56);
      const sleeveMaterial=mat(suits[suitIndex(me.suit)].shell);
@@ -870,9 +885,14 @@ export function createScene(stageId=0){
    }else if(councilMode){
      if(ejection){
        const target=scenePlayers.get(ejection.target)?.root.position;
-       if(ejectedFor>=3250&&target){camera.position.set(target.x+3.2,target.y+.9,target.z+5.2);camera.lookAt(target.x,target.y+.8,target.z);}
+       if(ejectedFor>=3250&&target){
+         const coast=smooth(3250,6100,ejectedFor);
+         camera.position.set(target.x+blend(2.65,4.55,coast),target.y+blend(.65,1.75,coast),target.z+blend(4.05,6.8,coast));
+         camera.lookAt(target.x,target.y+.86,target.z);
+       }
        else if(ejectedFor>=1890&&target){
-         camera.position.set(1.5,councilY+2.8,1.15);
+         const drop=smooth(1890,3200,ejectedFor);
+         camera.position.set(blend(1.5,.83,drop),councilY+blend(3.0,1.9,drop),blend(1.15,.75,drop));
          camera.lookAt(target.x,Math.max(councilY-8,target.y+.8),target.z);
        }else{
          const push=smooth(0,1450,ejectedFor);

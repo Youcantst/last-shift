@@ -57,7 +57,12 @@ function view(g,p) {
    }),
    me:{id:p.id,role:p.role,used:p.used,cd:p.cd,allies:p.role==='impostor'?players(g).filter(q=>q!==p&&q.role==='impostor').map(q=>q.name):[]}};
 }
-function emit(g){ for(const p of players(g))tell(p,'state',view(g,p)); }
+function emit(g,{periodic=false}={}){
+ for(const p of connected(g)){
+   const destination=io.to(p.socket);
+   (periodic?destination.volatile:destination).emit('state',view(g,p));
+ }
+}
 function stop(g){for(const p of players(g))p.input={x:0,z:0};}
 function finish(g,winner,why){g.phase='end';g.end={winner,why,roles:players(g).map(p=>({name:p.name,role:p.role}))};stop(g);}
 function leaveBody(p){
@@ -90,7 +95,7 @@ function resolve(g,now){
  const candidate=top&&top[1]>=g.eligible.length/2&&top[1]>(rank[1]?.[1]||0)?g.players.get(top[0]):null;
  const others=players(g).filter(q=>q!==candidate&&q.alive);
  const p=candidate?.alive&&!candidate.debug?.god&&others.length?candidate:null;
- changePhase(g,'result',now,p?5300:2100);
+ changePhase(g,'result',now,p?6100:2100);
  if(!p){g.cinema={type:'skip'};return;}
  const kicker=choose(others), op=others.filter(q=>q!==kicker);
  dropTask(g,p);p.alive=false;
@@ -385,7 +390,7 @@ setInterval(()=>{
      }
      if(running(g))wins(g);
    }
-   emit(g);
+   emit(g,{periodic:true});
  }
 },56);
 http.listen(process.env.PORT||3000,'0.0.0.0');

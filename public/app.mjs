@@ -232,6 +232,7 @@ socket.on('joined',value=>{
  try{sessionStorage.setItem('shift-session',JSON.stringify(value));if(field.value.trim())localStorage.setItem('shift-name',field.value.trim());}catch{}
  $('lobbyError').textContent='';
 });
+let nextHudPaint=0,needsHudPaint=false;
 socket.on('state',value=>{
  if(free||!credentials||credentials.code!==value.code)return;
  const oldPhase=state?.phase;
@@ -240,8 +241,8 @@ socket.on('state',value=>{
  if(value.phase==='play'||value.phase==='lobby')setStage(value.stage);
  if((value.phase==='play'&&(!oldPhase||oldPhase==='arrival'))||(value.phase==='lobby'&&changed)){yaw=value.players.find(p=>p.id===value.me.id)?.angle??Math.PI;pitch=0;}
  if(changed&&value.phase==='talk'){yaw=roomSeat(value.players.find(p=>p.id===value.me.id)?.seat??0).angle;pitch=0;}
- if(changed){emoteArm=0;lobbyDetails=false;challenge=null;modal='';keys.clear();modeKey='';messageCount=-1;}
- render();
+ if(changed){emoteArm=0;lobbyDetails=false;challenge=null;modal='';keys.clear();modeKey='';messageCount=-1;render();}
+ else needsHudPaint=true;
 });
 socket.on('notice',notify);
 socket.on('ventSound',()=>tone('sabotage'));
@@ -525,19 +526,22 @@ addEventListener('blur',()=>{
  keys.clear();clearPad();lookPointer=null;
  lockMotionPending=document.pointerLockElement===canvasArea;
 });
-setInterval(()=>{
- if($('voiceSettings').open||!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return;
+function movementInput(turnCamera=false){
+ if($('voiceSettings').open||!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return null;
  let x=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+pad.x;
  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+pad.z;
  if(admin.open||!chatForm.hidden||modal||challenge||lobbyDetails||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<2240))x=z=0;
- else yaw+=(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))*.085;
+ else if(turnCamera)yaw+=(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))*.085;
  const scale=Math.max(1,Math.hypot(x,z)), cos=Math.cos(yaw),sin=Math.sin(yaw);
  const sprint=z<=0&&(keys.has('ShiftLeft')||keys.has('ShiftRight')||(touch&&touchSprint));
- const move={type:'move',x:(-x*cos-z*sin)/scale,z:(x*sin-z*cos)/scale,angle:yaw,sprint};
+ return {type:'move',x:(-x*cos-z*sin)/scale,z:(x*sin-z*cos)/scale,angle:yaw,sprint};
+}
+setInterval(()=>{
+ const move=movementInput(true);if(!move)return;
  if(!free){socket.volatile.emit('act',move);return;}
- const speed=sprint?.282:.18;
+ const speed=move.sprint?.282:.18;
  const me=point(), dx=move.x*speed,dz=move.z*speed;
- me.sprinting=sprint;me.backward=z>0;
+ me.sprinting=move.sprint;me.backward=move.x*Math.sin(yaw)+move.z*Math.cos(yaw)<-.05;
  me.moving=!!(dx||dz);
  me.angle=yaw;
  map.movePlayer(me,dx,dz);
@@ -818,8 +822,30 @@ $('skipTalk').onclick=()=>act('skipTalk');
 $('speech').onclick=()=>{modal=modal==='speak'?'':'speak';render();};
 tapControl('touchMap',()=>{modal=modal==='map'?'':'map';render();});
 renderRooms();render();
-let prev=performance.now();
+let prev=performance.now(),localView=null;
+function predictView(dt){
+ const self=point(),move=movementInput();
+ if(free||!self||!move||state.phase==='countdown'||
+    ((cut?.attacker===self.id||cut?.target===self.id)&&clock()-cut.at<2400)){
+   localView=null;return null;
+ }
+ const active=Math.hypot(move.x,move.z)>.008;
+ if(!localView||localView.phase!==state.phase||localView.alive!==self.alive||distance(self,localView)>.85){
+   localView={x:self.x,z:self.z,alive:self.alive,phase:state.phase};
+ }
+ const correction=1-Math.exp(-dt*(active?15:22));
+ const x=(self.x-localView.x)*correction,z=(self.z-localView.z)*correction;
+ const speed=(move.sprint?5.73:3.66)*(state.phase==='play'&&!self.alive?1.65:1);
+ const advance=(dx,dz)=>{
+   if(state.phase==='play')map.movePlayer(localView,dx,dz);
+   else if(Math.hypot(localView.x+dx,localView.z+dz)<11.8){localView.x+=dx;localView.z+=dz;}
+ };
+ advance(x,z);
+ advance(move.x*speed*dt,move.z*speed*dt);
+ return {...localView,moving:active,sprinting:active&&move.sprint};
+}
 function frame(ts){
+ if(needsHudPaint&&ts>=nextHudPaint&&!document.hidden){needsHudPaint=false;nextHudPaint=ts+90;render();}
  const enabled=state?.phase==='play'&&point()?.alive&&state.admin?.lock;
  $('shiftAssistCircle').hidden=!enabled;
  if(enabled&&!admin.open&&document.pointerLockElement===canvasArea&&['impostor','killer'].includes(state.me.role)){
@@ -836,7 +862,8 @@ function frame(ts){
  if(free&&state?.phase==='talk' &&clock()>=state.until){state.phase='play';render();}
  if(!document.hidden){
    const speaking=voice.spatial(free?null:state,map,ts);
-   scene?.update(state,ts,Math.min(.05,(ts-prev)/1000),cut,offset,{yaw,pitch,thirdPerson,speaking});
+   const dt=Math.min(.05,(ts-prev)/1000);
+   scene?.update(state,ts,dt,cut,offset,{yaw,pitch,thirdPerson,speaking,localView:predictView(dt)});
  }
  prev=ts;requestAnimationFrame(frame);
 }
