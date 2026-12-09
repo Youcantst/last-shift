@@ -1,3 +1,4 @@
+import {attachAdminAccess} from './admin-access.mjs';
 import {existsSync} from 'node:fs';
 import {importedSuits} from './public/avatar-library.mjs';
 import {attachDuels} from './duel-server.mjs';
@@ -42,6 +43,7 @@ function view(g,p) {
    blackout:g.blackout,banana:g.banana,meeting:g.meeting,meetingLockedUntil:g.meetingLockedUntil,until:g.until,eligible:g.eligible?.length,
    stage:g.stage??0,mapVote:g.mapVotes?.get(p.id),mapTally:g.phase==='mapVote'?stages.map(s=>[...g.mapVotes.values()].filter(v=>v===s.id).length):undefined,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now:time(),vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,
    tasks:g.tasks,
+   admin:p.debug?{...p.debug,roles:players(g).map(q=>({name:q.name,role:roles[q.role]||'未配役'}))}:undefined,
    nearbyChat:running(g)?connected(g).filter(q=>q.alive===p.alive&&q.bubble?.until>time()&&dist(p,q)<9&&rulesAt(g.stage).visible(p,q)).map(q=>({id:q.id,...q.bubble})):[],
    players:(g.phase==='lobby'?connected(g):players(g)).map(q=>{
      const waiting=g.phase==='lobby'||launchPhases.includes(g.phase);
@@ -86,7 +88,7 @@ function resolve(g,now){
  const rank=[...counts].sort((a,b)=>b[1]-a[1]),top=rank[0];
  const candidate=top&&top[1]>=g.eligible.length/2&&top[1]>(rank[1]?.[1]||0)?g.players.get(top[0]):null;
  const others=players(g).filter(q=>q!==candidate&&q.alive);
- const p=candidate?.alive&&others.length?candidate:null;
+ const p=candidate?.alive&&!candidate.debug?.god&&others.length?candidate:null;
  changePhase(g,'result',now,p?5300:2100);
  if(!p){g.cinema={type:'skip'};return;}
  const kicker=choose(others), op=others.filter(q=>q!==kicker);
@@ -123,11 +125,12 @@ function depart(game,player){
  for(const [voter,target] of game.votes||[])if(voter===player.id||target===player.id)game.votes.delete(voter);
 }
 io.on('connection',socket=>{
+ attachAdminAccess(socket);
  let g,p;
  socket.data.clearRoom=()=>{g=null;p=null;};
  socket.emit('rooms',publicList());
  const attach=(game,player)=>{
-   g=game;p=player;p.online=true;p.socket=socket.id;p.offline=0;
+   g=game;p=player;p.debug=null;p.online=true;p.socket=socket.id;p.offline=0;
    socket.emit('joined',{code:g.code,token:p.token});emit(g);list();
  };
  const respond=(cb,result)=>{if(typeof cb==='function')cb(result)};
@@ -200,6 +203,11 @@ io.on('connection',socket=>{
    depart(game,player);
    emit(game);list();respond(cb,null);
  });
+ socket.on('shiftAdmin',settings=>{
+   if(!socket.data.gameAdmin||!g||!p||p.socket!==socket.id)return;
+   p.debug={god:settings?.god===true,wall:settings?.wall===true,lock:settings?.lock===true};
+   emit(g);
+ });
  socket.on('act',(req,cb)=>{
    if(!g||!p||p.socket!==socket.id||!req||typeof req!=='object')return;
    const now=time(),map=rulesAt(g.stage), fail=msg=>respond(cb,msg), nearby=(q,r)=>q&&dist(p,q)<r&&map.visible(p,q);
@@ -266,7 +274,7 @@ io.on('connection',socket=>{
      const impostor=p.role==='impostor';
      const dark=!impostor&&g.blackout>now;
      if(req.type==='kill'&&(impostor||(p.role==='killer'&&!p.used))){
-       if(dark||!target||p===target||!target.alive||!nearby(target,2.25)||!map.clearAttack(p,target)||(impostor&&(target.role==='impostor'||p.cd.kill>now)))return fail('いまは攻撃できません');
+       if(dark||!target||p===target||!target.alive||target.debug?.god||!nearby(target,2.25)||!map.clearAttack(p,target)||(impostor&&(target.role==='impostor'||p.cd.kill>now)))return fail('いまは攻撃できません');
        if(impostor)p.cd.kill=now+15000;else{p.used=true;if(target.role==='impostor')tell(p,'notice','倒した相手はインポスターでした');}
        dropTask(g,target);leaveBody(target);
        target.death={kind:impostor?'knife':'energy',at:now};

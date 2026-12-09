@@ -36,3 +36,9 @@
 ## 近接ボイスチャット
 
 「ボイス設定」で、マイクのミュート／オープンマイクと、他プレイヤーの音声のオン／オフを切り替えられます。利用には対応ブラウザと、HTTPS（ローカル開発では localhost）が必要です。音声は WebRTC を優先し、直接つながらない相手にはゲームサーバー経由で中継します。音声は保存しません。
+
+### STREETLINE
+
+`/build-lab/` opens the first-person town arena. Create an A or B team room, or join a public room by selecting a team. A round starts when both teams are represented. New players during a round spectate until the next one.
+
+The F2 development panel in either mode uses the server environment variable `GAME_ADMIN_CODE`. Set the value privately in the host's environment to enable unlocking. The repository and browser bundle contain no default key.

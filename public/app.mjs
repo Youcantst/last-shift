@@ -1,3 +1,4 @@
+import {adminPanel} from './admin-panel.mjs';
 import {createVoice} from './voice.mjs';
 import {suits,suitIndex} from './rules.mjs';
 import {roles,colors,marks,rulesAt,newTasks,physicalTask,taskTarget,maxPlayers,totalTasks,terminalChallenge} from './rules.mjs';
@@ -6,6 +7,7 @@ import {createScene} from './scene.mjs';
 
 const $=id=>document.getElementById(id);
 const socket=io();
+const admin=adminPanel(socket,prefs=>socket.emit('shiftAdmin',prefs),true);
 const voice=createVoice(socket,{meter:$('micMeter'),status:$('micStatus')});
 document.addEventListener('pointerdown',voice.unlock,{once:true});
 $('voiceButton').onclick=()=>{
@@ -224,7 +226,7 @@ socket.on('state',value=>{
  if(free||!credentials||credentials.code!==value.code)return;
  const oldPhase=state?.phase;
  const changed=value.phase!==oldPhase;
- state=value;offset=value.now-Date.now();voice.sync(state);
+ state=value;admin.setRoles(value.admin?.roles||[]);offset=value.now-Date.now();voice.sync(state);
  if(value.phase==='play'||value.phase==='lobby')setStage(value.stage);
  if((value.phase==='play'&&(!oldPhase||oldPhase==='arrival'))||(value.phase==='lobby'&&changed)){yaw=value.players.find(p=>p.id===value.me.id)?.angle??Math.PI;pitch=0;}
  if(changed&&value.phase==='talk'){yaw=roomSeat(value.players.find(p=>p.id===value.me.id)?.seat??0).angle;pitch=0;}
@@ -372,7 +374,7 @@ document.addEventListener('contextmenu',event=>{
 const revealing=()=>state?.phase==='play'&&state.introUntil>clock();
 const movingPhase=()=>['play','lobby','countdown'].includes(state?.phase);
 const meetingPhase=()=>['talk','vote','result'].includes(state?.phase);
-const canLook=()=>(movingPhase()||meetingPhase())&&!revealing()&&!modal&&!challenge&&!lobbyDetails&&chatForm.hidden;
+const canLook=()=>!admin.open&&(movingPhase()||meetingPhase())&&!revealing()&&!modal&&!challenge&&!lobbyDetails&&chatForm.hidden;
 function look(dx,dy){
  if(!Number.isFinite(dx)||!Number.isFinite(dy))return;
  const distance=Math.hypot(dx,dy);
@@ -504,7 +506,7 @@ setInterval(()=>{
  if($('voiceSettings').open||!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return;
  let x=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+pad.x;
  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+pad.z;
- if(!chatForm.hidden||modal||challenge||lobbyDetails||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<2240))x=z=0;
+ if(admin.open||!chatForm.hidden||modal||challenge||lobbyDetails||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<2240))x=z=0;
  else yaw+=(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))*.085;
  const scale=Math.max(1,Math.hypot(x,z)), cos=Math.cos(yaw),sin=Math.sin(yaw);
  const sprint=z<=0&&(keys.has('ShiftLeft')||keys.has('ShiftRight')||(touch&&touchSprint));
@@ -795,7 +797,20 @@ tapControl('touchMap',()=>{modal=modal==='map'?'':'map';render();});
 renderRooms();render();
 let prev=performance.now();
 function frame(ts){
- if(free&&state?.phase==='talk'&&clock()>=state.until){state.phase='play';render();}
+ const enabled=state?.phase==='play'&&point()?.alive&&state.admin?.lock;
+ $('shiftAssistCircle').hidden=!enabled;
+ if(enabled&&!admin.open&&document.pointerLockElement===canvasArea&&['impostor','killer'].includes(state.me.role)){
+   const me=point();
+   let delta=.12,targetYaw;
+   for(const p of state.players){
+     if(p.id===me.id||!p.alive||p.ally||distance(p,me)>2.25||!map.clearAttack(me,p))continue;
+     const angle=Math.atan2(p.x-me.x,p.z-me.z);
+     const error=Math.abs(Math.atan2(Math.sin(angle-yaw),Math.cos(angle-yaw)));
+     if(error<delta){delta=error;targetYaw=angle;}
+   }
+   if(targetYaw!==undefined)yaw=targetYaw;
+ }
+ if(free&&state?.phase==='talk' &&clock()>=state.until){state.phase='play';render();}
  if(!document.hidden){
    const speaking=voice.spatial(free?null:state,map,ts);
    scene?.update(state,ts,Math.min(.05,(ts-prev)/1000),cut,offset,{yaw,pitch,thirdPerson,speaking});

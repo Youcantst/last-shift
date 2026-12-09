@@ -380,8 +380,11 @@ export function createScene(stageId=0){
    for(const s of [-1,1])sphere(.049,0x302630,.21+s*.115,1.17,.197,banana);
    banana.visible=false;
    const tag=label(marks[slot]+' '+name,color,true,2.55);tag.position.y=2.5;root.add(tag);tag.visible=!hideTag;
+   const outlineGeometry=new T.BoxGeometry(.84,1.98,.58);
+   const outline=new T.LineSegments(new T.EdgesGeometry(outlineGeometry),new T.LineBasicMaterial({color:0xffa684,depthTest:false}));
+   outlineGeometry.dispose();outline.position.y=1.04;outline.renderOrder=4;outline.visible=false;root.add(outline);
    const speech=label('🔊','#b4ffeb',true,.72);speech.material.depthTest=true;speech.position.y=2.68;speech.visible=false;root.add(speech);
-   return {root,suit,limbs,appearance,speech,banana,knife,embedded,digits,energy,residue,tag,name,slot,style,shadow:contact(1.28,.93,0,0,0,root)};
+   return {root,suit,limbs,appearance,speech,outline,banana,knife,embedded,digits,energy,residue,tag,name,slot,style,shadow:contact(1.28,.93,0,0,0,root)};
  }
  const scenePlayers=new Map(), props=[];
  for(const [i,x,z] of [[0,2.5,0],[3,6,0],[4,10,-1],[5,15,-14],[1,-2,-5]]){
@@ -514,6 +517,7 @@ export function createScene(stageId=0){
  let previousFocus, walkWeight=0, runWeight=0, motionPhase=0, cameraArm=0, lastSceneTime=0;
  function dispose(p){
    p.root.removeFromParent();
+   p.outline.geometry.dispose();p.outline.material.dispose();
    for(const badge of [p.tag,p.speech,p.chat].filter(Boolean)){badge.material.map.dispose();badge.material.dispose();}
    for(const digit of p.digits||[]){digit.material.map.dispose();digit.material.dispose();}
    for(const material of p.ghostMaterials||[])material.dispose();
@@ -654,6 +658,7 @@ export function createScene(stageId=0){
        p.suit.visible=!p.banana.visible&&!energyCorpse;
        p.tag.position.y=q.alive?2.5:.68;
        p.tag.visible=!report&&!flight&&!ejection&&!obscure&&!bananas&&q!==me&&q.sourceId!==state.me.id&&(q.alive||(q.body&&Math.hypot(q.x-viewPoint.x,q.z-viewPoint.z)<3))&&(waiting||councilMode||visible(viewPoint,q));
+       p.outline.visible=!!(state.admin?.wall&&phase==='play'&&q.alive&&!q.ally&&q.id!==state.me.id);
        p.speech.visible=p.tag.visible&&q.alive&&speaking.has(q.sourceId||q.id);
        p.speech.position.y=p.tag.position.y+.30;
        const text=nearbyChat.get(q.sourceId||q.id);

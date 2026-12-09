@@ -1,134 +1,160 @@
-import {suitIndex} from './public/rules.mjs';
-import {duelGateZ as gateZ,isBuildInFront} from './public/build-lab/build-reach.mjs';
 import {randomBytes} from 'node:crypto';
+import {attachAdminAccess} from './admin-access.mjs';
+import {weapons,canWalk,spawn,direction,wallDistance,rayBox} from './public/build-lab/town.mjs';
 
-const weapons={ar:{damage:32,delay:127,range:87},shotgun:{damage:88,delay:850,range:25},sniper:{damage:122,delay:1060,range:125},smg:{damage:19,delay:74,range:52}};
+const teams=['A','B'];
+const count=(room,team)=>[...room.players.values()].filter(p=>p.team===team).length;
+const armory=()=>Object.fromEntries(Object.entries(weapons).map(([key,value])=>[key,value.magazine]));
+const publicPlayer=({id,name,team,hp,inRound,x,z,yaw,weapon})=>({id,name,team,hp,inRound,x,z,yaw,weapon});
+
 export function attachDuels(io){
  const rooms=new Map();
- const values=room=>[...room.players.values()];
- function snapshot(room){
-   return {code:room.code,host:room.host,phase:room.phase,starts:room.starts,returns:room.returns,
-     gate:room.phase!=='lobby'&&(room.phase!=='fight'||Date.now()>=room.returns),winner:room.winner,players:values(room).map(({last,lastShot,...p})=>p)};
- }
- const publicRooms=()=>[...rooms.values()].filter(r=>r.players.size<4).map(r=>({
-   code:r.code,host:r.players.get(r.host).name,count:r.players.size
+ const roomList=()=>[...rooms.values()].map(room=>({
+   code:room.code,title:room.title,phase:room.phase,A:count(room,'A'),B:count(room,'B')
  }));
- function publishRooms(){io.emit('duelRooms',publicRooms());}
- function publish(room){io.to(room.code).emit('duelState',snapshot(room));}
- function prepare(room){
-   room.fighters=values(room).slice(0,2);
-   room.phase='approach';room.pieces=new Map();room.starts=0;room.returns=0;room.winner=null;
-   for(const player of values(room)){
-     const side=room.fighters.indexOf(player);
-     Object.assign(player,{side,x:0,y:side<0?0:1.6,z:side===0?gateZ+4.25:side===1?gateZ-4.25:-24,yaw:side===1?Math.PI:0,hp:100,shield:100,last:0,lastShot:0});
+ function reveal(room,now){
+   for(const p of room.players.values()){
+     const self=io.sockets.get(p.id);
+     self?.emit('duelState',{
+       code:room.code,title:room.title,phase:room.phase,until:room.until,now,winner:room.winner,
+       players:[...room.players.values()].map(publicPlayer),
+       me:{ammo:p.ammo,weapon:p.weapon,reloadUntil:p.reloadUntil,admin:self.data.gameAdmin===true,god:p.god,wall:p.wall,lock:p.lock}
+     });
    }
-   io.to(room.code).emit('duelReset');
  }
- function touching(player){
-   const distance=(player.z-gateZ)*(player.side===0?1:-1);
-   return Math.abs(player.x)<1.35&&player.y<1.3&&distance>=.18&&distance<.9;
+ function finishRound(room,now){
+   const alive=teams.filter(team=>[...room.players.values()].some(p=>p.team===team&&p.inRound&&p.hp>0));
+   if(alive.length===2&&now<room.until)return;
+   room.phase='result';room.winner=alive.length===1?alive[0]:null;room.until=now+3900;
+ }
+ function startRound(room,now){
+   room.phase='fight';room.until=now+90000;room.winner=null;
+   for(const team of teams){
+     let index=0;
+     for(const p of room.players.values()){
+       if(p.team!==team)continue;
+       Object.assign(p,spawn(team,index++),{hp:100,inRound:true,ammo:armory(),reloadUntil:0,lastShot:0,input:{},inputAt:0});
+     }
+   }
+ }
+ function fallback(room,now){
+   const both=teams.every(team=>count(room,team)>0);
+   if(!both){room.phase='waiting';room.until=0;}
+   else if(room.phase==='waiting'){room.phase='countdown';room.until=now+3500;}
  }
  io.on('connection',socket=>{
+   attachAdminAccess(socket);
    let room,player;
+   socket.emit('duelRooms',roomList());
+   socket.on('duelList',reply=>{if(typeof reply==='function')reply(roomList());});
    function leave(){
      if(!room)return;
-     const old=room,active=player.side>=0;
-     room.players.delete(socket.id);socket.leave(room.code);room=null;player=null;
-     if(!old.players.size){rooms.delete(old.code);publishRooms();return;}
-     if(old.host===socket.id)old.host=values(old)[0].id;
-     if(active){
-       old.phase='lobby';for(const p of values(old))p.side=-1;
-       if(old.players.size>=2)prepare(old);
+     room.players.delete(socket.id);
+     if(!room.players.size)rooms.delete(room.code);
+     else{
+       if(room.phase==='fight')finishRound(room,Date.now());
+       else if(room.phase==='countdown')fallback(room,Date.now());
      }
-     publish(old);publishRooms();
+     room=null;player=null;io.emit('duelRooms',roomList());
    }
-   socket.on('duelList',reply=>{if(typeof reply==='function')reply(publicRooms());});
    socket.on('disconnect',leave);
    socket.on('duelLeave',leave);
    socket.on('duelJoin',(data,reply)=>{
      if(typeof reply!=='function')return;
+     if(room)return reply('すでに参加しています');
      const name=typeof data?.name==='string'?data.name.trim().slice(0,16):'';
-     if(room)return reply(room.code===data?.code?null:'すでにルームへ参加しています');
-     if(!name)return reply('名前を入力してください');
-     const code=typeof data.code==='string'?data.code.trim().toUpperCase():'';
-     if(!code&&data.create!==true&&data.code!=='')return reply('招待コードを入力してください');
-     if(!code){
-       if(rooms.size>=300)return reply('部屋を作れませんでした');
-       let next;do{next=randomBytes(3).toString('hex').toUpperCase();}while(rooms.has(next));
-       room={code:next,host:socket.id,phase:'lobby',players:new Map()};
-       rooms.set(next,room);
+     const team=data?.team;
+     if(!name||!teams.includes(team))return reply('名前とチームを選んでください');
+     if(data.create===true){
+       if(rooms.size>=300)return reply('ルーム数の上限です');
+       let code;do{code=randomBytes(3).toString('hex').toUpperCase();}while(rooms.has(code));
+       const title=typeof data.title==='string'?data.title.trim().slice(0,30):'';
+       room={code,title:title||name+'の部屋',phase:'waiting',players:new Map(),until:0,winner:null};
+       rooms.set(code,room);
      }else{
-       room=rooms.get(code);
-       if(!room)return reply('ルームが見つかりません');
-       if(room.players.size>=4){room=null;return reply('ルームが満員です（4人）');}
+       if(typeof data.code!=='string')return reply('招待コードを入力してください');
+       const existing=rooms.get(data.code.trim().toUpperCase());
+       if(!existing)return reply('ルームが見つかりません');
+       if(count(existing,team)>=3)return reply(team+'チームは満員です');
+       room=existing;
      }
-     player={id:socket.id,name,side:-1,x:0,y:0,z:-25,yaw:0,hp:100,shield:100,last:0,lastShot:0,
-       suit:suitIndex(data.suit)};
-     room.players.set(player.id,player);socket.join(room.code);reply(null);
-     if(room.phase==='lobby'&&room.players.size>=2)prepare(room);
-     publish(room);publishRooms();
+     player={id:socket.id,name,team,...spawn(team,count(room,team)),hp:0,inRound:false,weapon:'ar',
+       ammo:armory(),input:{},inputAt:0,reloadUntil:0,lastShot:0};
+     room.players.set(socket.id,player);
+     fallback(room,Date.now());
+     reply(null);reveal(room,Date.now());io.emit('duelRooms',roomList());
    });
-   socket.on('duelMove',data=>{
-     if(!room||player.side<0||!['approach','fight'].includes(room.phase))return;
-     const {x,y,z,yaw}=data||{};
-     if(![x,y,z,yaw].every(Number.isFinite)||Math.abs(x)>30||z>10||z< -37||y<0||y>38)return;
-     const now=Date.now(),elapsed=Math.min(250,now-(player.last||now-60));
-     if(Math.hypot(x-player.x,z-player.z)>1.1+elapsed*.009)return;
-     if(room.phase==='approach'&&(z-gateZ)*(player.side===0?1:-1)<.18)return;
-     const closed=room.phase!=='fight'||now>=room.returns;
-     if(closed&&Math.abs(x)<1.9&&Math.min(y,player.y)<2.4&&((player.z-gateZ)*(z-gateZ)<0||(Math.abs(z-gateZ)<.19&&Math.abs(player.z-gateZ)>=.19)))return;
-     Object.assign(player,{x,y,z,yaw,last:now});
+   socket.on('duelTeam',team=>{
+     if(!room||!['waiting','countdown'].includes(room.phase)||!teams.includes(team)||player.team===team||count(room,team)>=3)return;
+     player.team=team;
+     fallback(room,Date.now());io.emit('duelRooms',roomList());
    });
-   socket.on('duelFire',data=>{
-     if(room?.phase!=='fight'||player.side<0)return;
-     const weapon=weapons[data?.kind],mark=room.fighters.find(p=>p!==player);
-     const now=Date.now();
-     if(!weapon||!mark||data.target!==mark.id||now-player.lastShot<weapon.delay-10)return;
-     const dx=mark.x-player.x,dz=mark.z-player.z,distance=Math.hypot(dx,dz,mark.y-player.y);
-     if(distance>weapon.range||(-dx*Math.sin(player.yaw)-dz*Math.cos(player.yaw))/Math.max(.1,distance)<.50)return;
-     const t=(gateZ-player.z)/dz;
-     if(now>=room.returns&&t>0&&t<1&&Math.abs(player.x+dx*t)<1.9&&player.y+1.4+(mark.y-player.y)*t<2.4)return;
-     player.lastShot=now;
-     const amount=weapon===weapons.shotgun?Math.round(weapon.damage*Math.max(.28,1-Math.max(0,distance-5)*.052)):weapon.damage;
-     const absorbed=Math.min(mark.shield,amount);
-     mark.shield-=absorbed;mark.hp=Math.max(0,mark.hp-(amount-absorbed));
-     socket.emit('duelHit',{amount,shield:absorbed>0,x:mark.x,y:mark.y+1.32,z:mark.z});
-     if(!mark.hp){room.phase='result';room.winner=player.id;room.next=now+4500;publish(room);}
+   socket.on('duelInput',data=>{
+     if(!player?.inRound||player.hp<=0||room.phase!=='fight')return;
+     const {x,z,yaw,pitch}=data||{};
+     if(![x,z,yaw,pitch].every(Number.isFinite)||Math.hypot(x,z)>1.01)return;
+     Object.assign(player,{yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch:Math.max(-1.5,Math.min(1.5,pitch)),input:{x,z},inputAt:Date.now()});
    });
-   socket.on('duelBuild',data=>{
-     if(room?.phase!=='fight'||player.side<0||!data||typeof data!=='object')return;
-     const {key,kind,bits,remove,turn,x,y,z}=data;
-     if(typeof key!=='string'||key.length>64||!['wall','floor','ramp','roof'].includes(kind)||
-       ![x,y,z,turn,bits].every(Number.isFinite)||Math.hypot(x-player.x,z-player.z)>15||y<0||y>40)return;
-     const piece={key,kind,bits,remove:remove===true,turn,x,y,z};
-     const existing=room.pieces.get(key);
-     if(!existing){
-       if(piece.remove)return;
-       if(!isBuildInFront({x,y,z,type:kind,angle:turn},player,.42)||Math.hypot(x-player.x,z-player.z)>9){
-         socket.emit('duelBuild',{key,remove:true});return;
+   socket.on('duelEquip',key=>{
+     if(!player||!Object.hasOwn(weapons,key)||player.weapon===key)return;
+     player.weapon=key;player.reloadUntil=0;
+   });
+   socket.on('duelReload',()=>{
+     if(room?.phase!=='fight'||!player.inRound||!player.hp||player.reloadUntil)return;
+     if(player.ammo[player.weapon]<weapons[player.weapon].magazine)player.reloadUntil=Date.now()+weapons[player.weapon].reload;
+   });
+   socket.on('duelAdmin',settings=>{
+     if(!socket.data.gameAdmin||!player)return;
+     player.god=settings?.god===true;player.wall=settings?.wall===true;player.lock=settings?.lock===true;
+   });
+   socket.on('duelFire',()=>{
+     if(room?.phase!=='fight'||!player.inRound||!player.hp)return;
+     const now=Date.now(),weapon=weapons[player.weapon];
+     if(now-player.lastShot<weapon.interval||!player.ammo[player.weapon])return;
+     if(player.reloadUntil&&player.weapon!=='shotgun')return;
+     player.reloadUntil=0;player.lastShot=now;player.ammo[player.weapon]--;
+     const origin=[player.x,1.57,player.z];
+     const enemies=[...room.players.values()].filter(p=>p.team!==player.team&&p.inRound&&p.hp>0);
+     let damage=0;
+     for(let i=0;i<weapon.pellets;i++){
+       const angle=Math.random()*Math.PI*2,spread=Math.sqrt(Math.random())*weapon.spread;
+       const vector=direction(player.yaw+Math.cos(angle)*spread,player.pitch+Math.sin(angle)*spread);
+       let distance=Math.min(wallDistance(origin,vector),weapon.range),target=null;
+       for(const enemy of enemies){
+         const hit=rayBox(origin,vector,[enemy.x-.34,0,enemy.z-.34],[enemy.x+.34,1.78,enemy.z+.34]);
+         if(hit<distance){distance=hit;target=enemy;}
        }
-     }else if(existing.x!==x||existing.y!==y||existing.z!==z||existing.kind!==kind||existing.turn!==turn)return;
-     if(piece.remove)room.pieces.delete(key);else room.pieces.set(key,piece);
-     socket.to(room.code).emit('duelBuild',piece);
+       if(target&&!target.god&&target.hp>0){
+         const amount=Math.round(weapon.damage*(vector[1]*distance+1.57>1.48?1.45:1)*(weapon.pellets>1?Math.max(.35,1-distance*.029):1));
+         target.hp=Math.max(0,target.hp-amount);damage+=amount;
+         io.to(target.id).emit('duelImpact');
+       }
+     }
+     socket.emit('duelShot',{weapon:player.weapon,damage});
+     finishRound(room,now);
    });
  });
  setInterval(()=>{
    const now=Date.now();
    for(const room of rooms.values()){
-     if(room.phase==='approach'){
-       if(room.fighters.every(touching)){
-         room.starts||=now+1000;
-         if(now>=room.starts){room.phase='fight';room.returns=now+2000;}
-       }else room.starts=0;
-     }
-     if(room.phase==='result'&&now>=room.next&&room.players.size>=2){
-       if(room.players.size>2){
-         const loser=room.fighters.find(p=>p.id!==room.winner);
-         if(loser&&room.players.has(loser.id)){room.players.delete(loser.id);room.players.set(loser.id,loser);}
+     if(room.phase==='countdown'&&now>=room.until)startRound(room,now);
+     if(room.phase==='result'&&now>=room.until){room.phase='waiting';fallback(room,now);}
+     if(room.phase==='fight'){
+       for(const p of room.players.values()){
+         if(!p.inRound||p.hp<=0)continue;
+         if(p.reloadUntil&&now>=p.reloadUntil){
+           if(p.weapon==='shotgun')p.ammo.shotgun++;
+           else p.ammo[p.weapon]=weapons[p.weapon].magazine;
+           p.reloadUntil=p.ammo[p.weapon]<weapons[p.weapon].magazine?now+weapons[p.weapon].reload:0;
+         }
+         if(now-p.inputAt>180)continue;
+         const x=p.x+(p.input.x||0)*.167,z=p.z+(p.input.z||0)*.167;
+         if(canWalk(x,p.z))p.x=x;
+         if(canWalk(p.x,z))p.z=z;
        }
-       prepare(room);
+       finishRound(room,now);
      }
-     publish(room);
+     reveal(room,now);
    }
- },60);
+ },40).unref();
 }

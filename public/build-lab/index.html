@@ -1,11 +1,35 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FRAME YARD | 建築トレーニング</title><link rel="stylesheet" href="./style.css"><script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script></head>
-<body><div id="world"></div><div id="fx"></div><main id="hud">
-<header><div class="identity"><span class="insignia" aria-hidden="true">◈</span><div><strong>FRAME YARD</strong><small>建築トレーニング</small></div></div><nav><a id="backMode" href="/" aria-label="LAST SHIFTに戻る">LAST SHIFTに戻る</a><button id="duelRoom">1v1ルーム</button><button id="armory">装備 <kbd>Tab</kbd></button><button id="settings">設定 <kbd>Esc</kbd></button></nav></header>
-<div class="range"><span id="duelStatus">フリーモード</span><strong id="counter">命中 0</strong></div>
-<div id="crosshair" aria-hidden="true"></div><div id="toast" role="status"></div>
-<div class="lower"><section class="Vitals" aria-label="体力とシールド"><div class="vital shield"><span>シールド</span><b id="shieldText">100</b><meter id="shield" max="100" value="100"></meter></div><div class="vital health"><span>体力</span><b id="hpText">100</b><meter id="hp" max="100" value="100"></meter></div></section>
-<section class="load"><div class="loadHead"><div><small id="mode">武器</small><strong id="itemName"></strong></div><b id="ammo"></b></div><div id="slots" aria-label="装備スロット"></div></section></div>
-<div id="controls"></div></main>
-<div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-label="トレーニングメニュー"></section></div>
-<div id="editTip" hidden role="status"></div>
-<script src="/socket.io/socket.io.js"></script><script type="module" src="./app.mjs"></script></body></html>
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STREETLINE — チーム対戦</title>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="./street.css">
+<link rel="icon" href="/icons/last-shift-192.png?v=2">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+</head>
+<body>
+<div id="world"></div>
+<header id="top"><div class="brand">STREETLINE</div><a href="/">LAST SHIFT に戻る</a></header>
+<main id="front" class="front">
+ <section class="hero"><h1>STREET<br><em>LINE<span>.</span></em></h1><p>市街地でのラウンド制チーム対戦</p><div class="spec">最大 3対3 ・ 建築なし</div></section>
+ <section class="panel menu">
+  <label class="field">プレイヤー名<input id="name" maxlength="16" autocomplete="nickname"></label>
+  <label class="field">ルーム名<input id="title" maxlength="30" placeholder="任意"></label>
+  <button id="create" class="primary wide">ルームを作成</button>
+  <div class="sectionline"><strong>公開ルーム</strong></div><div id="rooms"></div>
+  <form id="join" class="inline"><input id="code" maxlength="6" aria-label="招待コード" placeholder="招待コード"><button class="secondary">参加</button></form>
+  <div id="error" class="error" role="status"></div>
+ </section>
+</main>
+<section id="match" hidden>
+ <div id="teams" class="panel"><div id="teamA"></div><strong id="clock"></strong><div id="teamB"></div></div>
+ <div id="message" class="panel"></div>
+ <div id="invite"><button id="switchTeam" class="secondary" hidden>チーム変更</button><button id="copy" class="secondary">招待リンク</button><button id="exit" class="secondary">退出</button></div>
+ <div id="crosshair" hidden></div><div id="aimCircle" hidden></div><div id="marks"></div>
+ <div id="loadout" class="panel"><strong id="health"></strong><select id="weapon" aria-label="武器"></select><strong id="ammo"></strong></div>
+ <div id="help">WASD 移動 ・ マウス 照準 ・ 左クリック 発射 ・ R リロード</div>
+ <div id="feedback" role="status"></div>
+</section>
+<dialog id="teamDialog" class="panel dialog"><h2>チーム選択</h2><p id="teamInfo"></p><button id="pickA" class="secondary">Aチーム</button> <button id="pickB" class="secondary">Bチーム</button><form method="dialog"><button class="secondary">戻る</button></form></dialog>
+<script src="/socket.io/socket.io.js"></script><script type="module" src="./street.mjs"></script>
+</body></html>
