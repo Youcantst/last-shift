@@ -86,3 +86,7 @@ body.playing .status { top: max(56px, calc(env(safe-area-inset-top) + 46px)) }
 .chat-compose input{min-width:0;flex:1;font-size:16px;user-select:text}
 #modeList a{color:#a2ffea;margin-inline:.5rem}
 #shiftAssistCircle{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);border:1px solid #ffce8e;width:132px;height:132px;border-radius:50%;pointer-events:none;z-index:4}
+
+#stunShade{position:fixed;inset:0;z-index:1000;background:#000;pointer-events:none}
+.role-line{display:flex;align-items:center;justify-content:space-between;gap:.55rem}
+#toggleRole{pointer-events:auto;font-size:.69rem;padding:.26rem .43rem}

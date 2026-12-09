@@ -1,3 +1,4 @@
+import {counterDuration,counterHitAt} from './counter.mjs';
 import {insideRefuge,launchButton,refuge,refugeReturn} from './escape.mjs';
 import {ejectionForStage} from './ejection.mjs';
 import {jumpDuration,jumpHeight} from './jump.mjs';
@@ -472,6 +473,17 @@ export function createScene(stageId=0){
    }
    return launcher;
  }
+ const stainCanvas=document.createElement('canvas');stainCanvas.width=stainCanvas.height=128;
+ const stainCtx=stainCanvas.getContext('2d');stainCtx.translate(64,64);
+ for(let i=0;i<28;i++){
+   const angle=i*2.39996,r=5+i*.92,x=Math.sin(angle)*r,z=Math.cos(angle)*r;
+   const fade=stainCtx.createRadialGradient(x,z,2,x,z,13+i%5*2);
+   fade.addColorStop(0,i%2?'#792b36aa':'#591a25b8');fade.addColorStop(1,'#47141c00');
+   stainCtx.fillStyle=fade;stainCtx.fillRect(x-24,z-24,48,48);
+ }
+ const stainTexture=new T.CanvasTexture(stainCanvas);stainTexture.colorSpace=T.SRGBColorSpace;
+ const stainMaterial=new T.MeshBasicMaterial({map:stainTexture,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+ const stainGeometry=new T.PlaneGeometry(2.3,1.95);
  function character(slot,name,hideTag=false,style=0) {
    const root=new T.Group(),suit=new T.Group();root.add(suit);scene.add(root);
    const color=colors[slot],design=suits[suitIndex(style)];
@@ -513,7 +525,9 @@ export function createScene(stageId=0){
    const outline=new T.LineSegments(new T.EdgesGeometry(outlineGeometry),new T.LineBasicMaterial({color:0xffa684,depthTest:false}));
    outlineGeometry.dispose();outline.position.y=1.04;outline.renderOrder=4;outline.visible=false;root.add(outline);
    const speech=label('🔊','#b4ffeb',true,.72);speech.material.depthTest=true;speech.position.y=2.68;speech.visible=false;root.add(speech);
-   return {root,suit,limbs,appearance,speech,outline,banana,knife,embedded,digits,energy,residue,tag,name,slot,style,shadow:contact(1.28,.93,0,0,0,root)};
+   const stain=new T.Mesh(stainGeometry,stainMaterial);
+   stain.rotation.x=-Math.PI/2;stain.position.set(0,.018,.10);stain.visible=false;root.add(stain);
+   return {root,suit,limbs,appearance,stain,speech,outline,banana,knife,embedded,digits,energy,residue,tag,name,slot,style,shadow:contact(1.28,.93,0,0,0,root)};
  }
  const scenePlayers=new Map(), props=[];
  for(const [i,x,z] of [[0,2.5,0],[3,6,0],[4,10,-1],[5,15,-14],[1,-2,-5]]){
@@ -782,7 +796,8 @@ export function createScene(stageId=0){
    });
    const me=play&&rendered.find(p=>p.id===state.me.id||p.sourceId===state.me.id);
    const age=cut&&phase==='play'?Math.max(0,now-cut.at):Infinity;
-   const animated=age<2400, isEnergy=cut?.kind==='energy';
+   const isCounter=cut?.kind==='counter',isEnergy=cut?.kind==='energy';
+   const animated=age<(isCounter?counterDuration:2400);
    const cinematic=animated&&(cut.attacker===me?.id||cut.target===me?.id);
    const dark=phase==='play'&&state.blackout>now;
    const obscure=dark&&state.me.role!=='impostor'&&me.alive;
@@ -883,7 +898,7 @@ export function createScene(stageId=0){
        if(!icy&&!cargo&&ejection?.operator===q.id&&ejectedFor>1000)p.root.rotation.y=-Math.PI/2;
        if(icy&&(q.id===ejection.target||q.id===ejection.kicker))p.root.rotation.y=q.id===ejection.kicker?0:Math.PI;
        if(cargo&&q.id===ejection.target)p.root.rotation.y=0;
-       p.knife.visible=!!(strike&&!isEnergy&&age>290&&age<850);
+       p.knife.visible=!!(strike&&!isEnergy&&age>290&&age<(isCounter?counterHitAt:850));
        p.knife.rotation.x=Math.PI/2;
        p.embedded.visible=!!(phase==='play'&&q.body&&q.death?.kind==='knife'&&now-q.death.at>=850);
        p.energy.visible=!!(strike&&isEnergy&&age>180&&age<1680);
@@ -891,7 +906,10 @@ export function createScene(stageId=0){
        p.residue.visible=!!(q.body&&energyCorpse);
        p.residue.rotation.y+=delta*.73;
        p.residue.scale.setScalar(1+.12*Math.sin(ts*.007));
-       const falling=q.body&&q.death?.kind!=='energy'?smooth(1070,1740,deathAge):0;
+       const faint=isCounter&&strike?smooth(counterHitAt,1100,age)*(1-smooth(1510,counterDuration,age)):0;
+       const falling=q.body&&q.death?.kind!=='energy'?smooth(1070,1740,deathAge):faint;
+       p.stain.visible=!!(phase==='play'&&q.body&&q.death?.kind==='knife'&&deathAge>=1080);
+       if(p.stain.visible)p.stain.scale.setScalar(.16+.84*smooth(1080,3850,deathAge));
        p.banana.visible=bananas&&q.alive&&!strike&&!q.isGhost;
        p.suit.visible=!p.banana.visible&&!energyCorpse;
        p.tag.position.y=q.alive?2.5:.68;
@@ -954,7 +972,17 @@ export function createScene(stageId=0){
          arm.rotation.x=angle(3)-falling*.38-stagger*1.4;
          elbow.rotation.x=angle(4)-falling*.42;
          arm.rotation.z=angle(5)*.68;
-         if(strike||reacting){
+         if(isCounter&&reacting){
+           const block=smooth(330,610,age)*(1-smooth(990,1370,age));
+           const jab=smooth(630,counterHitAt,age)*(1-smooth(830,1050,age));
+           arm.rotation.x=s===-1?-1.60*block:-1.20*jab-.24*block;
+           arm.rotation.z=s*(.19+.31*block);
+           elbow.rotation.x=s===-1?-1.06*block:-.40*jab;
+           knee.rotation.x+=jab*.31;
+         }else if(isCounter&&strike&&s===1){
+           const raised=smooth(110,490,age)*(1-smooth(730,1040,age));
+           arm.rotation.x-=1.97*raised;elbow.rotation.x-=.84*raised;arm.rotation.z+=.28*raised;
+         }else if(strike||reacting){
            if(reacting){
              const reach=(smooth(690,990,age)-smooth(1170,1710,age))*.9;
              arm.rotation.x-=reach;elbow.rotation.x-=reach*.75;
@@ -1031,7 +1059,7 @@ export function createScene(stageId=0){
        arc.quaternion.setFromUnitVectors(up,arcEnd.normalize());
        arc.material.opacity=1-smooth(923,1160,age);arc.visible=true;
      }
-     if(animated&&age>=(isEnergy?920:810)&&cinema!==cut){
+     if(animated&&!isCounter&&age>=(isEnergy?920:810)&&cinema!==cut){
        const subject=scenePlayers.get(cut.target);
        if(subject)impact(subject.root.position,isEnergy);
        cinema=cut;
@@ -1254,6 +1282,7 @@ export function createScene(stageId=0){
  return {update,dispose(){
    removeEventListener('resize',resize);
    scene.traverse(o=>{o.geometry?.dispose();if(o.material){for(const value of Object.values(o.material))if(value?.isTexture)value.dispose();o.material.dispose();}});
+   stainGeometry.dispose();stainMaterial.dispose();stainTexture.dispose();
    gateView.dispose();renderer.dispose();renderer.domElement.remove();
  }};
 

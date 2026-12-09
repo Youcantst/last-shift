@@ -1,3 +1,4 @@
+import {counterDuration,counterHitAt} from './public/counter.mjs';
 import {crossGate,departureTime,launchButton,openingTime,reaches} from './public/escape.mjs';
 import {ejectionForStage} from './public/ejection.mjs';
 import {jumpDuration} from './public/jump.mjs';
@@ -46,7 +47,7 @@ function view(g,p) {
    blackout:g.blackout,banana:g.banana,meeting:g.meeting,meetingLockedUntil:g.meetingLockedUntil,until:g.until,eligible:g.eligible?.length,
    stage:g.stage??0,mapVote:g.mapVotes?.get(p.id),mapTally:g.phase==='mapVote'?stages.map(s=>[...g.mapVotes.values()].filter(v=>v===s.id).length):undefined,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now:time(),vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,
    tasks:g.tasks,gateOpen:g.gateOpen===true,escapeBy:g.escapeBy,
-   admin:p.debug?{...p.debug,nextImpostor:p.nextImpostor===true,roles:players(g).map(q=>({name:q.name,role:roles[q.role]||'未配役'}))}:undefined,
+   admin:p.debug?{...p.debug,nextImpostor:p.nextImpostor===true,roles:players(g).map(q=>({id:q.id,name:q.name,role:roles[q.role]||'未配役',canRevive:running(g)&&q.online&&q.alive===false}))}:undefined,
    nearbyChat:(g.phase==='lobby'||running(g))?connected(g).filter(q=>q.alive===p.alive&&q.bubble?.until>time()&&dist(p,q)<9&&(g.phase==='lobby'||rulesAt(g.stage).visible(p,q))).map(q=>({id:q.id,...q.bubble})):[],
    players:(g.phase==='lobby'?connected(g):players(g)).map(q=>{
      const waiting=g.phase==='lobby'||launchPhases.includes(g.phase);
@@ -55,9 +56,9 @@ function view(g,p) {
      return {id:q.id,name:q.name,slot:q.slot,suit:q.suit,ready:q.ready,online:q.online,x:location?.x??0,z:location?.z??0,angle:location?.angle??0,
        alive:waiting||q.alive,ventMotion:q.ventTrip?{at:q.ventTrip.at,arrived:q.ventTrip.arrived}:undefined,jumpAt:waiting||q.alive?q.jumpAt:undefined,backward:q.input.backward===true,body:q.body,death:q.death,seat:meetingPhase(g)?q.seat:undefined,emote:meetingPhase(g)?q.emote:undefined,
        ally:p.role==='impostor'&&q.role==='impostor',moving:(waiting||q.alive)&&moving,sprinting:(waiting||q.alive)&&moving&&q.input.sprint===true,
-       ghost:!waiting&&(p.alive===false||meetingPhase(g))&&q.alive===false?{x:q.x,z:q.z,angle:q.angle,moving,sprinting:moving&&q.input.sprint===true}:undefined};
+       ghost:!waiting&&(p.alive===false||p.debug?.ghosts||meetingPhase(g))&&q.alive===false?{x:q.x,z:q.z,angle:q.angle,moving,sprinting:moving&&q.input.sprint===true}:undefined};
    }),
-   me:{id:p.id,role:p.role,ventTrip:p.ventTrip,used:p.used,cd:p.cd,allies:p.role==='impostor'?players(g).filter(q=>q!==p&&q.role==='impostor').map(q=>q.name):[]}};
+   me:{id:p.id,role:p.role,stunFrom:p.stunFrom,stunUntil:p.stunUntil,ventTrip:p.ventTrip,used:p.used,cd:p.cd,allies:p.role==='impostor'?players(g).filter(q=>q!==p&&q.role==='impostor').map(q=>q.name):[]}};
 }
 function emit(g,{periodic=false}={}){
  for(const p of connected(g)){
@@ -122,7 +123,7 @@ function startRound(g,now){
  const guaranteed=squad.filter(q=>q.nextImpostor&&q.online).slice(0,g.impostors);
  const assignment=[...guaranteed,...squad.filter(q=>!guaranteed.includes(q))];
  assignment.forEach((q,i)=>{
-   spawn(q,i,g.stage);q.jumpAt=0;q.nextImpostor=false;q.alive=q.token!==null;q.body=false;q.bodyLocation=null;q.death=null;
+   spawn(q,i,g.stage);q.jumpAt=0;q.stunFrom=0;q.stunUntil=0;q.counterLock=0;q.nextImpostor=false;q.alive=q.token!==null;q.body=false;q.bodyLocation=null;q.death=null;
    q.role=i<g.impostors?'impostor':i===g.impostors?'seer':i===g.impostors+1?'killer':'agent';
    q.cd={kill:0,dark:0,banana:0,vent:0};q.used=false;q.challenge=null;q.ventTrip=null;q.bubble=null;q.lastBubble=0;
  });
@@ -224,8 +225,19 @@ io.on('connection',socket=>{
  });
  socket.on('shiftAdmin',settings=>{
    if(!socket.data.gameAdmin||!g||!p||p.socket!==socket.id)return;
-   p.debug={god:settings?.god===true,wall:settings?.wall===true,lock:settings?.lock===true};
+   p.debug={god:settings?.god===true,wall:settings?.wall===true,lock:settings?.lock===true,ghosts:settings?.ghosts===true,counter:settings?.counter===true};
    emit(g);
+ });
+ socket.on('shiftRevive',(id,cb)=>{
+   if(!socket.data.gameAdmin||!g||!p||p.socket!==socket.id)return respond(cb,'管理パネルを開いて部屋に入ってください');
+   if(!running(g))return respond(cb,'復活できるのは試合中です');
+   const target=g.players.get(id);
+   if(!target?.online||target.alive!==false)return respond(cb,'復活できるプレイヤーがいません');
+   const {x,z,angle}=target.bodyLocation||target;
+   Object.assign(target,{alive:true,body:false,bodyLocation:null,death:null,jumpAt:0,stunFrom:0,stunUntil:0,counterLock:0,ventTrip:null,input:{x:0,z:0}});
+   if(rulesAt(g.stage).canOccupy(x,z))Object.assign(target,{x,z,angle});
+   else spawn(target,target.slot,g.stage);
+   recordRoster(g);tell(target,'notice','管理者によって復活しました');emit(g);respond(cb,null);
  });
  socket.on('shiftNextImpostor',(requested,cb)=>{
    if(!socket.data.gameAdmin||!g||!p||p.socket!==socket.id)return respond(cb,'管理パネルを開いて部屋に入ってください');
@@ -247,6 +259,7 @@ io.on('connection',socket=>{
      depart(g,target);emit(g);list();return respond(cb,null);
    }
    if(running(g)&&g.introUntil>now)return respond(cb,null);
+   if(now<(p.counterLock||0))return respond(cb,null);
    if(p.ventTrip)return respond(cb,'ダクトを移動中です');
    if(req.type==='jump'){
      if(moveAllowed(g)&&(!running(g)||p.alive)&&now-(p.jumpAt||0)>=jumpDuration+160){
@@ -315,7 +328,16 @@ io.on('connection',socket=>{
      const impostor=p.role==='impostor';
      const dark=!impostor&&g.blackout>now;
      if(req.type==='kill'&&(impostor||(p.role==='killer'&&!p.used))){
-       if(dark||!target||p===target||!target.alive||target.ventTrip&&!target.ventTrip.arrived&&now-target.ventTrip.at>570||target.debug?.god||!nearby(target,2.25)||!map.clearAttack(p,target)||(impostor&&(target.role==='impostor'||p.cd.kill>now)))return fail('いまは攻撃できません');
+       if(dark||!target||p===target||!target.alive||target.ventTrip&&!target.ventTrip.arrived&&now-target.ventTrip.at>570||(target.debug?.god&&!(impostor&&target.debug.counter))||now<(target.counterLock||0)||!nearby(target,2.25)||!map.clearAttack(p,target)||(impostor&&(target.role==='impostor'||p.cd.kill>now)))return fail('いまは攻撃できません');
+       if(impostor&&target.debug?.counter){
+         p.cd.kill=now+15000;
+         p.stunFrom=now+counterHitAt;p.stunUntil=now+counterDuration;
+         p.counterLock=p.stunUntil;target.counterLock=p.stunUntil;
+         for(const participant of [p,target]){participant.input={x:0,z:0};participant.challenge=null;}
+         const cut={attacker:p.id,target:target.id,kind:'counter',at:now};
+         for(const q of players(g))if(q===p||q===target||nearby(q,19))tell(q,'killcut',cut);
+         emit(g);return respond(cb,null);
+       }
        if(impostor)p.cd.kill=now+15000;else{p.used=true;if(target.role==='impostor')tell(p,'notice','倒した相手はインポスターでした');}
        dropTask(g,target);leaveBody(target);
        target.death={kind:impostor?'knife':'energy',at:now};

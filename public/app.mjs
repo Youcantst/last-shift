@@ -1,3 +1,4 @@
+import {counterDuration} from './counter.mjs';
 import {crossGate,departureTime,insideRefuge,launchButton,openingTime} from './escape.mjs';
 import {ejectionForStage} from './ejection.mjs';
 import {jumpDuration} from './jump.mjs';
@@ -31,6 +32,15 @@ hearVoice.onchange=()=>{
  voice.setHearing(hearVoice.checked);
  try{localStorage.setItem('shift-hearing',hearVoice.checked?'on':'off');}catch{}
 };
+let roleHidden=false;
+const roleToggle=$('toggleRole');
+function toggleRole(){
+ roleHidden=!roleHidden;
+ for(const id of ['role','objective'])$(id).hidden=roleHidden;
+ roleToggle.textContent=roleHidden?'役職を表示':'役職を隠す';
+ roleToggle.setAttribute('aria-pressed',String(roleHidden));
+}
+roleToggle.onclick=toggleRole;
 const front=$('front'),lobby=$('lobby'),hud=$('hud'),overlay=$('overlay'),dialog=$('dialog');
 const field=$('name'),clock=()=>Date.now()+offset;
 let state=null,offset=0,publicRooms=[],credentials,challenge=null,modal='',modeKey='',cut=null,toastTimer,renderToken='',roomListToken='',hudToken='',messageCount=-1,jobSequence=[],audio;
@@ -293,6 +303,7 @@ function tone(effect='kill'){
 socket.on('killcut',value=>{
  cut=value;
  if(state?.me.id===value.attacker||state?.me.id===value.target){
+   if(value.kind==='counter'){keys.clear();clearPad();challenge=null;return;}
    tone();
    const fx=$('effects');fx.classList.remove('hurt');void fx.offsetWidth;fx.classList.add('hurt');
  }
@@ -465,6 +476,7 @@ for(const event of ['pointerup','pointercancel','lostpointercapture'])canvasArea
 const motion=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'];
 addEventListener('keydown',e=>{
  if(e.target.matches?.('input,select,textarea,[contenteditable]')||!state||admin.open||e.isComposing)return;
+ if(e.code==='KeyH'&&state.phase==='play'&&!revealing()&&!e.repeat){e.preventDefault();toggleRole();return;}
  const chatKey=e.code==='KeyY'||e.key?.toLowerCase()==='y';
  if(chatKey){
    e.preventDefault();
@@ -566,7 +578,7 @@ function movementInput(turnCamera=false){
  if($('voiceSettings').open||state?.me.ventTrip||!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return null;
  let x=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+pad.x;
  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+pad.z;
- if(admin.open||!chatForm.hidden||modal||challenge||lobbyDetails||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<2240))x=z=0;
+ if(admin.open||!chatForm.hidden||modal||challenge||lobbyDetails||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<(cut.kind==='counter'?counterDuration:2240)))x=z=0;
  else if(turnCamera)yaw+=(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))*.085;
  const scale=Math.max(1,Math.hypot(x,z)), cos=Math.cos(yaw),sin=Math.sin(yaw);
  const sprint=z<=0&&(keys.has('ShiftLeft')||keys.has('ShiftRight')||(touch&&touchSprint));
@@ -837,7 +849,7 @@ function render(){
  else if(state?.phase==='talk')renderTalk();
  else if(state?.phase==='vote')renderVote();
  else if(state?.phase==='result')renderResult();
- else if(state?.phase==='end'&&!(cut&&clock()-cut.at<2400&&(cut.attacker===state.me.id||cut.target===state.me.id)))renderEnd();
+ else if(state?.phase==='end'&&!(cut&&clock()-cut.at<(cut.kind==='counter'?counterDuration:2400)&&(cut.attacker===state.me.id||cut.target===state.me.id)))renderEnd();
  else if(modal==='map'){
    pane('bigMap',el=>{
      el.append(heading(stageAt(state.stage).name));const canvas=node('canvas');canvas.id='largeMap';canvas.width=canvas.height=410;el.append(canvas);
@@ -922,7 +934,7 @@ function playEjectionSound(){
 function predictView(dt){
  const self=point(),move=movementInput();
  if(free||!self||!move||state.phase==='countdown'||
-    ((cut?.attacker===self.id||cut?.target===self.id)&&clock()-cut.at<2400)){
+    ((cut?.attacker===self.id||cut?.target===self.id)&&clock()-cut.at<(cut.kind==='counter'?counterDuration:2400))){
    localView=null;return null;
  }
  const active=Math.hypot(move.x,move.z)>.008;
@@ -941,6 +953,8 @@ function predictView(dt){
  return {...localView,moving:active,sprinting:active&&move.sprint};
 }
 function frame(ts){
+ const now=clock(),stunned=state?.phase==='play'&&state.me.stunFrom<=now&&now<state.me.stunUntil;
+ $('stunShade').hidden=!stunned;
  if(needsHudPaint&&ts>=nextHudPaint&&!document.hidden){needsHudPaint=false;nextHudPaint=ts+90;render();}
  const enabled=state?.phase==='play'&&point()?.alive&&state.admin?.lock;
  $('shiftAssistCircle').hidden=!enabled;

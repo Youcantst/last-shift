@@ -1,7 +1,7 @@
 export function adminPanel(socket,onChange,withRoles=false){
  const modal=document.createElement('dialog');modal.className='panel dialog';document.body.append(modal);
  let unlocked=false;
- const prefs={god:false,lock:false,wall:false};
+ const prefs={god:false,lock:false,wall:false,ghosts:false,counter:false};
  let roles=[],nextImpostor=false;
  function draw(){
    const title=document.createElement('h2');title.textContent='管理パネル';
@@ -21,7 +21,7 @@ export function adminPanel(socket,onChange,withRoles=false){
        });
      };
    }else{
-     for(const [id,label] of [['god','無敵'],['lock','照準アシスト'],['wall','敵の位置を表示']]){
+     for(const [id,label] of [['god','無敵'],['lock','照準アシスト'],['wall','敵の位置を表示'],...(withRoles?[['ghosts','幽霊を表示'],['counter','ナイフ攻撃にカウンター']]:[])]){
        const row=document.createElement('p'),name=document.createElement('label'),toggle=document.createElement('input');
        toggle.type='checkbox';toggle.checked=prefs[id];
        toggle.onchange=()=>{prefs[id]=toggle.checked;onChange(prefs);};
@@ -39,7 +39,22 @@ export function adminPanel(socket,onChange,withRoles=false){
        };
        modal.append(reserve,status);
        const list=document.createElement('div');
-       for(const p of roles){const row=document.createElement('p');row.textContent=p.name+' — '+p.role;list.append(row);}
+       for(const p of roles){
+         const row=document.createElement('p');row.textContent=p.name+' — '+p.role;
+         if(p.canRevive){
+           const revive=document.createElement('button');revive.className='secondary';revive.textContent='復活';
+           revive.setAttribute('aria-label',p.name+' を復活');
+           revive.onclick=()=>{
+             revive.disabled=true;
+             socket.timeout(4000).emit('shiftRevive',p.id,(err,message)=>{
+               revive.disabled=false;
+               if(err||message)status.textContent=message||'サーバーに接続できません';
+             });
+           };
+           row.append(' ',revive);
+         }
+         list.append(row);
+       }
        modal.append(list);
      }
    }
@@ -52,7 +67,7 @@ export function adminPanel(socket,onChange,withRoles=false){
    if(!unlocked)draw();
    document.exitPointerLock?.();modal.showModal();
  });
- socket.on('disconnect',()=>{unlocked=false;Object.assign(prefs,{god:false,lock:false,wall:false});roles=[];draw();});
+ socket.on('disconnect',()=>{unlocked=false;Object.assign(prefs,{god:false,lock:false,wall:false,ghosts:false,counter:false});roles=[];nextImpostor=false;draw();});
  return {get open(){return modal.open;},sync(){if(unlocked)onChange(prefs);},setRoles(value,reserved=false){
    if(JSON.stringify(value)===JSON.stringify(roles)&&reserved===nextImpostor)return;
    roles=value;nextImpostor=reserved;if(unlocked)draw();

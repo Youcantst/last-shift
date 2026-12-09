@@ -4,7 +4,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/last-shift-192.png?v=2">
 <meta name="apple-mobile-web-app-title" content="LAST SHIFT">
 <meta name="apple-mobile-web-app-capable" content="yes"><script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script></head>
-<body><div id="world" aria-hidden="true"></div><div id="blackout" hidden></div><div id="shiftAssistCircle" hidden></div><div id="effects" aria-hidden="true"></div>
+<body><div id="world" aria-hidden="true"></div><div id="stunShade" hidden></div><div id="blackout" hidden></div><div id="shiftAssistCircle" hidden></div><div id="effects" aria-hidden="true"></div>
 <header id="top"><div class="brand"><span class="logo">◈</span> LAST SHIFT</div><div class="top-actions"><button id="modeSwitch" class="secondary" type="button">モード切替</button><button class="secondary" id="touchToggle" type="button" aria-pressed="false">スマホ操作</button><span class="live"><i></i><span id="connection">接続中</span></span></div></header>
 <dialog id="modeList" class="panel dialog"><h2>モード選択</h2><form method="dialog"><button class="secondary">LAST SHIFT</button> <a href="/build-lab/">STREETLINE · チーム戦</a><p><button disabled>GILLA</button> <small>ゲームデータ未接続</small></p></form></dialog>
 <form id="nearbyChatForm" class="panel chat-compose" hidden><input id="nearbyMessage" maxlength="100" aria-label="近接チャット" placeholder="近くの人にメッセージ"><button class="primary">送信</button><button id="closeNearbyChat" class="secondary" type="button" aria-label="チャットを閉じる">閉じる</button></form>
@@ -31,7 +31,7 @@
 <aside id="waitingBar" hidden><strong id="waitingName"></strong><button id="lobbyReady" class="primary">準備完了</button><button id="lobbyOptions" class="secondary">ルーム設定</button></aside>
 <div id="phaseBanner" hidden></div><div id="guide" hidden></div>
 <aside id="meetingBar" hidden><strong id="discussionClock"></strong><div id="chatlog" role="log"></div><div class="inline"><button id="speech" class="primary">発言 Y</button><button id="skipTalk" class="secondary">スキップ</button></div></aside>
-<section id="hud" hidden><div class="status panel"><div class="eyebrow" id="role"></div><div id="objective"></div><progress id="jobProgress" max="24" value="0"></progress></div>
+<section id="hud" hidden><div class="status panel"><div class="role-line"><div class="eyebrow" id="role"></div><button id="toggleRole" class="secondary" type="button" aria-pressed="false" title="Hキーで切り替え">役職を隠す</button></div><div id="objective"></div><progress id="jobProgress" max="24" value="0"></progress></div>
 <div class="map panel" id="map"><div class="eyebrow">基地マップ</div><canvas id="minimap" width="180" height="180"></canvas><div id="position"></div></div>
 <div class="reticle" aria-hidden="true"></div><div class="abilities" id="abilities"></div><div id="hint" class="hint"></div><div class="keys">WASD 移動 <b>·</b> Shift 走る <b>·</b> マウス／← → 視点 <b>·</b> R 視点切り替え <b>·</b> E 操作 <b>·</b> Esc メニュー</div></section>
 <div id="touchControls" hidden>
