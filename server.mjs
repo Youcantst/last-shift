@@ -44,7 +44,7 @@ function view(g,p) {
    stage:g.stage??0,mapVote:g.mapVotes?.get(p.id),mapTally:g.phase==='mapVote'?stages.map(s=>[...g.mapVotes.values()].filter(v=>v===s.id).length):undefined,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now:time(),vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,
    tasks:g.tasks,
    admin:p.debug?{...p.debug,roles:players(g).map(q=>({name:q.name,role:roles[q.role]||'未配役'}))}:undefined,
-   nearbyChat:running(g)?connected(g).filter(q=>q.alive===p.alive&&q.bubble?.until>time()&&dist(p,q)<9&&rulesAt(g.stage).visible(p,q)).map(q=>({id:q.id,...q.bubble})):[],
+   nearbyChat:(g.phase==='lobby'||running(g))?connected(g).filter(q=>q.alive===p.alive&&q.bubble?.until>time()&&dist(p,q)<9&&(g.phase==='lobby'||rulesAt(g.stage).visible(p,q))).map(q=>({id:q.id,...q.bubble})):[],
    players:(g.phase==='lobby'?connected(g):players(g)).map(q=>{
      const waiting=g.phase==='lobby'||launchPhases.includes(g.phase);
      const location=waiting||q.alive?q:q.bodyLocation;
@@ -235,7 +235,11 @@ io.on('connection',socket=>{
      for(const q of players(g)){q.ready=false;q.role=null;q.alive=null;q.body=false;q.bodyLocation=null;lobbySpawn(q,q.slot);}
      list();
    }
-   else if(g.phase==='lobby'){
+   else if((g.phase==='lobby'||running(g))&&req.type==='nearbyChat'){
+     if(now-(p.lastBubble||0)<1000)return fail('少し待ってから送信してください');
+     const msg=clean(req.text,100);
+     if(msg){p.lastBubble=now;p.bubble={text:msg,until:now+5000};}
+   } else if(g.phase==='lobby'){
      if(req.type==='ready')p.ready=!p.ready;
      if(req.type==='rename'){
        const name=clean(req.name,16);
@@ -263,10 +267,6 @@ io.on('connection',socket=>{
      if(now>=g.until||now-(p.lastChat||0)<8000||g.messages.length>=100)return fail('次の発言までお待ちください');
      const msg=clean(req.text,120);
      if(msg){g.messages.push({name:p.name,text:msg,speaker:p.id,at:now});p.lastChat=now;}
-   } else if(running(g)&&req.type==='nearbyChat'){
-     if(now-(p.lastBubble||0)<1000)return fail('少し待ってから送信してください');
-     const msg=clean(req.text,100);
-     if(msg){p.lastBubble=now;p.bubble={text:msg,until:now+5000};}
    } else if(g.phase==='vote'&&p.alive&&req.type==='vote'){
      if(now<g.until&&!g.votes.has(p.id)&&(req.target==='skip'||g.eligible.includes(req.target)))g.votes.set(p.id,req.target);
    } else if(running(g)&&p.alive) {

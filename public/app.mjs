@@ -170,18 +170,26 @@ $('modeList').querySelector('a').onclick=e=>{
  setTimeout(()=>location.assign(next),matchMedia('(prefers-reduced-motion: reduce)').matches?0:670);
 };
 const chatForm=$('nearbyChatForm'), chatInput=$('nearbyMessage');
+function canChatNearby(){
+ return (state?.phase==='lobby'||state?.phase==='play'&&!revealing())&&!admin.open&&!modal&&!challenge&&!lobbyDetails;
+}
 function toggleNearbyChat(open){
+ if(open&&!canChatNearby())return;
  chatForm.hidden=!open;
- if(open){keys.clear();clearPad();document.exitPointerLock?.();chatInput.focus();}
+ if(open){
+   keys.clear();clearPad();
+   if(document.pointerLockElement)document.exitPointerLock();
+   chatInput.focus({preventScroll:true});
+ }
  else chatInput.blur();
 }
 chatForm.onsubmit=e=>{
  e.preventDefault();
- if(state?.phase==='play'&&chatInput.value.trim())act('nearbyChat',{text:chatInput.value});
+ if(canChatNearby()&&chatInput.value.trim())act('nearbyChat',{text:chatInput.value});
  chatInput.value='';toggleNearbyChat(false);
 };
 chatInput.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();toggleNearbyChat(false);}};
-$('touchChat').onclick=()=>toggleNearbyChat(chatForm.hidden);
+$('closeNearbyChat').onclick=()=>toggleNearbyChat(false);
 
 try{restoreSuit();}catch{}
 suitField.onchange=()=>{markSuit();try{localStorage.setItem('shift-suit',String(selectedSuit()));}catch{}};
@@ -426,6 +434,8 @@ addEventListener('keydown',e=>{
    if(e.code==='Escape'&&modal){modal='';render();}
    return;
  }
+ if(e.code==='KeyY'&&canChatNearby()){e.preventDefault();if(!e.repeat)toggleNearbyChat(chatForm.hidden);return;}
+ if(!chatForm.hidden)return;
  if(e.code==='KeyL'&&state.phase==='lobby'){lobbyDetails=!lobbyDetails;render();return;}
  if(!movingPhase())return;
  if(e.code==='KeyN'&&state.phase==='play'){modal=modal==='map'?'':'map';render();return;}
@@ -433,7 +443,6 @@ addEventListener('keydown',e=>{
  if(e.code==='Escape'){openMenu();return;}
  if(e.code==='KeyR'){toggleView();return;}
  if(state.phase!=='play')return;
- if(e.code==='Enter'&&!modal&&!challenge){e.preventDefault();toggleNearbyChat(chatForm.hidden);return;}
  if(e.code==='KeyE')activity();
  if(e.code==='Space'){e.preventDefault();tryKill();}
  if(!point()?.alive||modal||challenge)return;
@@ -481,6 +490,7 @@ function setTouchSprint(enabled){
  button.textContent=enabled?'ダッシュ中':'ダッシュ';
 }
 tapControl('touchMenu',openMenu);
+tapControl('touchChat',()=>toggleNearbyChat(chatForm.hidden));
 tapControl('touchKill',tryKill);
 tapControl('touchDark',()=>act('dark'));
 tapControl('touchBanana',()=>act('banana'));
@@ -712,7 +722,7 @@ function roleIntro(){
 function render(){
  const inLobby=state?.phase==='lobby',play=state?.phase==='play';
  const phase=state?.phase;
- if(!play||revealing())toggleNearbyChat(false);
+ if(!chatForm.hidden&&!canChatNearby())toggleNearbyChat(false);
  document.body.classList.toggle('playing',!!state);
  document.body.classList.toggle('revealing',revealing());
  document.body.dataset.role=revealing()?state.me.role:'';
@@ -725,7 +735,7 @@ function render(){
  $('phaseBanner').hidden=!['countdown','report'].includes(phase);
  $('phaseBanner').textContent=phase==='report'?`${state.report.name}が通報した！`:phase==='countdown'?`${stageAt(state.stage).name}　${Math.max(0,Math.ceil((state.until-clock())/1000))}`:'';
  $('guide').hidden=!state||revealing()||phase==='flight'||phase==='arrival';
- $('guide').textContent=meetingPhase()?'F 発言　／　6 → 7 エモート':inLobby?'WASD 移動　／　L ルーム設定': 'WASD 移動　／　Shift 走る　／　E 操作　／　N マップ　／　R 視点　／　Enter チャット';
+ $('guide').textContent=meetingPhase()?'F 発言　／　6 → 7 エモート':inLobby?'WASD 移動　／　L ルーム設定　／　Y チャット': 'WASD 移動　／　Shift 走る　／　E 操作　／　N マップ　／　R 視点　／　Y チャット';
  $('blackout').hidden=phase!=='arrival';
  if(inLobby)renderLobby();
  if(play)renderHud();

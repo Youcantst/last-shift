@@ -668,7 +668,7 @@ export function createScene(stageId=0){
          p.chatText=text;
          if(p.chat){p.chat.material.depthTest=true;p.chat.position.y=3.03;p.root.add(p.chat);}
        }
-       if(p.chat)p.chat.visible=!intro&&!bananas&&!obscure&&(q.id===state.me.id?thirdPerson:visible(viewPoint,q));
+       if(p.chat)p.chat.visible=!intro&&!bananas&&!obscure&&(q.id===state.me.id?thirdPerson:waiting||visible(viewPoint,q));
        const emoteAge=councilMode?now-(q.emote||0):Infinity;
        const doingEmote=emoteAge>=0&&emoteAge<2000;
        p.digits.forEach(d=>d.visible=doingEmote);
