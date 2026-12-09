@@ -1,3 +1,4 @@
+import {ejectionForStage} from './ejection.mjs';
 import {jumpDuration} from './jump.mjs';
 import {adminPanel} from './admin-panel.mjs';
 import {createVoice} from './voice.mjs';
@@ -749,8 +750,12 @@ function render(){
  front.hidden=!!state;lobby.hidden=!(inLobby&&lobbyDetails);hud.hidden=!play||revealing();
  $('waitingBar').hidden=!inLobby;
  $('meetingBar').hidden=phase!=='talk';
- $('phaseBanner').hidden=!['countdown','report'].includes(phase);
- $('phaseBanner').textContent=phase==='report'?`${state.report.name}が通報した！`:phase==='countdown'?`${stageAt(state.stage).name}　${Math.max(0,Math.ceil((state.until-clock())/1000))}`:'';
+ const cinematicTiming=phase==='result'&&state.cinema?.type==='eject'&&state.cinema.style==='cargo'?ejectionForStage(state.stage):null;
+ const elapsed=cinematicTiming?clock()-state.cinema.at:0;
+ const cargoTimer=cinematicTiming&&elapsed>=cinematicTiming.timerAt&&elapsed<cinematicTiming.burstAt;
+ $('phaseBanner').hidden=!cargoTimer&&!['countdown','report'].includes(phase);
+ $('phaseBanner').textContent=cargoTimer?'貨物コンテナ　'+Math.ceil((cinematicTiming.burstAt-elapsed)/1000)+'秒':
+   phase==='report'?`${state.report.name}が通報した！`:phase==='countdown'?`${stageAt(state.stage).name}　${Math.max(0,Math.ceil((state.until-clock())/1000))}`:'';
  $('guide').hidden=!state||revealing()||phase==='flight'||phase==='arrival';
  $('guide').textContent=meetingPhase()?'Y 発言　／　6 → 7 エモート':inLobby?'WASD 移動　／　L ルーム設定　／　Y チャット': 'WASD 移動　／　Shift 走る　／　E 操作　／　N マップ　／　R 視点　／　Space ジャンプ　／　Y チャット';
  $('blackout').hidden=phase!=='arrival';
@@ -822,7 +827,28 @@ $('skipTalk').onclick=()=>act('skipTalk');
 $('speech').onclick=()=>{modal=modal==='speak'?'':'speak';render();};
 tapControl('touchMap',()=>{modal=modal==='map'?'':'map';render();});
 renderRooms();render();
-let prev=performance.now(),localView=null;
+let prev=performance.now(),localView=null,lastEjectionSound=0;
+function playEjectionSound(){
+ const c=state?.phase==='result'&&state.cinema;
+ if(c?.type!=='eject'||lastEjectionSound===c.at)return;
+ const timing=ejectionForStage(state.stage),eventAt=timing.fireAt||timing.burstAt;
+ if(!eventAt)return;
+ const age=clock()-c.at-eventAt;
+ if(age<0)return;
+ lastEjectionSound=c.at;
+ if(age>370)return;
+ try{
+   audio??=new AudioContext();audio.resume().catch(()=>{});
+   const length=timing.style==='cargo'?.85:.24,start=audio.currentTime;
+   const buffer=audio.createBuffer(1,Math.floor(length*audio.sampleRate),audio.sampleRate),data=buffer.getChannelData(0);
+   for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*Math.exp(-i/data.length*7);
+   const source=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();
+   source.buffer=buffer;filter.type='lowpass';
+   filter.frequency.setValueAtTime(timing.style==='cargo'?840:2200,start);
+   filter.frequency.exponentialRampToValueAtTime(110,start+length);
+   gain.gain.value=.3;source.connect(filter).connect(gain).connect(audio.destination);source.start();
+ }catch{}
+}
 function predictView(dt){
  const self=point(),move=movementInput();
  if(free||!self||!move||state.phase==='countdown'||
@@ -861,6 +887,7 @@ function frame(ts){
  }
  if(free&&state?.phase==='talk' &&clock()>=state.until){state.phase='play';render();}
  if(!document.hidden){
+   playEjectionSound();
    const speaking=voice.spatial(free?null:state,map,ts);
    const dt=Math.min(.05,(ts-prev)/1000);
    scene?.update(state,ts,dt,cut,offset,{yaw,pitch,thirdPerson,speaking,localView:predictView(dt)});

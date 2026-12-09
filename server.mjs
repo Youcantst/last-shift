@@ -1,3 +1,4 @@
+import {ejectionForStage} from './public/ejection.mjs';
 import {jumpDuration} from './public/jump.mjs';
 import {attachAdminAccess} from './admin-access.mjs';
 import {existsSync} from 'node:fs';
@@ -95,11 +96,12 @@ function resolve(g,now){
  const candidate=top&&top[1]>=g.eligible.length/2&&top[1]>(rank[1]?.[1]||0)?g.players.get(top[0]):null;
  const others=players(g).filter(q=>q!==candidate&&q.alive);
  const p=candidate?.alive&&!candidate.debug?.god&&others.length?candidate:null;
- changePhase(g,'result',now,p?6100:2100);
+ const timing=ejectionForStage(g.stage);
+ changePhase(g,'result',now,p?timing.duration:2100);
  if(!p){g.cinema={type:'skip'};return;}
  const kicker=choose(others), op=others.filter(q=>q!==kicker);
  dropTask(g,p);p.alive=false;
- g.cinema={type:'eject',target:p.id,kicker:kicker.id,operator:(op.length?choose(op):kicker).id,votes:top[1],at:now};
+ g.cinema={type:'eject',style:timing.style,target:p.id,kicker:kicker.id,operator:(op.length?choose(op):kicker).id,votes:top[1],at:now};
 }
 function startFlight(g,now){
  const counts=stages.map(s=>[...g.mapVotes.values()].filter(v=>v===s.id).length);
@@ -376,7 +378,7 @@ setInterval(()=>{
        recordRoster(g);wins(g);
      }
    }
-   if(g.phase==='result'&&g.cinema?.type==='eject'&&now-g.cinema.at>=2330&&!g.cinema.role){
+   if(g.phase==='result'&&g.cinema?.type==='eject'&&now-g.cinema.at>=ejectionForStage(g.stage).revealAt&&!g.cinema.role){
      g.cinema.role=g.players.get(g.cinema.target)?.role;
    }
    if(moveAllowed(g)){

@@ -1,3 +1,4 @@
+import {ejectionForStage} from './ejection.mjs';
 import {jumpDuration,jumpHeight} from './jump.mjs';
 import {makeOriginalSuit} from './original-avatar.mjs';
 import {loadAvatar} from './avatar-model.mjs';
@@ -420,6 +421,51 @@ export function createScene(stageId=0){
    const petal=new T.Mesh(new T.CircleGeometry(2.44,12,i*Math.PI/4,Math.PI/4),mat(i%2?0xadc0c7:0xbdcbd0));
    petal.rotation.x=-Math.PI/2;petal.position.y=-.092;council.add(petal);petals.push(petal);
  }
+ const iceSet=new T.Group(),cargoSet=new T.Group();
+ for(const set of [iceSet,cargoSet]){set.position.y=councilY;set.visible=false;scene.add(set);}
+ box(3.6,.31,10,0x5a6d79,0,-.15,-3,iceSet);
+ for(let z=-7.8;z<2;z+=.27)box(3.48,.034,.052,0x354852,0,.017,z,iceSet);
+ for(const side of [-1,1]){
+   for(let z=-7;z<1.8;z+=1.5)box(.06,.94,.065,0x9b8554,side*1.73,.47,z,iceSet);
+   box(.065,.067,9.4,0xbca56c,side*1.73,.96,-2.9,iceSet);
+   for(let i=0;i<12;i++){
+     const ice=new T.Mesh(new T.DodecahedronGeometry(1,0),mat(i%2?0x416d86:0x284e67,.17));
+     ice.position.set(side*(4.9+(i%3)*.86),-4-i%4*4,5-i*1.73);ice.scale.set(3.1,8+i%3,2.5);
+     ice.rotation.set(i*.33,i*.71,i*.14);iceSet.add(ice);
+   }
+ }
+ box(.52,.14,2.95,0x85b5cb,-2.7,3.04,-2.25,iceSet,1.65);
+ const propGun=new T.Group();iceSet.add(propGun);
+ rounded(.12,.155,.43,0x28333a,0,.01,.14,propGun);
+ rounded(.09,.09,.37,0x67533e,0,-.015,-.19,propGun);
+ rounded(.064,.063,.66,0x303c45,0,.039,-.42,propGun);
+ rounded(.085,.11,.23,0x49443b,0,.008,.42,propGun);
+ const flash=sphere(.23,0xffca71,0,.03,-.84,propGun,3.5);flash.visible=false;
+ const iceLight=new T.PointLight(0x93deff,23,19,1.6);iceLight.position.set(0,4.5,-1);iceSet.add(iceLight);
+ box(12,.34,10,0x505c5d,0,-.16,-3.2,cargoSet);
+ for(const x of [-3.4,3.4]){
+   box(.38,3.8,.38,0x585149,x,1.9,-5.1,cargoSet);
+   box(.095,.095,8.7,0xc59a5a,x,.9,-3.4,cargoSet);
+ }
+ box(7.1,.35,.42,0x9b7950,0,3.75,-5.1,cargoSet);
+ const crate=new T.Group();cargoSet.add(crate);
+ box(2.53,.16,2.4,0x845745,0,.08,0,crate);
+ box(2.53,.16,2.4,0x805645,0,2.47,0,crate);
+ box(2.53,2.4,.11,0x7c5243,0,1.26,1.15,crate);
+ for(const side of [-1,1]){
+   box(.105,2.28,2.4,0x895945,side*1.2,1.27,0,crate);
+   for(let z=-1;z<1.1;z+=.27)box(.045,2.19,.055,0x6e483d,side*1.27,1.28,z,crate);
+ }
+ const crateDoor=new T.Group();crateDoor.position.set(-1.22,0,-1.19);crate.add(crateDoor);
+ box(2.44,2.32,.13,0x8e614a,1.22,1.28,0,crateDoor);
+ const timerLights=new T.Group();timerLights.position.set(1.22,1.17,.086);crateDoor.add(timerLights);
+ box(.72,.265,.065,0x2b3333,0,0,0,timerLights);
+ const timerBars=Array.from({length:5},(_,i)=>box(.082,.12,.024,0xff663d,(i-2)*.122,0,-.04,timerLights,1.65));
+ box(140,.1,140,0x264c58,0,-7.6,17,cargoSet);
+ const splashRing=new T.Mesh(new T.RingGeometry(.85,1,44),new T.MeshBasicMaterial({color:0xb3e3e7,side:T.DoubleSide,transparent:true}));
+ splashRing.rotation.x=-Math.PI/2;splashRing.position.set(0,-7.53,5.4);cargoSet.add(splashRing);
+ const burstGroup=new T.Group();burstGroup.position.set(0,-7.25,5.4);cargoSet.add(burstGroup);
+ const fireballs=Array.from({length:11},(_,i)=>sphere(.48+i%3*.18,i%2?0xff8c45:0xfbe282,0,0,0,burstGroup,.92));
  const reportStage=new T.Group();reportStage.position.y=104;scene.add(reportStage);
  box(12,.3,8,0x576b7a,0,-.15,0,reportStage);
  box(12,4,.2,0x8495a6,0,2,-3.2,reportStage);
@@ -564,6 +610,13 @@ export function createScene(stageId=0){
    const ejection=phase==='result'&&state.cinema?.type==='eject'?state.cinema:null;
    const timeInPhase=now-(state?.phaseAt||0);
    const ejectedFor=ejection?now-ejection.at:0;
+   const timing=ejectionForStage(state?.stage);
+   const icy=ejection&&timing.style==='ice',cargo=ejection&&timing.style==='cargo';
+   iceSet.visible=!!icy;cargoSet.visible=!!cargo;
+   const shotAge=ejectedFor-(timing.fireAt||0);
+   const plunge=Math.max(0,shotAge/1000);
+   const crateWalk=smooth(280,1100,ejectedFor);
+   const crateDrop=smooth(timing.dropAt||0,timing.splashAt||1,ejectedFor);
    const lastSpeech=phase==='talk'?state.messages?.at(-1):null;
    const nearbyChat=new Map((state?.nearbyChat||[]).filter(message=>message.until>now).map(message=>[message.id,message.text]));
    const carriers=new Set(state?.tasks?.map(task=>task.carrier));
@@ -582,7 +635,7 @@ export function createScene(stageId=0){
    const cinematic=animated&&(cut.attacker===me?.id||cut.target===me?.id);
    const dark=phase==='play'&&state.blackout>now;
    const obscure=dark&&state.me.role!=='impostor'&&me.alive;
-   bay.visible=waiting||flight;council.visible=councilMode;reportStage.visible=report;streak.visible=flight;space.visible=flight||councilMode;
+   bay.visible=waiting||flight;council.visible=councilMode&&!icy&&!cargo;reportStage.visible=report;streak.visible=flight;space.visible=flight||councilMode&&!icy&&!cargo;
    ceiling.visible=!!play&&!waiting&&!flight&&!councilMode&&!report;arc.visible=false;
    rig.visible=!!(play&&me.alive&&!thirdPerson&&!cinematic&&!intro&&phase==='play');
    for(const p of props)p.root.visible=!play;
@@ -615,7 +668,7 @@ export function createScene(stageId=0){
        const reach=strike&&!isEnergy?.68*(smooth(430,810,age)-smooth(1450,2040,age)):0;
        let tx=q.x,tz=q.z;
        if(launch){tx+=launch.x;tz+=launch.z;}
-       if(ejection?.target===q.id){
+       if(!icy&&!cargo&&ejection?.target===q.id){
          const slide=smooth(510,1270,ejectedFor);tx*=1-slide;tz*=1-slide;
          const stunned=smooth(460,780,ejectedFor)-smooth(780,1310,ejectedFor);
          const fallTime=Math.max(0,(ejectedFor-1900)/1000);
@@ -624,11 +677,21 @@ export function createScene(stageId=0){
          const drift=Math.max(0,fallTime-1.1);
          tx+=.85*drift;tz-=1.25*drift;
        }
-       if(ejection?.operator===q.id){const reach=smooth(700,1450,ejectedFor);tx=blend(tx,4.6,reach);tz=blend(tz,.2,reach);}
-       if(ejection?.kicker===q.id&&ejectedFor<1450){
+       if(!icy&&!cargo&&ejection?.operator===q.id){const reach=smooth(700,1450,ejectedFor);tx=blend(tx,4.6,reach);tz=blend(tz,.2,reach);}
+       if(!icy&&!cargo&&ejection?.kicker===q.id&&ejectedFor<1450){
          const other=rendered.find(p=>p.id===ejection.target);
          const k=.81*(smooth(0,490,ejectedFor)-smooth(760,1450,ejectedFor));
          tx=blend(tx,other.x,k);tz=blend(tz,other.z,k);
+       }
+       if(icy&&q.id===ejection.target){
+         tx=.17*Math.min(2,plunge);tz=1.43+Math.min(14,plunge*3.7);
+         base=councilY+.35*smooth(0,200,shotAge)-Math.max(0,plunge-.145)**2*4.0;
+       }else if(icy&&q.id===ejection.kicker){
+         tx=-.49;tz=-1.05; base=councilY;
+       }else if(cargo&&q.id===ejection.target){
+         tx=0;tz=blend(-3.85,-.86,crateWalk);base=councilY;
+       }else if(cargo&&q.id===ejection.operator){
+         tx=-2.35;tz=-1.6;base=councilY;
        }
        if(reach){
          const d=Math.hypot(victim.x-q.x,victim.z-q.z);
@@ -645,15 +708,19 @@ export function createScene(stageId=0){
        }
        p.root.visible=report?q.sourceId===state.report.id||q.id===state.report.id:
          (q.alive||q.body)&&(!obscure||q===me)&&(flight||councilMode||q!==me||!me.alive||cinematic||thirdPerson)&&(councilMode||q.sourceId!==me.id||thirdPerson&&!cinematic);
-       if(ejection&&ejectedFor>=3250)p.root.visible=ejection.target===q.id;
+       if(icy)p.root.visible=q.id===ejection.target||q.id===ejection.kicker&&shotAge<1120;
+       else if(cargo)p.root.visible=q.id===ejection.target&&ejectedFor<1400||q.id===ejection.operator&&ejectedFor<timing.dropAt;
+       else if(ejection&&ejectedFor>=3250)p.root.visible=ejection.target===q.id;
        const facing=q===me&&thirdPerson&&!strike&&!reacting?yaw:strike?Math.atan2(victim.x-q.x,victim.z-q.z):reacting?Math.atan2(attacker.x-q.x,attacker.z-q.z):(q.angle||0);
        const turn=Math.atan2(Math.sin(facing-p.root.rotation.y),Math.cos(facing-p.root.rotation.y));
        p.root.rotation.y+=turn*(strike||reacting||report||councilMode?1:1-Math.exp(-delta*18));
-       if(ejection?.kicker===q.id&&ejectedFor<1400){
+       if(!icy&&!cargo&&ejection?.kicker===q.id&&ejectedFor<1400){
          const target=rendered.find(p=>p.id===ejection.target);
          p.root.rotation.y=Math.atan2(target.x-tx,target.z-tz);
        }
-       if(ejection?.operator===q.id&&ejectedFor>1000)p.root.rotation.y=-Math.PI/2;
+       if(!icy&&!cargo&&ejection?.operator===q.id&&ejectedFor>1000)p.root.rotation.y=-Math.PI/2;
+       if(icy&&(q.id===ejection.target||q.id===ejection.kicker))p.root.rotation.y=q.id===ejection.kicker?0:Math.PI;
+       if(cargo&&q.id===ejection.target)p.root.rotation.y=0;
        p.knife.visible=!!(strike&&!isEnergy&&age>290&&age<850);
        p.knife.rotation.x=Math.PI/2;
        p.embedded.visible=!!(phase==='play'&&q.body&&q.death?.kind==='knife'&&now-q.death.at>=850);
@@ -699,10 +766,13 @@ export function createScene(stageId=0){
        p.suit.rotation.x=falling*.25+p.run*.135-(reacting&&isEnergy?.19*Math.sin(age*.019):0);
        if(q.isGhost){p.suit.rotation.x=q.moving?.13:.025;p.suit.rotation.z=Math.sin(ts*.0019+q.slot)*.025;}
        if(flight)p.suit.rotation.x=lift*.98;
-       if(ejection?.target===q.id){
+       if(!icy&&!cargo&&ejection?.target===q.id){
          p.suit.rotation.z=smooth(550,1250,ejectedFor)*.66+Math.max(0,ejectedFor-1750)*.0016;
          p.suit.rotation.x=Math.max(0,ejectedFor-1900)*.0013;
          p.suit.rotation.y=Math.max(0,ejectedFor-3100)*.00065;
+       }
+       if(icy&&q.id===ejection.target&&shotAge>=0){
+         p.suit.rotation.set(-Math.min(plunge*1.75,5.9),plunge*.43,Math.sin(plunge*2.8)*.56);
        }
        p.banana.position.y=bob;
        for(const {leg,knee,ankle,arm,elbow,s} of p.limbs){
@@ -740,7 +810,18 @@ export function createScene(stageId=0){
              }
            }
          }
-         if(ejection?.target===q.id&&ejectedFor>=1870){
+         if(icy&&q.id===ejection.kicker){
+           const reach=smooth(130,1450,ejectedFor),raise=smooth(1450,2480,ejectedFor);
+           arm.rotation.x=blend(-reach*.75,-1.25,raise)-.28*(smooth(0,72,shotAge)-smooth(72,330,shotAge));
+           arm.rotation.z=s*(.24+.14*reach);elbow.rotation.x=-.46-.9*reach+.30*raise;
+         }
+         if(icy&&q.id===ejection.target&&shotAge>=0){
+           const strength=smooth(0,115,shotAge)*Math.exp(-plunge*.36);
+           arm.rotation.x=-.45+Math.sin(plunge*6+s)*strength;
+           arm.rotation.z=s*(.46+.39*strength);elbow.rotation.x=-.5-.3*strength;
+           leg.rotation.x=Math.sin(plunge*5+s)*strength*.67;knee.rotation.x=.3+.58*strength;
+         }
+         if(!icy&&!cargo&&ejection?.target===q.id&&ejectedFor>=1870){
            const drift=smooth(1870,2430,ejectedFor);
            arm.rotation.x=-.65*drift;arm.rotation.z=s*(.24+drift*.53);
            elbow.rotation.x=-.58*drift;leg.rotation.x=s*.20*drift;knee.rotation.x=.34*drift;
@@ -754,8 +835,8 @@ export function createScene(stageId=0){
            const push=smooth(100,520,timeInPhase)-smooth(730,1180,timeInPhase);
            const lift=smooth(1250,2050,timeInPhase);arm.rotation.x=-push*1.32-lift*.88;elbow.rotation.x=-lift*1.94;
          }
-         if(ejection?.kicker===q.id&&s===1)leg.rotation.x=-1.39*(smooth(230,620,ejectedFor)-smooth(620,990,ejectedFor));
-         if(ejection?.operator===q.id&&s===1)arm.rotation.x=-1.4*(smooth(1330,1740,ejectedFor)-smooth(1740,2000,ejectedFor));
+         if(!icy&&!cargo&&ejection?.kicker===q.id&&s===1)leg.rotation.x=-1.39*(smooth(230,620,ejectedFor)-smooth(620,990,ejectedFor));
+         if(!icy&&!cargo&&ejection?.operator===q.id&&s===1)arm.rotation.x=-1.4*(smooth(1330,1740,ejectedFor)-smooth(1740,2000,ejectedFor));
          if(doingEmote){
            const beat=Math.sin(emoteAge*.012+s*Math.PI/2);
            const weight=smooth(0,180,emoteAge)*(1-smooth(1750,2000,emoteAge));
@@ -883,7 +964,52 @@ export function createScene(stageId=0){
        streakData.set([x+p.x,y+6+p.y,me.z+path.z+z,x+p.x,y+6+p.y,me.z+path.z+z-1.4-u*5.2],i*6);
      });streakGeo.attributes.position.needsUpdate=true;
    }else if(councilMode){
-     if(ejection){
+     if(icy){
+       const liftGun=smooth(700,2450,ejectedFor);
+       const kick=smooth(0,72,shotAge)-smooth(72,330,shotAge);
+       propGun.visible=ejectedFor>690&&shotAge<1180;
+       propGun.position.set(blend(-.86,-.29,liftGun),blend(.86,1.46,liftGun),blend(-1.34,-.73,liftGun)-.15*kick);
+       propGun.rotation.set(blend(.68,.035,liftGun)-kick*.21,Math.PI,blend(.8,0,liftGun));
+       flash.visible=shotAge>=0&&shotAge<86;
+       const target=scenePlayers.get(ejection.target)?.root.position;
+       if(ejectedFor<650){
+         camera.position.set(3.4,councilY+2.6,-3.7);camera.lookAt(0,councilY+1,1.6);
+       }else if(ejectedFor<2530){
+         camera.position.set(blend(.75,1.37,liftGun),councilY+blend(1.1,1.63,liftGun),blend(-1.55,-.82,liftGun));
+         camera.lookAt(propGun.position.x,councilY+propGun.position.y+.08,propGun.position.z+.24);
+       }else if(shotAge<690){
+         camera.position.set(3.08,councilY+1.84,1.45);camera.lookAt(0,councilY+1.16,.37);
+       }else if(target){
+         const pan=smooth(690,2450,shotAge);
+         camera.position.set(2.6+pan*1.15,Math.max(councilY-25,target.y+2.2),target.z+3.44);
+         camera.lookAt(target.x,target.y+.8,target.z);
+       }
+     }else if(cargo){
+       const loading=smooth(220,1130,ejectedFor),flight=smooth(timing.dropAt-630,timing.splashAt,ejectedFor);
+       const sinking=smooth(timing.splashAt,timing.burstAt,ejectedFor);
+       const afterBurst=Math.max(0,(ejectedFor-timing.burstAt)/1000);
+       crate.position.set(0,-7.45*crateDrop-1.64*sinking,blend(.13,5.4,flight));
+       crate.rotation.x=crateDrop*.35;
+       crate.visible=ejectedFor<timing.burstAt;
+       crateDoor.rotation.y=-1.68*(1-loading);
+       for(const [i,bar] of timerBars.entries())bar.visible=ejectedFor>=timing.timerAt&&ejectedFor<timing.burstAt-i*1000;
+       const wave=smooth(timing.splashAt,timing.splashAt+1250,ejectedFor);
+       splashRing.visible=wave>0&&wave<1;splashRing.scale.setScalar(.75+wave*4.5);splashRing.material.opacity=(1-wave)*.72;
+       burstGroup.visible=ejectedFor>=timing.burstAt&&afterBurst<1.18;
+       for(const [i,ball] of fireballs.entries()){
+         const a=i*Math.PI*2/fireballs.length,r=afterBurst*(2.2+i%3);
+         ball.position.set(Math.cos(a)*r,1+afterBurst*(2.7+i%4),Math.sin(a)*r);
+         ball.scale.setScalar(1+afterBurst*2.55);
+       }
+       if(ejectedFor<timing.dropAt-550){
+         camera.position.set(blend(3.85,2.56,loading),councilY+2.43,-3.29);
+         camera.lookAt(0,councilY+1.13,-.55);
+       }else{
+         const pan=smooth(timing.dropAt-550,timing.splashAt+550,ejectedFor);
+         camera.position.set(blend(5.4,7.2,pan),councilY+blend(1.26,-3.15,pan),blend(-.25,9.8,pan));
+         camera.lookAt(0,councilY+Math.max(-7.25,crate.position.y+1),crate.position.z);
+       }
+     }else if(ejection){
        const target=scenePlayers.get(ejection.target)?.root.position;
        if(ejectedFor>=3250&&target){
          const coast=smooth(3250,6100,ejectedFor);
