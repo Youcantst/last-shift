@@ -1,3 +1,5 @@
+import {jumpHeight} from '../jump.mjs';
+import {motion} from '../motion.mjs';
 import * as T from 'three';
 import {weapons,townBlocks,wallDistance,canWalk} from './town.mjs';
 import {adminPanel} from '../admin-panel.mjs';
@@ -32,6 +34,10 @@ for(const side of [-1,1]){
 }
 for(const [x,z,w,d,h,color] of townBlocks){
  mesh(w,h,d,color,x,h/2,z);
+ if(h<2){
+   mesh(w+.08,.06,d+.08,0x444e4a,x,h,z);
+   for(const sign of [-1,1])mesh(.065,h,.066,0xa79a82,x+sign*(w/2-.13),h/2,z+d/2+.017);
+ }
  if(h<3.2||w<2||d<2)continue;
  mesh(w+.34,.18,d+.34,0x655f5c,x,h,z);
  for(const sign of [-1,1]){
@@ -78,19 +84,27 @@ function actor(p){
  mesh(.48,.58,.3,color,0,1.17,0,root);
  mesh(.32,.32,.31,0x313e48,0,1.63,0,root);
  mesh(.29,.075,.033,0x9dd3e1,0,1.65,-.16,root);
+ const legs=[];
  for(const side of [-1,1]){
-   mesh(.15,.71,.17,0x3c4b56,side*.12,.47,0,root);
+   const hip=new T.Group(),knee=new T.Group();
+   hip.position.set(side*.12,.88,0);knee.position.y=-.36;root.add(hip);hip.add(knee);
+   mesh(.15,.39,.17,0x3c4b56,0,-.16,0,hip);
+   mesh(.14,.35,.15,0x3c4b56,0,-.15,0,knee);
+   mesh(.165,.11,.26,0x293740,0,-.32,-.06,knee);
+   legs.push({hip,knee});
    mesh(.15,.4,.16,color,side*.31,1.18,-.09,root).rotation.x=-.69;
  }
  mesh(.075,.085,.58,0x32363a,.14,1.22,-.36,root);
  const marker=document.createElement('i');marker.className='wallmark';$('marks').append(marker);
- a={root,marker};actors.set(p.id,a);return a;
+ a={root,marker,legs,stride:0,moving:0};actors.set(p.id,a);return a;
 }
 const socket=io('/duel'),keys=new Set();
 const admin=adminPanel(socket,settings=>socket.emit('duelAdmin',settings));
 const invite=new URLSearchParams(location.search).get('room');
 $('name').value=localStorage.getItem('shift-name')||'';$('code').value=invite||'';
 let state=null,rooms=[],pending=null,yaw=0,pitch=0,round='',fireHeld=false,specIndex=0;
+let ads=false,adsBlend=0,clockOffset=0;
+const hitNumbers=[];
 let own,viewX=0,viewZ=0,recoil=0,shotUntil=0,feedbackUntil=0,localReload=0,shotNext=0,previous=performance.now();
 function say(text){$('feedback').textContent=text;feedbackUntil=performance.now()+900;}
 function drawRooms(){
@@ -125,7 +139,7 @@ for(const team of ['A','B'])$('pick'+team).onclick=()=>{
  socket.timeout(5000).emit('duelJoin',data,(err,message)=>{$('error').textContent=message||(err?'接続がタイムアウトしました':'');});
 };
 function front(){
- state=null;own=null;fireHeld=false;round='';$('front').hidden=false;$('match').hidden=true;
+ state=null;own=null;ads=false;fireHeld=false;round='';$('front').hidden=false;$('match').hidden=true;
  document.exitPointerLock?.();drawRooms();
 }
 $('exit').onclick=()=>{socket.emit('duelLeave');front();};
@@ -140,19 +154,23 @@ const options=$('weapon');
 for(const [id,w] of Object.entries(weapons)){const o=document.createElement('option');o.value=id;o.textContent=w.name;options.append(o);}
 function equip(id){if(own&&weapons[id])socket.emit('duelEquip',id);}
 options.onchange=()=>equip(options.value);
+$('finishLoadout').onclick=()=>socket.emit('duelReady');
 function alive(){return state?.phase==='fight'&&own?.inRound&&own.hp>0;}
 socket.on('duelState',next=>{
  const self=next.players.find(p=>p.id===socket.id);if(!self)return;
+ const joining=!state;
  const token=next.phase==='fight'?next.until:'';
  if(round!==token&&token){
    viewX=self.x;viewZ=self.z;yaw=self.yaw;pitch=0;shotNext=0;recoil=0;
  }
- round=token;state=next;own=self;
+ round=token;state=next;own=self;clockOffset=next.now-Date.now();
+ if(joining)admin.sync();
+ if(!alive())ads=false;
  $('front').hidden=true;$('match').hidden=false;
- $('switchTeam').hidden=!['waiting','countdown'].includes(next.phase);
+ $('switchTeam').hidden=!['waiting','loadout'].includes(next.phase);
  $('clock').textContent=next.phase==='waiting'?'待機中':Math.max(0,Math.ceil((next.until-next.now)/1000))+'秒';
  $('message').textContent={
-   waiting:'相手チームを待っています　'+next.code,countdown:'ラウンド開始まで '+$('clock').textContent,
+   waiting:'相手チームを待っています　'+next.code,loadout:'武器を選んで「装備選択完了」　'+$('clock').textContent,
    result:next.winner?next.winner+'チームの勝利':'引き分け',
    fight:!self.inRound?'次のラウンドまで観戦':!self.hp?'観戦中 ・ Tabで切替':''
  }[next.phase];
@@ -160,11 +178,15 @@ socket.on('duelState',next=>{
    const list=next.players.filter(p=>p.team===team),element=$('team'+team);
    element.replaceChildren(document.createTextNode(team+' / '+list.filter(p=>p.inRound&&p.hp>0).length+' 生存'),document.createElement('br'));
    for(const p of list){
-     const badge=document.createElement('span');badge.textContent=p.name;
+     const badge=document.createElement('span');badge.textContent=p.name+(next.phase==='loadout'&&p.ready?' ✓':'');
      badge.className=!p.inRound?'bench':!p.hp?'out':'';element.append(badge);
    }
  }
  const id=next.me.weapon,reload=next.me.reloadUntil>next.now;
+ $('finishLoadout').hidden=next.phase!=='loadout';
+ $('finishLoadout').disabled=self.ready;
+ $('finishLoadout').textContent=self.ready?'他のプレイヤーを待機中':'装備選択完了';
+ options.disabled=next.phase==='fight'||next.phase==='loadout'&&self.ready;
  options.value=id;$('health').textContent='HP '+self.hp;
  $('ammo').textContent=reload?'装填中':next.me.ammo[id]+' / '+weapons[id].magazine;
  $('crosshair').hidden=!alive();$('aimCircle').hidden=!alive()||!next.me.lock;
@@ -184,8 +206,22 @@ function sound(shoot,type){
  }catch{}
 }
 function reloadSound(shell){sound(false);if(!shell)setTimeout(()=>sound(false),740);}
-socket.on('duelShot',info=>{recoil=info.weapon==='shotgun'?.16:.075;shotUntil=performance.now()+65;sound(true,info.weapon);if(info.damage)say('+'+info.damage);});
-socket.on('duelImpact',()=>say('被弾'));
+socket.on('duelShot',info=>{
+ const kick={shotgun:.12,sniper:.15,ar:.063,smg:.041}[info.weapon];
+ recoil=Math.min(.36,recoil+kick*(ads?.62:1));shotUntil=performance.now()+65;sound(true,info.weapon);
+ for(const hit of info.hits){
+   const node=document.createElement('span');node.className='hit-number';
+   const digits=String(hit.damage);
+   for(const [i,digit] of [...digits].entries()){
+     const span=document.createElement('i');span.textContent=digit;
+     span.style.setProperty('--fall',i<(digits.length/2)?'-1':'1');node.append(span);
+   }
+   $('marks').append(node);hitNumbers.push({node,point:new T.Vector3(...hit.point),until:performance.now()+840});
+ }
+});
+socket.on('duelImpact',()=>{
+ document.body.classList.remove('street-hit');void document.body.offsetWidth;document.body.classList.add('street-hit');
+});
 function tryFire(now){
  if(!alive()||admin.open||now<shotNext)return;
  const id=state.me.weapon;
@@ -194,13 +230,16 @@ function tryFire(now){
 }
 const surface=renderer.domElement;
 surface.addEventListener('mousedown',e=>{
- if(e.button!==0||!state||admin.open)return;
+ if(!state||admin.open||!alive())return;
+ if(e.button===2){if(document.pointerLockElement===surface)ads=true;return;}
+ if(e.button!==0)return;
  if(document.pointerLockElement!==surface){surface.requestPointerLock()?.catch(()=>{});return;}
  fireHeld=true;tryFire(performance.now());
 });
-addEventListener('mouseup',()=>{fireHeld=false;});
-addEventListener('blur',()=>{keys.clear();fireHeld=false;});
-document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement!==surface){keys.clear();fireHeld=false;}});
+surface.addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('mouseup',e=>{if(e.button===0)fireHeld=false;if(e.button===2)ads=false;});
+addEventListener('blur',()=>{keys.clear();fireHeld=false;ads=false;});
+document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement!==surface){keys.clear();fireHeld=false;ads=false;}});
 document.addEventListener('mousemove',e=>{
  if(document.pointerLockElement!==surface||!alive()||admin.open)return;
  yaw-=e.movementX*.00265;pitch=T.MathUtils.clamp(pitch-e.movementY*.00265,-1.48,1.48);
@@ -208,6 +247,7 @@ document.addEventListener('mousemove',e=>{
 addEventListener('keydown',e=>{
  if(!state||admin.open||e.target.matches?.('input,select,button'))return;
  if(['KeyA','KeyD','KeyW','KeyS'].includes(e.code)){keys.add(e.code);e.preventDefault();}
+ if(e.code==='Space'&&alive()){e.preventDefault();if(!e.repeat)socket.emit('duelJump');}
  if(e.code==='KeyR'&&!e.repeat)socket.emit('duelReload');
  if(e.code==='Tab'&&!alive()){e.preventDefault();specIndex++;}
  if(/^Digit[1-4]$/.test(e.code))equip(Object.keys(weapons)[+e.code.slice(-1)-1]);
@@ -242,32 +282,57 @@ function frame(now){
      const side=Number(keys.has('KeyD'))-Number(keys.has('KeyA')),forward=Number(keys.has('KeyW'))-Number(keys.has('KeyS')),span=Math.hypot(side,forward)||1;
      x=(side*Math.cos(yaw)-forward*Math.sin(yaw))/span;z=(-side*Math.sin(yaw)-forward*Math.cos(yaw))/span;
    }
-   if(now-lastInput>34){socket.volatile.emit('duelInput',{x,z,yaw,pitch});lastInput=now;}
+   if(now-lastInput>34){socket.volatile.emit('duelInput',{x,z,yaw,pitch:pitch+recoil*.37,ads});lastInput=now;}
    const nx=viewX+x*4.17*dt,nz=viewZ+z*4.17*dt;
    if(canWalk(nx,viewZ))viewX=nx;if(canWalk(viewX,nz))viewZ=nz;
    viewX=T.MathUtils.lerp(viewX,own.x,(x||z)?0.10:0.36);
    viewZ=T.MathUtils.lerp(viewZ,own.z,(x||z)?0.10:0.36);
-   camera.position.set(viewX,1.57,viewZ);camera.rotation.set(pitch,yaw,0,'YXZ');
+   camera.position.set(viewX,1.57+jumpHeight(Date.now()+clockOffset-(own.jumpAt||0)),viewZ);camera.rotation.set(pitch+recoil*.37,yaw,0,'YXZ');
    if(fireHeld&&['ar','smg'].includes(state.me.weapon))tryFire(now);
    drawGun(state.me.weapon);
    recoil*=Math.exp(-dt*16);
    const remaining=state.me.reloadUntil-state.now,weapon=weapons[state.me.weapon];
    const cycle=remaining>0?Math.max(0,Math.min(1,1-remaining/weapon.reload)):0,lower=Math.sin(cycle*Math.PI);
-   rig.position.set(.22,-.22-lower*.15+Math.sin(now*.011)*Math.hypot(x,z)*.016,-.15+recoil);
+   adsBlend=T.MathUtils.lerp(adsBlend,ads&&!lower?1:0,1-Math.exp(-dt*17));
+   rig.position.set(T.MathUtils.lerp(.22,0,adsBlend),T.MathUtils.lerp(-.22,-.154,adsBlend)-lower*.15+Math.sin(now*.011)*Math.hypot(x,z)*.016,T.MathUtils.lerp(-.15,-.012,adsBlend)+recoil);
    rig.rotation.set(-recoil*1.1-lower*.37,lower*.24,lower*.12);
    mag.position.set(0,-lower*.19,lower*.12);sleeves[0].position.y=-.12-lower*.15;
    flash.visible=now<shotUntil;
  }else if(observed){
-   camera.position.set(observed.x,1.57,observed.z);camera.rotation.set(0,observed.yaw,0,'YXZ');
+   camera.position.set(observed.x,1.57+jumpHeight(Date.now()+clockOffset-(observed.jumpAt||0)),observed.z);camera.rotation.set(0,observed.yaw,0,'YXZ');
  }else{
    camera.position.set(11,11,19);camera.lookAt(-3,1,-12);
  }
+ const fov=T.MathUtils.lerp(69,{sniper:29,ar:52,shotgun:57,smg:55}[state?.me.weapon]||52,play?adsBlend:0);
+ if(Math.abs(camera.fov-fov)>.03){camera.fov=fov;camera.updateProjectionMatrix();}
  camera.updateMatrixWorld();
+ for(let i=hitNumbers.length-1;i>=0;i--){
+   const hit=hitNumbers[i];
+   if(!state||now>=hit.until){hit.node.remove();hitNumbers.splice(i,1);continue;}
+   screenPoint.copy(hit.point).project(camera);
+   hit.node.hidden=screenPoint.z>1||screenPoint.z< -1;
+   hit.node.style.left=(screenPoint.x+1)*50+'%';hit.node.style.top=(1-screenPoint.y)*50+'%';
+ }
  const current=new Set((state?.players||[]).map(p=>p.id));
  const visible=new Set();
  for(const p of state?.players||[]){
    if(!p.inRound||p.hp<=0||p.id===own?.id||!play&&p.id===observed?.id)continue;
-   visible.add(p.id);const a=actor(p);a.root.visible=true;a.root.position.set(p.x,0,p.z);a.root.rotation.y=p.yaw;
+   visible.add(p.id);const a=actor(p);a.root.visible=true;
+   if(a.x!==p.x||a.z!==p.z){
+     if(a.x!==undefined)a.moving=now;
+     a.x=p.x;a.z=p.z;
+   }
+   const age=Date.now()+clockOffset-(p.jumpAt||0),height=jumpHeight(age);
+   a.root.position.set(p.x,height,p.z);a.root.rotation.y=p.yaw;
+   const walking=now-a.moving<180;
+   a.stride+=dt*(walking?1.65:.55);
+   const clip=height>0?motion.air:walking?motion.walk:motion.idle;
+   const frameIndex=Math.floor((height>0?Math.min(.99,age/740):a.stride%1)*(clip.frames.length-1));
+   for(const [index,leg] of a.legs.entries()){
+     const channel=index*6,pose=clip.frames[frameIndex];
+     leg.hip.rotation.x=T.MathUtils.lerp(leg.hip.rotation.x,pose[channel],.35);
+     leg.knee.rotation.x=T.MathUtils.lerp(leg.knee.rotation.x,pose[channel+1],.35);
+   }
    a.marker.hidden=true;
    if(state.me.wall&&p.team!==own.team){
      screenPoint.set(p.x,.89,p.z).project(camera);

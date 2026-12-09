@@ -1,3 +1,4 @@
+import {jumpDuration,jumpHeight} from './jump.mjs';
 import {makeOriginalSuit} from './original-avatar.mjs';
 import {loadAvatar} from './avatar-model.mjs';
 import {motion} from './motion.mjs';
@@ -600,7 +601,12 @@ export function createScene(stageId=0){
      for(const q of castPlayers){
        let p=scenePlayers.get(q.id);
        if(!p||p.name!==q.name){if(p)dispose(p);p=character(q.slot,q.name,false,q.suit);p.root.position.set(q.x,sceneHeight(q.x,q.z),q.z);p.stride=0;p.weight=0;p.run=0;if(q.isGhost)spectral(p);scenePlayers.set(q.id,p);}
-       let base=sceneHeight(q.x,q.z);
+       const jumpAge=(waiting||phase==='play')&&q.alive?now-(q.jumpAt||0):Infinity;
+       const airborne=jumpAge>=0&&jumpAge<jumpDuration;
+       const jumpClip=jumpAge<130?motion.takeoff:jumpAge<545?motion.air:motion.land;
+       const jumpProgress=jumpAge<130?jumpAge/130:jumpAge<545?(jumpAge-130)/415:(jumpAge-545)/(jumpDuration-545);
+       const jumpMix=airborne?Math.min(1,jumpAge/75,(jumpDuration-jumpAge)/100):0;
+       let base=sceneHeight(q.x,q.z)+jumpHeight(jumpAge);
        if(q.isGhost)base+=.25+Math.sin(ts*.003+q.slot)*.10;
        const launch=flight?flightPath(q,lift):null;
        if(launch)base+=launch.y;
@@ -701,7 +707,7 @@ export function createScene(stageId=0){
            const rest=p.appearance.model?blend(neutral,idleMotion,.13):idleMotion;
            const stride=blend(clipAngle(travel,p.stride,index),clipAngle(motion.run,p.stride,index),p.run);
            const idle=channel>=3&&talking?blend(rest,clipAngle(motion.talk,speechAge/2933,index,false),talking):rest;
-           const pose=blend(idle,stride,p.weight);
+           const pose=blend(blend(idle,stride,p.weight),airborne?clipAngle(jumpClip,jumpProgress,index,false):idle,jumpMix);
            return interaction&&s===-1?blend(pose,clipAngle(motion.interact,timeInPhase/1200,index,false),interaction):pose;
          };
          leg.rotation.x=angle(0)+falling*(s===1?.18:-.29);
@@ -744,7 +750,7 @@ export function createScene(stageId=0){
          }
        }
        if(p.appearance.model){
-         const grounded=!flight&&!ejection&&!falling&&!q.isGhost&&!report;
+         const grounded=!airborne&&!flight&&!ejection&&!falling&&!q.isGhost&&!report;
          p.appearance.model.pose(p.limbs,{phase:p.stride,weight:p.weight,sprint:p.run,turn,
            breathe:Math.sin(idlePhase*2*Math.PI),grounded});
          p.appearance.model.plantFeet(grounded,delta);

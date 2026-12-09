@@ -1,3 +1,4 @@
+import {jumpDuration} from './jump.mjs';
 import {adminPanel} from './admin-panel.mjs';
 import {createVoice} from './voice.mjs';
 import {suits,suitIndex} from './rules.mjs';
@@ -84,6 +85,7 @@ $('freeStart').onclick=()=>{if(state)return;free=true;$('toast').hidden=true;key
 function practice(type,data){
  const me=point(),now=clock(),target=state.players.find(p=>p.id===data.target);
  if(type==='vent'&&map.vents[data.choice])Object.assign(me,map.vents[data.choice]);
+ if(type==='jump'&&me.alive&&now-(me.jumpAt||0)>=jumpDuration+160)me.jumpAt=now;
  if(type==='nearbyChat')state.nearbyChat=[{id:me.id,text:data.text,until:now+5000}];
  if(type==='chat'&&state.phase==='talk'&&now-(state.chatAt||0)>=8000){
    state.messages.push({name:me.name,text:data.text});state.chatAt=now;
@@ -226,7 +228,7 @@ socket.on('disconnect',()=>{
 });
 socket.on('rooms',value=>{publicRooms=value;renderRooms();});
 socket.on('joined',value=>{
- credentials=value;
+ credentials=value;admin.sync();
  try{sessionStorage.setItem('shift-session',JSON.stringify(value));if(field.value.trim())localStorage.setItem('shift-name',field.value.trim());}catch{}
  $('lobbyError').textContent='';
 });
@@ -234,7 +236,7 @@ socket.on('state',value=>{
  if(free||!credentials||credentials.code!==value.code)return;
  const oldPhase=state?.phase;
  const changed=value.phase!==oldPhase;
- state=value;admin.setRoles(value.admin?.roles||[]);offset=value.now-Date.now();voice.sync(state);
+ state=value;admin.setRoles(value.admin?.roles||[],value.admin?.nextImpostor===true);offset=value.now-Date.now();voice.sync(state);
  if(value.phase==='play'||value.phase==='lobby')setStage(value.stage);
  if((value.phase==='play'&&(!oldPhase||oldPhase==='arrival'))||(value.phase==='lobby'&&changed)){yaw=value.players.find(p=>p.id===value.me.id)?.angle??Math.PI;pitch=0;}
  if(changed&&value.phase==='talk'){yaw=roomSeat(value.players.find(p=>p.id===value.me.id)?.seat??0).angle;pitch=0;}
@@ -425,7 +427,17 @@ canvasArea.addEventListener('pointermove',e=>{
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvasArea.addEventListener(event,e=>{if(lookPointer?.id===e.pointerId)lookPointer=null;});
 const motion=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'];
 addEventListener('keydown',e=>{
- if(e.target.matches?.('input,select,textarea')||!state)return;
+ if(e.target.matches?.('input,select,textarea,[contenteditable]')||!state||admin.open||e.isComposing)return;
+ const chatKey=e.code==='KeyY'||e.key?.toLowerCase()==='y';
+ if(chatKey){
+   e.preventDefault();
+   if(e.repeat)return;
+   if(state.phase==='talk'&&point()?.alive){modal=modal==='speak'?'':'speak';render();return;}
+   if((state.phase==='lobby'||state.phase==='play')&&!revealing()&&!challenge){
+     modal='';lobbyDetails=false;render();toggleNearbyChat(chatForm.hidden);
+   }else notify('この場面ではチャットを開けません');
+   return;
+ }
  if(e.repeat&&['Digit6','Digit7','KeyF','KeyN','Escape','KeyL'].includes(e.code))return;
  if(meetingPhase()){
    if(e.code==='Digit6')emoteArm=performance.now()+1100;
@@ -434,7 +446,6 @@ addEventListener('keydown',e=>{
    if(e.code==='Escape'&&modal){modal='';render();}
    return;
  }
- if(e.code==='KeyY'&&canChatNearby()){e.preventDefault();if(!e.repeat)toggleNearbyChat(chatForm.hidden);return;}
  if(!chatForm.hidden)return;
  if(e.code==='KeyL'&&state.phase==='lobby'){lobbyDetails=!lobbyDetails;render();return;}
  if(!movingPhase())return;
@@ -442,9 +453,10 @@ addEventListener('keydown',e=>{
  if(motion.includes(e.code)){e.preventDefault();if(!modal&&!challenge)keys.add(e.code);return;}
  if(e.code==='Escape'){openMenu();return;}
  if(e.code==='KeyR'){toggleView();return;}
+ if(e.code==='Space'){e.preventDefault();if(!e.repeat&&!modal&&!challenge&&!revealing())act('jump');return;}
  if(state.phase!=='play')return;
  if(e.code==='KeyE')activity();
- if(e.code==='Space'){e.preventDefault();tryKill();}
+ if(e.code==='KeyK'&&!e.repeat)tryKill();
  if(!point()?.alive||modal||challenge)return;
  if(state.me.role==='impostor'&&e.code==='KeyT'){act('dark');tone('sabotage');}
  if(state.me.role==='impostor'&&e.code==='KeyF'){act('banana');tone('sabotage');}
@@ -490,6 +502,7 @@ function setTouchSprint(enabled){
  button.textContent=enabled?'ダッシュ中':'ダッシュ';
 }
 tapControl('touchMenu',openMenu);
+tapControl('touchJump',()=>{if(chatForm.hidden&&!revealing())act('jump');});
 tapControl('touchChat',()=>toggleNearbyChat(chatForm.hidden));
 tapControl('touchKill',tryKill);
 tapControl('touchDark',()=>act('dark'));
@@ -735,7 +748,7 @@ function render(){
  $('phaseBanner').hidden=!['countdown','report'].includes(phase);
  $('phaseBanner').textContent=phase==='report'?`${state.report.name}が通報した！`:phase==='countdown'?`${stageAt(state.stage).name}　${Math.max(0,Math.ceil((state.until-clock())/1000))}`:'';
  $('guide').hidden=!state||revealing()||phase==='flight'||phase==='arrival';
- $('guide').textContent=meetingPhase()?'F 発言　／　6 → 7 エモート':inLobby?'WASD 移動　／　L ルーム設定　／　Y チャット': 'WASD 移動　／　Shift 走る　／　E 操作　／　N マップ　／　R 視点　／　Y チャット';
+ $('guide').textContent=meetingPhase()?'Y 発言　／　6 → 7 エモート':inLobby?'WASD 移動　／　L ルーム設定　／　Y チャット': 'WASD 移動　／　Shift 走る　／　E 操作　／　N マップ　／　R 視点　／　Space ジャンプ　／　Y チャット';
  $('blackout').hidden=phase!=='arrival';
  if(inLobby)renderLobby();
  if(play)renderHud();

@@ -1,3 +1,4 @@
+import {jumpDuration,jumpHeight} from './public/jump.mjs';
 import {randomBytes} from 'node:crypto';
 import {attachAdminAccess} from './admin-access.mjs';
 import {weapons,canWalk,spawn,direction,wallDistance,rayBox} from './public/build-lab/town.mjs';
@@ -5,7 +6,7 @@ import {weapons,canWalk,spawn,direction,wallDistance,rayBox} from './public/buil
 const teams=['A','B'];
 const count=(room,team)=>[...room.players.values()].filter(p=>p.team===team).length;
 const armory=()=>Object.fromEntries(Object.entries(weapons).map(([key,value])=>[key,value.magazine]));
-const publicPlayer=({id,name,team,hp,inRound,x,z,yaw,weapon})=>({id,name,team,hp,inRound,x,z,yaw,weapon});
+const publicPlayer=({id,name,team,hp,inRound,x,z,yaw,weapon,ready,jumpAt})=>({id,name,team,hp,inRound,x,z,yaw,weapon,ready,jumpAt});
 
 export function attachDuels(io){
  const rooms=new Map();
@@ -33,14 +34,17 @@ export function attachDuels(io){
      let index=0;
      for(const p of room.players.values()){
        if(p.team!==team)continue;
-       Object.assign(p,spawn(team,index++),{hp:100,inRound:true,ammo:armory(),reloadUntil:0,lastShot:0,input:{},inputAt:0});
+       Object.assign(p,spawn(team,index++),{hp:100,inRound:true,ammo:armory(),reloadUntil:0,lastShot:0,jumpAt:0,ads:false,input:{},inputAt:0});
      }
    }
  }
  function fallback(room,now){
    const both=teams.every(team=>count(room,team)>0);
    if(!both){room.phase='waiting';room.until=0;}
-   else if(room.phase==='waiting'){room.phase='countdown';room.until=now+3500;}
+   else if(room.phase==='waiting'){
+     room.phase='loadout';room.until=now+15000;
+     for(const p of room.players.values())p.ready=false;
+   }
  }
  io.on('connection',socket=>{
    attachAdminAccess(socket);
@@ -53,7 +57,7 @@ export function attachDuels(io){
      if(!room.players.size)rooms.delete(room.code);
      else{
        if(room.phase==='fight')finishRound(room,Date.now());
-       else if(room.phase==='countdown')fallback(room,Date.now());
+       else if(room.phase==='loadout')fallback(room,Date.now());
      }
      room=null;player=null;io.emit('duelRooms',roomList());
    }
@@ -79,24 +83,34 @@ export function attachDuels(io){
        room=existing;
      }
      player={id:socket.id,name,team,...spawn(team,count(room,team)),hp:0,inRound:false,weapon:'ar',
-       ammo:armory(),input:{},inputAt:0,reloadUntil:0,lastShot:0};
+       ammo:armory(),input:{},inputAt:0,reloadUntil:0,lastShot:0,jumpAt:0,ready:false,ads:false};
      room.players.set(socket.id,player);
      fallback(room,Date.now());
      reply(null);reveal(room,Date.now());io.emit('duelRooms',roomList());
    });
    socket.on('duelTeam',team=>{
-     if(!room||!['waiting','countdown'].includes(room.phase)||!teams.includes(team)||player.team===team||count(room,team)>=3)return;
-     player.team=team;
+     if(!room||!['waiting','loadout'].includes(room.phase)||!teams.includes(team)||player.team===team||count(room,team)>=3)return;
+     player.team=team;player.ready=false;
      fallback(room,Date.now());io.emit('duelRooms',roomList());
+   });
+   socket.on('duelReady',()=>{
+     if(room?.phase!=='loadout')return;
+     player.ready=true;
+     if([...room.players.values()].every(p=>p.ready))startRound(room,Date.now());
+   });
+   socket.on('duelJump',()=>{
+     if(room?.phase!=='fight'||!player.inRound||!player.hp)return;
+     const now=Date.now();
+     if(now-player.jumpAt>=jumpDuration+160)player.jumpAt=now;
    });
    socket.on('duelInput',data=>{
      if(!player?.inRound||player.hp<=0||room.phase!=='fight')return;
      const {x,z,yaw,pitch}=data||{};
      if(![x,z,yaw,pitch].every(Number.isFinite)||Math.hypot(x,z)>1.01)return;
-     Object.assign(player,{yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch:Math.max(-1.5,Math.min(1.5,pitch)),input:{x,z},inputAt:Date.now()});
+     Object.assign(player,{yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),ads:data?.ads===true,pitch:Math.max(-1.5,Math.min(1.5,pitch)),input:{x,z},inputAt:Date.now()});
    });
    socket.on('duelEquip',key=>{
-     if(!player||!Object.hasOwn(weapons,key)||player.weapon===key)return;
+     if(!player||room.phase==='fight'||player.ready&&room.phase==='loadout'||!Object.hasOwn(weapons,key)||player.weapon===key)return;
      player.weapon=key;player.reloadUntil=0;
    });
    socket.on('duelReload',()=>{
@@ -113,31 +127,34 @@ export function attachDuels(io){
      if(now-player.lastShot<weapon.interval||!player.ammo[player.weapon])return;
      if(player.reloadUntil&&player.weapon!=='shotgun')return;
      player.reloadUntil=0;player.lastShot=now;player.ammo[player.weapon]--;
-     const origin=[player.x,1.57,player.z];
+     const origin=[player.x,1.57+jumpHeight(now-player.jumpAt),player.z];
      const enemies=[...room.players.values()].filter(p=>p.team!==player.team&&p.inRound&&p.hp>0);
-     let damage=0;
+     const impacts=new Map();
      for(let i=0;i<weapon.pellets;i++){
-       const angle=Math.random()*Math.PI*2,spread=Math.sqrt(Math.random())*weapon.spread;
+       const angle=Math.random()*Math.PI*2,spread=Math.sqrt(Math.random())*weapon.spread*(player.ads?.56:1)*(jumpHeight(now-player.jumpAt)>.08?1.65:1);
        const vector=direction(player.yaw+Math.cos(angle)*spread,player.pitch+Math.sin(angle)*spread);
        let distance=Math.min(wallDistance(origin,vector),weapon.range),target=null;
        for(const enemy of enemies){
-         const hit=rayBox(origin,vector,[enemy.x-.34,0,enemy.z-.34],[enemy.x+.34,1.78,enemy.z+.34]);
+         const height=jumpHeight(now-enemy.jumpAt);
+         const hit=rayBox(origin,vector,[enemy.x-.34,height,enemy.z-.34],[enemy.x+.34,height+1.78,enemy.z+.34]);
          if(hit<distance){distance=hit;target=enemy;}
        }
        if(target&&!target.god&&target.hp>0){
-         const amount=Math.round(weapon.damage*(vector[1]*distance+1.57>1.48?1.45:1)*(weapon.pellets>1?Math.max(.35,1-distance*.029):1));
-         target.hp=Math.max(0,target.hp-amount);damage+=amount;
+         const amount=Math.round(weapon.damage*(vector[1]*distance+origin[1]-jumpHeight(now-target.jumpAt)>1.48?1.45:1)*(weapon.pellets>1?Math.max(.35,1-distance*.029):1));
+         target.hp=Math.max(0,target.hp-amount);
+         const hit=impacts.get(target.id)||{damage:0,point:origin.map((v,i)=>v+vector[i]*distance)};
+         hit.damage+=amount;impacts.set(target.id,hit);
          io.to(target.id).emit('duelImpact');
        }
      }
-     socket.emit('duelShot',{weapon:player.weapon,damage});
+     socket.emit('duelShot',{weapon:player.weapon,hits:[...impacts.values()]});
      finishRound(room,now);
    });
  });
  setInterval(()=>{
    const now=Date.now();
    for(const room of rooms.values()){
-     if(room.phase==='countdown'&&now>=room.until)startRound(room,now);
+     if(room.phase==='loadout'&&now>=room.until)startRound(room,now);
      if(room.phase==='result'&&now>=room.until){room.phase='waiting';fallback(room,now);}
      if(room.phase==='fight'){
        for(const p of room.players.values()){

@@ -1,3 +1,4 @@
+import {jumpDuration} from './public/jump.mjs';
 import {attachAdminAccess} from './admin-access.mjs';
 import {existsSync} from 'node:fs';
 import {importedSuits} from './public/avatar-library.mjs';
@@ -43,14 +44,14 @@ function view(g,p) {
    blackout:g.blackout,banana:g.banana,meeting:g.meeting,meetingLockedUntil:g.meetingLockedUntil,until:g.until,eligible:g.eligible?.length,
    stage:g.stage??0,mapVote:g.mapVotes?.get(p.id),mapTally:g.phase==='mapVote'?stages.map(s=>[...g.mapVotes.values()].filter(v=>v===s.id).length):undefined,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now:time(),vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,
    tasks:g.tasks,
-   admin:p.debug?{...p.debug,roles:players(g).map(q=>({name:q.name,role:roles[q.role]||'未配役'}))}:undefined,
+   admin:p.debug?{...p.debug,nextImpostor:p.nextImpostor===true,roles:players(g).map(q=>({name:q.name,role:roles[q.role]||'未配役'}))}:undefined,
    nearbyChat:(g.phase==='lobby'||running(g))?connected(g).filter(q=>q.alive===p.alive&&q.bubble?.until>time()&&dist(p,q)<9&&(g.phase==='lobby'||rulesAt(g.stage).visible(p,q))).map(q=>({id:q.id,...q.bubble})):[],
    players:(g.phase==='lobby'?connected(g):players(g)).map(q=>{
      const waiting=g.phase==='lobby'||launchPhases.includes(g.phase);
      const location=waiting||q.alive?q:q.bodyLocation;
      const moving=Math.hypot(q.input.x,q.input.z)>0.01;
      return {id:q.id,name:q.name,slot:q.slot,suit:q.suit,ready:q.ready,online:q.online,x:location?.x??0,z:location?.z??0,angle:location?.angle??0,
-       alive:waiting||q.alive,backward:q.input.backward===true,body:q.body,death:q.death,seat:meetingPhase(g)?q.seat:undefined,emote:meetingPhase(g)?q.emote:undefined,
+       alive:waiting||q.alive,jumpAt:waiting||q.alive?q.jumpAt:undefined,backward:q.input.backward===true,body:q.body,death:q.death,seat:meetingPhase(g)?q.seat:undefined,emote:meetingPhase(g)?q.emote:undefined,
        ally:p.role==='impostor'&&q.role==='impostor',moving:(waiting||q.alive)&&moving,sprinting:(waiting||q.alive)&&moving&&q.input.sprint===true,
        ghost:!waiting&&(p.alive===false||meetingPhase(g))&&q.alive===false?{x:q.x,z:q.z,angle:q.angle,moving,sprinting:moving&&q.input.sprint===true}:undefined};
    }),
@@ -102,8 +103,10 @@ function startFlight(g,now){
 }
 function startRound(g,now){
  const squad=shuffled(players(g));
- squad.forEach((q,i)=>{
-   spawn(q,i);q.alive=q.token!==null;q.body=false;q.bodyLocation=null;q.death=null;
+ const guaranteed=squad.filter(q=>q.nextImpostor&&q.online).slice(0,g.impostors);
+ const assignment=[...guaranteed,...squad.filter(q=>!guaranteed.includes(q))];
+ assignment.forEach((q,i)=>{
+   spawn(q,i);q.jumpAt=0;q.nextImpostor=false;q.alive=q.token!==null;q.body=false;q.bodyLocation=null;q.death=null;
    q.role=i<g.impostors?'impostor':i===g.impostors?'seer':i===g.impostors+1?'killer':'agent';
    q.cd={kill:0,dark:0,banana:0,vent:0};q.used=false;q.challenge=null;q.bubble=null;q.lastBubble=0;
  });
@@ -208,6 +211,13 @@ io.on('connection',socket=>{
    p.debug={god:settings?.god===true,wall:settings?.wall===true,lock:settings?.lock===true};
    emit(g);
  });
+ socket.on('shiftNextImpostor',(requested,cb)=>{
+   if(!socket.data.gameAdmin||!g||!p||p.socket!==socket.id)return respond(cb,'管理パネルを開いて部屋に入ってください');
+   if(requested===true&&players(g).filter(q=>q!==p&&q.online&&q.nextImpostor).length>=g.impostors)return respond(cb,'次の試合の予約枠は埋まっています');
+   p.debug??={god:false,wall:false,lock:false};
+   p.nextImpostor=requested===true;
+   emit(g);respond(cb,null);
+ });
  socket.on('act',(req,cb)=>{
    if(!g||!p||p.socket!==socket.id||!req||typeof req!=='object')return;
    const now=time(),map=rulesAt(g.stage), fail=msg=>respond(cb,msg), nearby=(q,r)=>q&&dist(p,q)<r&&map.visible(p,q);
@@ -221,6 +231,12 @@ io.on('connection',socket=>{
      depart(g,target);emit(g);list();return respond(cb,null);
    }
    if(running(g)&&g.introUntil>now)return respond(cb,null);
+   if(req.type==='jump'){
+     if(moveAllowed(g)&&(!running(g)||p.alive)&&now-(p.jumpAt||0)>=jumpDuration+160){
+       p.jumpAt=now;emit(g);
+     }
+     return respond(cb,null);
+   }
    if(req.type==='move'){
      if(moveAllowed(g)&&Number.isFinite(req.x)&&Number.isFinite(req.z)&&Math.hypot(req.x,req.z)<=1.01){
        if(Number.isFinite(req.angle))p.angle=Math.atan2(Math.sin(req.angle),Math.cos(req.angle));

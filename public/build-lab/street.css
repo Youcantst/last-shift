@@ -19,3 +19,9 @@ body{overflow:hidden}
 #help{bottom:.45rem;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:.73rem;color:#fff;text-shadow:0 1px 3px black}
 #feedback{top:56%;left:50%;transform:translateX(-50%);color:#ffea9f;font-weight:800;text-shadow:0 2px 4px black;pointer-events:none}
 #teamDialog form{margin-top:.8rem}
+#finishLoadout{position:fixed;z-index:5;bottom:7rem;left:50%;transform:translateX(-50%)}
+.hit-number{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;color:#fff3c7;text-shadow:0 1px 4px #101820;font-size:clamp(18px,3vw,31px);font-weight:900;pointer-events:none}
+.hit-number i{display:inline-block;font-style:normal;animation:damage-fracture .84s ease-out both}
+@keyframes damage-fracture{0%{transform:translateY(.35em) scale(.65)}20%{transform:translateY(-.3em) scale(1.12)}42%{transform:translateY(-.45em) scale(1);opacity:1}100%{transform:translate(calc(var(--fall)*.8em),.85em) rotate(calc(var(--fall)*65deg));clip-path:polygon(0 0,100% 0,76% 53%,100% 64%,100% 100%,0 100%,24% 38%,0 48%);opacity:0}}
+body.street-hit #world::after{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 43%,#a21f2c85);animation:street-impact .34s ease-out both}
+@keyframes street-impact{to{opacity:0}}

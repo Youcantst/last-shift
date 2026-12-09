@@ -2,7 +2,7 @@ export function adminPanel(socket,onChange,withRoles=false){
  const modal=document.createElement('dialog');modal.className='panel dialog';document.body.append(modal);
  let unlocked=false;
  const prefs={god:false,lock:false,wall:false};
- let roles=[];
+ let roles=[],nextImpostor=false;
  function draw(){
    const title=document.createElement('h2');title.textContent='管理パネル';
    const close=document.createElement('button');close.textContent='閉じる';close.className='secondary';close.onclick=()=>modal.close();
@@ -28,6 +28,16 @@ export function adminPanel(socket,onChange,withRoles=false){
        name.append(toggle,' '+label);row.append(name);modal.append(row);
      }
      if(withRoles){
+       const reserve=document.createElement('button'),status=document.createElement('p');
+       reserve.className='secondary';
+       reserve.textContent=nextImpostor?'インポスター予約を取り消す':'次の試合でインポスターを予約';
+       reserve.onclick=()=>{
+         reserve.disabled=true;
+         socket.timeout(4000).emit('shiftNextImpostor',!nextImpostor,(err,message)=>{
+           reserve.disabled=false;status.textContent=message||(err?'サーバーに接続できません':'');
+         });
+       };
+       modal.append(reserve,status);
        const list=document.createElement('div');
        for(const p of roles){const row=document.createElement('p');row.textContent=p.name+' — '+p.role;list.append(row);}
        modal.append(list);
@@ -43,8 +53,8 @@ export function adminPanel(socket,onChange,withRoles=false){
    document.exitPointerLock?.();modal.showModal();
  });
  socket.on('disconnect',()=>{unlocked=false;Object.assign(prefs,{god:false,lock:false,wall:false});roles=[];draw();});
- return {get open(){return modal.open;},setRoles(value){
-   if(JSON.stringify(value)===JSON.stringify(roles))return;
-   roles=value;if(unlocked)draw();
+ return {get open(){return modal.open;},sync(){if(unlocked)onChange(prefs);},setRoles(value,reserved=false){
+   if(JSON.stringify(value)===JSON.stringify(roles)&&reserved===nextImpostor)return;
+   roles=value;nextImpostor=reserved;if(unlocked)draw();
  }};
 }
