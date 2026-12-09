@@ -26,15 +26,14 @@ const roomColors=[0xd6a65f,0x709ac0,0x7b9b79,0xc98b60,0x9f9aba,0x8895a5,0x8dadae
 const point=(x,z)=>({x:x*gridSize,z:z*gridSize});
 const rect=(x0,z0,x1,z1)=>({x0,z0,x1,z1});
 const inside=(r,i,j)=>i>=r.x0&&i<r.x1&&j>=r.z0&&j<r.z1;
-const key=(i,j)=>i*512+j;
 
 function makeDeck(config,id){
  const {halfWidth:w,halfDepth:d,hand,order}=config;
  const width=4, reach=16;
  const backdrop=[
-   [[-12,-d,-12,-17],[12,-d,12,-17],[-12,17,-12,d],[12,17,12,d],[-w,0,-17,0],[17,0,w,0]],
-   [[-w,0,-17,0],[17,0,w,0],[-27,-d,-27,d],[27,-d,27,d],[0,15,0,d]],
-   [[0,-d,0,-16],[0,16,0,d],[-w,-19,0,-19],[0,19,w,19],[-22,-19,-22,d],[22,-d,22,19]],
+   [[-15,-d,-15,-23],[-15,-23,-9,-23],[-9,-23,-9,-17],[12,-d,12,-17],[-12,17,-12,d],[9,17,9,25],[9,25,16,25],[16,25,16,d],[-w,0,-17,0],[17,0,w,0]],
+   [[-w,0,-17,0],[17,0,w,0],[-27,-d,-27,-12],[-27,-12,-33,-12],[-33,-12,-33,d],[27,-d,27,d],[0,15,0,23],[0,23,7,23],[7,23,7,d]],
+   [[0,-d,0,-16],[0,16,0,d],[-w,-19,0,-19],[0,19,w,19],[-22,-19,-22,-7],[-22,-7,-31,-7],[-31,-7,-31,d],[22,-d,22,8],[22,8,27,8],[27,8,27,19]],
  ];
  const corridors=[
    [-w,-d,w,-d],[w,-d,w,d],[w,d,-w,d],[-w,d,-w,-d],
@@ -54,36 +53,71 @@ function makeDeck(config,id){
    // The aperture is the only traversable strip through the wall between room and corridor.
    const doorLo=-Math.floor(door/2),doorHi=doorLo+door;
    const neck=2;
+   const shift=[[-1,1,0,0],[2,-2,1,-1],[-2,1,2,-1]][id][slot%4];
    if(dz){
-     footprints[room]=rect(x-half,Math.min(z+dz*neck,z+dz*(neck+depth)),x+half,Math.max(z+dz*neck,z+dz*(neck+depth)));
+     footprints[room]=rect(x+shift-half,Math.min(z+dz*neck,z+dz*(neck+depth)),x+shift+half,Math.max(z+dz*neck,z+dz*(neck+depth)));
      openings.push(rect(x+doorLo,Math.min(z,z+dz*neck),x+doorHi,Math.max(z,z+dz*neck)));
    } else {
-     footprints[room]=rect(Math.min(x+dx*neck,x+dx*(neck+depth)),z-half,Math.max(x+dx*neck,x+dx*(neck+depth)),z+half);
+     footprints[room]=rect(Math.min(x+dx*neck,x+dx*(neck+depth)),z+shift-half,Math.max(x+dx*neck,x+dx*(neck+depth)),z+shift+half);
      openings.push(rect(Math.min(x,x+dx*neck),z+doorLo,Math.max(x,x+dx*neck),z+doorHi));
    }
    const angle=Math.atan2(-dx,dz);
-   placements[room]={...point(x+dx*(neck+depth/2),z+dz*(neck+depth/2)),angle,rx:half*gridSize,rz:depth*gridSize/2,color:roomColors[room]};
+   placements[room]={...point(x+Math.abs(dz)*shift+dx*(neck+depth/2),z+Math.abs(dx)*shift+dz*(neck+depth/2)),angle,rx:half*gridSize,rz:depth*gridSize/2,color:roomColors[room]};
    const offset=(doorLo+doorHi)/2;
    roomEntrances[room]={...point(x+(dz?offset:0),z+(dx?offset:0)),angle:Math.atan2(-dx,-dz),width:door*gridSize,depth:neck*gridSize,room};
  }
  const roomAt=(x,z)=>footprints.findIndex(r=>inside(r,x/gridSize,z/gridSize));
  const deckHeight=()=>0;
  const cover=[];
- const deckKeys=new Set(),deckCells=[];
+ const nonHub=(i,j)=>halls.some(r=>inside(r,i,j))||openings.some(r=>inside(r,i,j))||footprints.some(r=>inside(r,i,j));
+ const outsideHall=(x,z)=>nonHub(Math.floor(x/gridSize),Math.floor(z/gridSize));
+ const deckCells=[];
  for(let i=-80;i<80;i++)for(let j=-80;j<80;j++){
    const {x,z}=point(i+.5,j+.5);
    const room=roomAt(x,z);
    if(room<0&&Math.hypot(x,z)>=hubRadius&&!halls.some(r=>inside(r,i,j))&&!openings.some(r=>inside(r,i,j)))continue;
-   deckKeys.add(key(i,j));deckCells.push({i,j,x,z,room});
+   deckCells.push({i,j,x,z,room});
  }
- const onDeck=(x,z)=>deckKeys.has(key(Math.floor(x/gridSize),Math.floor(z/gridSize)));
+ const onDeck=(x,z)=>Math.hypot(x,z)<hubRadius||outsideHall(x,z);
  const edges=[];
  for(const c of deckCells){
    const {i,j}=c;
+   if(!nonHub(i,j))continue;
    for(const [di,dj,points] of [
      [-1,0,[[i,j],[i,j+1]]],[1,0,[[i+1,j+1],[i+1,j]]],
      [0,-1,[[i+1,j],[i,j]]],[0,1,[[i,j+1],[i+1,j+1]]],
-   ])if(!deckKeys.has(key(i+di,j+dj)))edges.push({...c,points:points.map(p=>p.map(v=>v*gridSize)),window:dj===-1&&j===-d-width&&i>=-2&&i<2});
+   ])if(!nonHub(i+di,j+dj)){
+     const [[x,z],[u,v]]=points.map(p=>p.map(n=>n*gridSize));
+     const dx=u-x,dz=v-z,lengthSq=dx*dx+dz*dz,dot=x*dx+z*dz;
+     const disc=dot*dot-lengthSq*(x*x+z*z-hubRadius*hubRadius);
+     const cuts=[0,1];
+     if(disc>0)for(const side of [-1,1]){
+       const t=(-dot+side*Math.sqrt(disc))/lengthSq;
+       if(t>0&&t<1)cuts.push(t);
+     }
+     cuts.sort((a,b)=>a-b);
+     const at=t=>[x+dx*t,z+dz*t];
+     for(let n=1;n<cuts.length;n++){
+       const lo=cuts[n-1],hi=cuts[n];
+       if(Math.hypot(...at((lo+hi)/2))<hubRadius)continue;
+       edges.push({...c,points:[at(lo),at(hi)],window:dj===-1&&j===-d-width&&i>=-2&&i<2});
+     }
+   }
+ }
+ // Include every crossing of a corridor grid line so the wall terminates at a clean doorway.
+ const angles=Array.from({length:256},(_,i)=>i*Math.PI/128);
+ for(let i=-Math.floor(hubRadius/gridSize);i<=Math.floor(hubRadius/gridSize);i++){
+   const a=Math.acos(i*gridSize/hubRadius),tau=Math.PI*2;
+   for(const theta of [a,-a,Math.PI/2+a,Math.PI/2-a])angles.push((theta+tau)%tau);
+ }
+ angles.push(Math.PI*2);angles.sort((a,b)=>a-b);
+ const arc=a=>[Math.cos(a)*hubRadius,Math.sin(a)*hubRadius];
+ for(let i=1;i<angles.length;i++){
+   const lo=angles[i-1],hi=angles[i];
+   if(hi-lo<1e-7)continue;
+   const [x,z]=arc((lo+hi)/2);
+   if(outsideHall(x,z))continue;
+   edges.push({room:-1,x:x*.98,z:z*.98,points:[arc(lo),arc(hi)],hub:true});
  }
  const surfaceExit=localPoint(placements[3],0,3.15);
  return {...config,id,placements,deckCells,deckEdges:()=>edges,onDeck,deckHeight,roomAt,paths,cover,roomEntrances,surfaceExit};

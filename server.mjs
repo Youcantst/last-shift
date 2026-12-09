@@ -7,7 +7,7 @@ import express from 'express';
 import {createServer} from 'node:http';
 import {randomBytes, randomInt} from 'node:crypto';
 import {Server} from 'socket.io';
-import {roles,maxPlayers,jobs,locations,templates,rulesAt,newTasks,taskTarget,dropTask,physicalTask,terminalChallenge} from './public/rules.mjs';
+import {roles,maxPlayers,rulesAt,newTasks,taskTarget,dropTask,physicalTask,terminalChallenge} from './public/rules.mjs';
 
 const app=express(), http=createServer(app), io=new Server(http,{maxHttpBufferSize:8192});
 app.use('/vendor',express.static('node_modules/three/build'));
@@ -42,6 +42,7 @@ function view(g,p) {
    blackout:g.blackout,banana:g.banana,meeting:g.meeting,meetingLockedUntil:g.meetingLockedUntil,until:g.until,eligible:g.eligible?.length,
    stage:g.stage??0,mapVote:g.mapVotes?.get(p.id),mapTally:g.phase==='mapVote'?stages.map(s=>[...g.mapVotes.values()].filter(v=>v===s.id).length):undefined,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now:time(),vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,
    tasks:g.tasks,
+   nearbyChat:running(g)?connected(g).filter(q=>q.alive===p.alive&&q.bubble?.until>time()&&dist(p,q)<9&&rulesAt(g.stage).visible(p,q)).map(q=>({id:q.id,...q.bubble})):[],
    players:(g.phase==='lobby'?connected(g):players(g)).map(q=>{
      const waiting=g.phase==='lobby'||launchPhases.includes(g.phase);
      const location=waiting||q.alive?q:q.bodyLocation;
@@ -102,7 +103,7 @@ function startRound(g,now){
  squad.forEach((q,i)=>{
    spawn(q,i);q.alive=q.token!==null;q.body=false;q.bodyLocation=null;q.death=null;
    q.role=i<g.impostors?'impostor':i===g.impostors?'seer':i===g.impostors+1?'killer':'agent';
-   q.cd={kill:0,dark:0,banana:0,vent:0};q.used=false;q.challenge=null;
+   q.cd={kill:0,dark:0,banana:0,vent:0};q.used=false;q.challenge=null;q.bubble=null;q.lastBubble=0;
  });
  g.tasks=newTasks();g.meetingLockedUntil=now+60000;g.meeting=g.meetingLockedUntil;g.blackout=0;g.banana=0;g.introUntil=now+4800;
  g.report=null;changePhase(g,'play',now,0);recordRoster(g);
@@ -252,15 +253,12 @@ io.on('connection',socket=>{
      }
    } else if(g.phase==='talk'&&p.alive&&req.type==='chat'){
      if(now>=g.until||now-(p.lastChat||0)<8000||g.messages.length>=100)return fail('次の発言までお待ちください');
-     const row=Object.hasOwn(templates,req.group)&&templates[req.group][req.row];
-     if(!Array.isArray(row)||!Array.isArray(req.values)||req.values.length!==row.length-1)return;
-     let i=0,valid=true;
-     const msg=row[0].replace(/\{([ptl])\}/g,(_,key)=>{
-       const value=req.values[i++];
-       const entry=key==='p'?g.players.get(value)?.name:(key==='t'?jobs:locations)[value];
-       if(typeof entry!=='string'){valid=false;return '';}return entry;
-     });
-     if(valid){g.messages.push({name:p.name,text:msg,speaker:p.id,at:now});p.lastChat=now;}
+     const msg=clean(req.text,120);
+     if(msg){g.messages.push({name:p.name,text:msg,speaker:p.id,at:now});p.lastChat=now;}
+   } else if(running(g)&&req.type==='nearbyChat'){
+     if(now-(p.lastBubble||0)<1000)return fail('少し待ってから送信してください');
+     const msg=clean(req.text,100);
+     if(msg){p.lastBubble=now;p.bubble={text:msg,until:now+5000};}
    } else if(g.phase==='vote'&&p.alive&&req.type==='vote'){
      if(now<g.until&&!g.votes.has(p.id)&&(req.target==='skip'||g.eligible.includes(req.target)))g.votes.set(p.id,req.target);
    } else if(running(g)&&p.alive) {
@@ -349,8 +347,8 @@ setInterval(()=>{
        recordRoster(g);wins(g);
      }
    }
-   if(g.phase==='result'&&g.cinema?.type==='eject'&&now-g.cinema.at>=2250&&!g.cinema.role){
-     g.cinema.role=g.players.get(g.cinema.target).role;
+   if(g.phase==='result'&&g.cinema?.type==='eject'&&now-g.cinema.at>=2330&&!g.cinema.role){
+     g.cinema.role=g.players.get(g.cinema.target)?.role;
    }
    if(moveAllowed(g)){
      const map=rulesAt(g.stage);

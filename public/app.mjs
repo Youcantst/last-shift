@@ -1,6 +1,6 @@
 import {createVoice} from './voice.mjs';
 import {suits,suitIndex} from './rules.mjs';
-import {roles,colors,marks,locations,jobs,templates,rulesAt,newTasks,physicalTask,taskTarget,maxPlayers,totalTasks,terminalChallenge} from './rules.mjs';
+import {roles,colors,marks,rulesAt,newTasks,physicalTask,taskTarget,maxPlayers,totalTasks,terminalChallenge} from './rules.mjs';
 import {stages,stageAt,gridSize,hubRadius,hallSpawn,roomSeat} from './deck.mjs';
 import {createScene} from './scene.mjs';
 
@@ -82,6 +82,10 @@ $('freeStart').onclick=()=>{if(state)return;free=true;$('toast').hidden=true;key
 function practice(type,data){
  const me=point(),now=clock(),target=state.players.find(p=>p.id===data.target);
  if(type==='vent'&&map.vents[data.choice])Object.assign(me,map.vents[data.choice]);
+ if(type==='nearbyChat')state.nearbyChat=[{id:me.id,text:data.text,until:now+5000}];
+ if(type==='chat'&&state.phase==='talk'&&now-(state.chatAt||0)>=8000){
+   state.messages.push({name:me.name,text:data.text});state.chatAt=now;
+ }
  if(type==='skipTalk')state.phase='vote';
  if(type==='emote')me.emote=now;
  if(type==='kill'&&target?.alive&&target.id!==me.id){
@@ -154,12 +158,28 @@ fetch('/avatar-options').then(r=>r.json()).then(ids=>{
 function markSuit(){
  for(const card of $('avatarCards').children)card.setAttribute('aria-pressed',String(card.dataset.suit===suitField.value));
 }
-$('modeSwitch').onclick=()=>{
- if(document.body.classList.contains('switchingMode'))return;
- const curtain=$('modeCurtain');curtain.hidden=false;
+$('modeSwitch').onclick=()=>$('modeList').showModal();
+$('modeList').querySelector('a').onclick=e=>{
+ if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+ e.preventDefault();
+ $('modeList').close();$('modeCurtain').hidden=false;
+ const next=e.currentTarget.href;
  requestAnimationFrame(()=>document.body.classList.add('switchingMode'));
- setTimeout(()=>location.assign('/build-lab/'),670);
+ setTimeout(()=>location.assign(next),matchMedia('(prefers-reduced-motion: reduce)').matches?0:670);
 };
+const chatForm=$('nearbyChatForm'), chatInput=$('nearbyMessage');
+function toggleNearbyChat(open){
+ chatForm.hidden=!open;
+ if(open){keys.clear();clearPad();document.exitPointerLock?.();chatInput.focus();}
+ else chatInput.blur();
+}
+chatForm.onsubmit=e=>{
+ e.preventDefault();
+ if(state?.phase==='play'&&chatInput.value.trim())act('nearbyChat',{text:chatInput.value});
+ chatInput.value='';toggleNearbyChat(false);
+};
+chatInput.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();toggleNearbyChat(false);}};
+$('touchChat').onclick=()=>toggleNearbyChat(chatForm.hidden);
 
 try{restoreSuit();}catch{}
 suitField.onchange=()=>{markSuit();try{localStorage.setItem('shift-suit',String(selectedSuit()));}catch{}};
@@ -352,7 +372,7 @@ document.addEventListener('contextmenu',event=>{
 const revealing=()=>state?.phase==='play'&&state.introUntil>clock();
 const movingPhase=()=>['play','lobby','countdown'].includes(state?.phase);
 const meetingPhase=()=>['talk','vote','result'].includes(state?.phase);
-const canLook=()=>(movingPhase()||meetingPhase())&&!revealing()&&!modal&&!challenge&&!lobbyDetails;
+const canLook=()=>(movingPhase()||meetingPhase())&&!revealing()&&!modal&&!challenge&&!lobbyDetails&&chatForm.hidden;
 function look(dx,dy){
  if(!Number.isFinite(dx)||!Number.isFinite(dy))return;
  const distance=Math.hypot(dx,dy);
@@ -411,6 +431,7 @@ addEventListener('keydown',e=>{
  if(e.code==='Escape'){openMenu();return;}
  if(e.code==='KeyR'){toggleView();return;}
  if(state.phase!=='play')return;
+ if(e.code==='Enter'&&!modal&&!challenge){e.preventDefault();toggleNearbyChat(chatForm.hidden);return;}
  if(e.code==='KeyE')activity();
  if(e.code==='Space'){e.preventDefault();tryKill();}
  if(!point()?.alive||modal||challenge)return;
@@ -483,7 +504,7 @@ setInterval(()=>{
  if($('voiceSettings').open||!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return;
  let x=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+pad.x;
  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+pad.z;
- if(modal||challenge||lobbyDetails||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<2240))x=z=0;
+ if(!chatForm.hidden||modal||challenge||lobbyDetails||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<2240))x=z=0;
  else yaw+=(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))*.085;
  const scale=Math.max(1,Math.hypot(x,z)), cos=Math.cos(yaw),sin=Math.sin(yaw);
  const sprint=z<=0&&(keys.has('ShiftLeft')||keys.has('ShiftRight')||(touch&&touchSprint));
@@ -581,24 +602,15 @@ function renderTalk(){
  if(modal!=='speak'){overlay.hidden=true;modeKey='';return;}
  pane('speak',el=>{
    el.append(heading('発言'));
-   const controls=node('div',undefined,'inline'), group=node('select'),row=node('select'), values=node('div',undefined,'inline');
-   Object.keys(templates).forEach(k=>option(group,k,k));
-   function fill(){
-     values.replaceChildren();
-     templates[group.value][Number(row.value)].slice(1).forEach(kind=>{
-       const select=node('select');
-       const choices=kind==='p'?state.players.map(p=>[p.id,p.name]):(kind==='l'?locations:jobs).map((v,i)=>[i,v]);
-       if(kind==='l'){
-         const current=locations.indexOf($('position').textContent);
-         if(current>=0)choices.sort((a,b)=>Number(b[0]===current)-Number(a[0]===current));
-       }
-       choices.forEach(([id,label])=>option(select,id,label));values.append(select);
-     });
-   }
-   function setRows(){row.replaceChildren();templates[group.value].forEach(([text],i)=>option(row,i,text.replaceAll('{p}','［人］').replaceAll('{t}','［タスク］').replaceAll('{l}','［場所］')));fill();}
-   group.onchange=setRows;row.onchange=fill;setRows();controls.append(group,row);el.append(controls,values);
-   const send=button('発言する',()=>{act('chat',{group:group.value,row:Number(row.value),values:[...values.children].map(s=>s.value)});modal='';render();},'primary');
-   send.id='sendStatement';el.append(send,button('閉じる',()=>{modal='';render();}));
+   const form=node('form',undefined,'inline'),input=node('input'),send=node('button','送信','primary');
+   input.maxLength=120;input.placeholder='会議メッセージ';input.setAttribute('aria-label','会議メッセージ');
+   send.id='sendStatement';form.append(input,send);
+   form.onsubmit=e=>{
+     e.preventDefault();
+     if(!input.value.trim()||send.disabled)return;
+     act('chat',{text:input.value});modal='';render();
+   };
+   el.append(form,button('閉じる',()=>{modal='';render();}));input.focus();
  });
  const rest=Math.max(0,Math.ceil(((state.chatAt||0)+8000-clock())/1000));
  $('sendStatement').disabled=rest>0;$('sendStatement').textContent=rest?`次の発言まで ${rest}秒`:'発言する';
@@ -698,6 +710,7 @@ function roleIntro(){
 function render(){
  const inLobby=state?.phase==='lobby',play=state?.phase==='play';
  const phase=state?.phase;
+ if(!play||revealing())toggleNearbyChat(false);
  document.body.classList.toggle('playing',!!state);
  document.body.classList.toggle('revealing',revealing());
  document.body.dataset.role=revealing()?state.me.role:'';
@@ -710,7 +723,7 @@ function render(){
  $('phaseBanner').hidden=!['countdown','report'].includes(phase);
  $('phaseBanner').textContent=phase==='report'?`${state.report.name}が通報した！`:phase==='countdown'?`${stageAt(state.stage).name}　${Math.max(0,Math.ceil((state.until-clock())/1000))}`:'';
  $('guide').hidden=!state||revealing()||phase==='flight'||phase==='arrival';
- $('guide').textContent=meetingPhase()?'F 発言　／　6 → 7 エモート':inLobby?'WASD 移動　／　L ルーム設定': 'WASD 移動　／　Shift 走る　／　E 操作　／　N マップ　／　R 視点';
+ $('guide').textContent=meetingPhase()?'F 発言　／　6 → 7 エモート':inLobby?'WASD 移動　／　L ルーム設定': 'WASD 移動　／　Shift 走る　／　E 操作　／　N マップ　／　R 視点　／　Enter チャット';
  $('blackout').hidden=phase!=='arrival';
  if(inLobby)renderLobby();
  if(play)renderHud();

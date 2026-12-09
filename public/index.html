@@ -5,7 +5,9 @@
 <meta name="apple-mobile-web-app-title" content="LAST SHIFT">
 <meta name="apple-mobile-web-app-capable" content="yes"><script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script></head>
 <body><div id="world" aria-hidden="true"></div><div id="blackout" hidden></div><div id="effects" aria-hidden="true"></div>
-<header id="top"><div class="brand"><span class="logo">◈</span> LAST SHIFT</div><div class="top-actions"><button id="modeSwitch" class="secondary" type="button">モード切替 · 1v1</button><button class="secondary" id="touchToggle" type="button" aria-pressed="false">スマホ操作</button><span class="live"><i></i><span id="connection">接続中</span></span></div></header>
+<header id="top"><div class="brand"><span class="logo">◈</span> LAST SHIFT</div><div class="top-actions"><button id="modeSwitch" class="secondary" type="button">モード切替</button><button class="secondary" id="touchToggle" type="button" aria-pressed="false">スマホ操作</button><span class="live"><i></i><span id="connection">接続中</span></span></div></header>
+<dialog id="modeList" class="panel dialog"><h2>モード選択</h2><form method="dialog"><button class="secondary">LAST SHIFT</button> <a href="/build-lab/">FRAME YARD · 1v1</a><p><button disabled>GILLA</button> <small>ゲームデータ未接続</small></p></form></dialog>
+<form id="nearbyChatForm" class="panel chat-compose" hidden><input id="nearbyMessage" maxlength="100" aria-label="近接チャット" placeholder="近くの人にメッセージ"><button class="primary">送信</button></form>
 <main id="front" class="front">
 <section class="hero"><div class="eyebrow"><span></span> 軌道基地・ソーシャル推理</div><h1>LAST<br><em>SHIFT<span>.</span></em></h1><p>誰を信じて、この基地を出る？</p><div class="spec">◈ 最大12人 <b></b> 3Dオンライン</div></section>
 <section class="panel menu" aria-label="ルーム選択">
@@ -33,7 +35,7 @@
 <div class="reticle" aria-hidden="true"></div><div class="abilities" id="abilities"></div><div id="hint" class="hint"></div><div class="keys">WASD 移動 <b>·</b> Shift 走る <b>·</b> マウス／← → 視点 <b>·</b> R 視点切り替え <b>·</b> E 操作 <b>·</b> Esc メニュー</div></section>
 <div id="touchControls" hidden>
  <div id="joystick" aria-label="移動パッド"><span id="stick"></span></div>
- <div id="touchActions"><button id="touchSprint" type="button" aria-pressed="false">ダッシュ</button><button id="touchView" type="button">三人称へ</button><button id="touchMap">マップ</button><button id="touchMenu">メニュー</button><button id="touchKill">キル</button><button id="touchDark">停電</button><button id="touchBanana">バナナ化</button><button id="touchScan">鑑定</button><button id="touchUse">操作</button></div>
+ <div id="touchActions"><button id="touchSprint" type="button" aria-pressed="false">ダッシュ</button><button id="touchView" type="button">三人称へ</button><button id="touchMap">マップ</button><button id="touchMenu">メニュー</button><button id="touchKill">キル</button><button id="touchDark">停電</button><button id="touchBanana">バナナ化</button><button id="touchScan">鑑定</button><button id="touchChat" type="button">チャット</button><button id="touchUse">操作</button></div>
 </div>
 <section id="overlay" class="center" hidden><div id="dialog" class="panel dialog"></div></section>
 <aside id="voiceHud"><button id="voiceButton" type="button" class="secondary">ボイス設定</button><meter id="micMeter" min="0" max="1" value="0" aria-label="自分のマイク音量"></meter></aside>

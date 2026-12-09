@@ -121,6 +121,8 @@ export function createScene(stageId=0){
      quad(trim,[[x+inwardX,y+lo,z+inwardZ],[u+inwardX,h+lo,v+inwardZ],[u+inwardX,h+hi,v+inwardZ],[x+inwardX,y+hi,z+inwardZ]],[tint(c,shade)],uv);
    }
  }
+ const hallFloor=new T.Mesh(new T.CircleGeometry(hubRadius,256),mat(stage.hub));
+ hallFloor.rotation.x=-Math.PI/2;hallFloor.position.y=-.017;scene.add(hallFloor);
  deckMesh(deck,material);deckMesh(walls,wallMaterial);
  deckMesh(trim,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
  deckMesh(roof,material,ceiling);
@@ -393,11 +395,10 @@ export function createScene(stageId=0){
    base.position.y=-.1;root.add(base);
    const rim=new T.Mesh(new T.TorusGeometry(11.75,.115,9,68),mat(0x9ce1f2,1.3));
    rim.position.y=3.6;rim.rotation.x=Math.PI/2;root.add(rim);
-   for(let i=0;i<24;i++){
-     const a=i*Math.PI/12,wall=box(3.09,4,.20,waiting?0x455566:0xd3dfdf,11.9*Math.sin(a),1.95,11.9*Math.cos(a),root);
-     wall.rotation.y=a;
-     const stripe=box(.63,.11,.035,waiting?0xdda971:0x609eb0,0,.73,-.126,wall,.5);
-   }
+   const wallMat=mat(waiting?0x455566:0xd3dfdf).clone();
+   wallMat.side=T.BackSide;
+   const wall=new T.Mesh(new T.CylinderGeometry(11.9,11.9,4,144,1,true),wallMat);
+   wall.position.y=1.95;root.add(wall);
    for(let i=0;i<12;i++){
      const p=roomSeat(i);
      const pad=new T.Mesh(new T.CylinderGeometry(.84,.87,.03,25),mat(waiting?0x8498aa:0x7d9aa3,.18));pad.position.set(p.x,-.072,p.z);root.add(pad);
@@ -513,7 +514,7 @@ export function createScene(stageId=0){
  let previousFocus, walkWeight=0, runWeight=0, motionPhase=0, cameraArm=0, lastSceneTime=0;
  function dispose(p){
    p.root.removeFromParent();
-   for(const badge of [p.tag,p.speech]){badge.material.map.dispose();badge.material.dispose();}
+   for(const badge of [p.tag,p.speech,p.chat].filter(Boolean)){badge.material.map.dispose();badge.material.dispose();}
    for(const digit of p.digits||[]){digit.material.map.dispose();digit.material.dispose();}
    for(const material of p.ghostMaterials||[])material.dispose();
  }
@@ -559,6 +560,7 @@ export function createScene(stageId=0){
    const timeInPhase=now-(state?.phaseAt||0);
    const ejectedFor=ejection?now-ejection.at:0;
    const lastSpeech=phase==='talk'?state.messages?.at(-1):null;
+   const nearbyChat=new Map((state?.nearbyChat||[]).filter(message=>message.until>now).map(message=>[message.id,message.text]));
    const carriers=new Set(state?.tasks?.map(task=>task.carrier));
 
    const rendered=(state?.players||[]).map(q=>{
@@ -605,8 +607,11 @@ export function createScene(stageId=0){
        if(launch){tx+=launch.x;tz+=launch.z;}
        if(ejection?.target===q.id){
          const slide=smooth(400,1160,ejectedFor);tx*=1-slide;tz*=1-slide;
-         base-=Math.pow(Math.max(0,ejectedFor-1750)/1000,1.09)*5.4;
-         if(ejectedFor>3250){tx+=1.1*(ejectedFor-3250)/1000;tz-=3.8*(ejectedFor-3250)/1000;}
+         const stunned=smooth(460,780,ejectedFor)-smooth(780,1310,ejectedFor);
+         const fallTime=Math.max(0,(ejectedFor-1830)/1000);
+         base+=stunned*.45;
+         base-=4.9*Math.min(fallTime,1.4)**2+4.1*Math.max(0,fallTime-1.4);
+         tx+=.95*fallTime;tz-=1.7*fallTime;
        }
        if(ejection?.operator===q.id){const reach=smooth(700,1450,ejectedFor);tx=blend(tx,4.6,reach);tz=blend(tz,.2,reach);}
        if(ejection?.kicker===q.id&&ejectedFor<1450){
@@ -651,6 +656,14 @@ export function createScene(stageId=0){
        p.tag.visible=!report&&!flight&&!ejection&&!obscure&&!bananas&&q!==me&&q.sourceId!==state.me.id&&(q.alive||(q.body&&Math.hypot(q.x-viewPoint.x,q.z-viewPoint.z)<3))&&(waiting||councilMode||visible(viewPoint,q));
        p.speech.visible=p.tag.visible&&q.alive&&speaking.has(q.sourceId||q.id);
        p.speech.position.y=p.tag.position.y+.30;
+       const text=nearbyChat.get(q.sourceId||q.id);
+       if(p.chatText!==text){
+         p.chat?.removeFromParent();p.chat?.material.map.dispose();p.chat?.material.dispose();
+         p.chat=text?label(text,'#ffffff',true,Math.max(1.5,Math.min(5,text.length*.19))):null;
+         p.chatText=text;
+         if(p.chat){p.chat.material.depthTest=true;p.chat.position.y=3.03;p.root.add(p.chat);}
+       }
+       if(p.chat)p.chat.visible=!intro&&!bananas&&!obscure&&(q.id===state.me.id?thirdPerson:visible(viewPoint,q));
        const emoteAge=councilMode?now-(q.emote||0):Infinity;
        const doingEmote=emoteAge>=0&&emoteAge<2000;
        p.digits.forEach(d=>d.visible=doingEmote);
@@ -821,8 +834,9 @@ export function createScene(stageId=0){
      marker.visible=phase==='play'&&!!p&&!progress?.done&&!obscure&&!!me&&visible(me,p)&&(!progress.carrier||progress.carrier===playerId);
      if(marker.visible)marker.position.set(p.x,elevation(p.x,p.z),p.z);
    });
+   ejectButton.position.y=1.12-(ejection?.operator?(smooth(1370,1510,ejectedFor)-smooth(1540,1800,ejectedFor))*.095:0);
    for(const [i,petal] of petals.entries()){
-     const opening=ejection?smooth(1630,2060,ejectedFor):0;
+     const opening=ejection?smooth(1480,1850,ejectedFor):0;
      petal.position.x=Math.cos((i+.5)*Math.PI/4)*opening*2.8;
      petal.position.z=-Math.sin((i+.5)*Math.PI/4)*opening*2.8;
    }
@@ -846,7 +860,14 @@ export function createScene(stageId=0){
      if(ejection){
        const target=scenePlayers.get(ejection.target)?.root.position;
        if(ejectedFor>=3250&&target){camera.position.set(target.x+3.2,target.y+.9,target.z+5.2);camera.lookAt(target.x,target.y+.8,target.z);}
-       else{camera.position.set(5.4,councilY+6.1,11.7);camera.lookAt(0,councilY+.8,0);}
+       else if(ejectedFor>=1890&&target){
+         camera.position.set(1.5,councilY+2.8,1.15);
+         camera.lookAt(target.x,Math.max(councilY-8,target.y+.8),target.z);
+       }else{
+         const push=smooth(0,1450,ejectedFor);
+         camera.position.set(blend(5.4,4.1,push),councilY+blend(5.1,3.7,push),blend(10.3,7.4,push));
+         camera.lookAt((target?.x||0)*.5,councilY+.9,(target?.z||0)*.5);
+       }
      }else{
        const pos=roomSeat(me?.seat??0);
        camera.position.set(pos.x*1.25,councilY+2.37,pos.z*1.25);

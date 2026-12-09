@@ -48,6 +48,7 @@ const duel=duelClient({
    const joined=!duelToken&&!!value;
    showDuel(value,duel.id);
    const self=value?.players.find(p=>p.id===duel.id);
+   if(value&&!self)return;
    if(self&&value.phase!=='lobby'&&(player.health!==self.hp||player.shield!==self.shield)){
      player.health=self.hp;player.shield=self.shield;refresh();
    }
@@ -57,7 +58,7 @@ const duel=duelClient({
    else{
      const winner=value.players.find(p=>p.id===value.winner);
      $('duelStatus').textContent=value.phase==='lobby'?'ソロ練習 · 招待 '+value.code:
-       value.phase==='approach'?(self.side<0?'観戦中':value.starts?'まもなく開始':'階段を上り、中央の壁に近づく'):
+       value.phase==='approach'?(self.side<0?'観戦中':value.starts?'まもなく開始':'階段を下り、中央の壁に近づく'):
        value.phase==='fight'?(self.side<0?'観戦中':'対戦中'):winner?.name+' の勝ち';
    }
    const token=value?JSON.stringify([value.code,value.phase,value.players.map(p=>p.name),value.winner]):'';
@@ -93,13 +94,29 @@ function duelMenu(){
  const room=duel.state;
  panel.replaceChildren(text('h2','1v1ルーム'));
  if(!room){
-   const name=document.createElement('input'),code=document.createElement('input');
-   name.placeholder='プレイヤー名';code.placeholder='招待コード';
+   const name=document.createElement('input'),code=document.createElement('input'),list=text('div','公開ルームを取得中…');
+   name.placeholder='プレイヤー名';name.maxLength=16;code.placeholder='招待コード';code.maxLength=6;
    name.value=localStorage.getItem('shift-name')||'';
-   const join=code=>{if(name.value.trim())localStorage.setItem('shift-name',name.value.trim());duel.join({name:name.value,code,suit:Number(localStorage.getItem('shift-suit'))});};
-   panel.append(row('プレイヤー名',name),row('招待コード',code),button('部屋を作成',()=>join(''),'primary'),button('参加',()=>join(code.value)));
+   code.value=new URLSearchParams(location.search).get('room')||'';
+   name.oninput=()=>localStorage.setItem('shift-name',name.value.trim());
+   const join=(value,create=false)=>{
+     const roomCode=value.trim().toUpperCase();
+     if(!create&&!/^[A-F0-9]{6}$/.test(roomCode)){notify('6文字の招待コードを入力してください');return;}
+     duel.join({name:name.value,code:roomCode,create,suit:Number(localStorage.getItem('shift-suit'))});
+   };
+   const update=rooms=>{
+     list.replaceChildren(...rooms.map(r=>button(r.host+' の部屋　'+r.count+'/4',()=>join(r.code))));
+     if(!rooms.length)list.textContent='参加できる公開ルームはありません';
+   };
+   duel.list(update);
+   code.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();join(code.value);}};
+   panel.append(row('プレイヤー名',name),row('招待コード',code),button('部屋を作成',()=>join('',true),'primary'),button('参加',()=>join(code.value)),list);
  }else{
-   panel.append(text('p',room.code+'　'+room.players.length+'/4人'));
+   panel.append(text('p',room.code+'　'+room.players.length+'/4人'),button('招待リンクをコピー',async()=>{
+     const url=new URL(location.pathname,location.origin);url.searchParams.set('room',room.code);
+     try{await navigator.clipboard.writeText(url.href);notify('招待リンクをコピーしました');}
+     catch{notify('招待コード '+room.code);}
+   }));
    for(const p of room.players)panel.append(text('p',p.name+(p.id===room.host?'　ホスト':p.side<0&&room.phase!=='lobby'?'　観戦':'')));
 
    panel.append(button('装備を選ぶ',()=>openMenu('armory')),button('ルームを退出',()=>{duel.leave();closeMenu();}));
@@ -441,8 +458,11 @@ function visualEffects(){
  }
 }
 function loop(now){
- const dt=Math.min(.033,(now-last)/1000);last=now;sim+=dt;
- const moving=movement(dt);
+ const elapsed=Math.min(.12,(now-last)/1000);last=now;sim+=elapsed;
+ const steps=Math.max(1,Math.ceil(elapsed/.03));
+ let moving=false;
+ for(let i=0;i<steps;i++)moving=movement(elapsed/steps)||moving;
+ const dt=Math.min(.05,elapsed);
  toCamera();targetEditCell();updatePreview();
  if(heldBuild&&building&&!editor&&!activeMenu&&sim>=nextBuild){nextBuild=sim+.105;place(true);}
  if(task&&sim>=task.until){task.done();task=null;refresh();}
@@ -562,3 +582,5 @@ duelSkin(Number(localStorage.getItem('shift-suit')));
 $('armory').onclick=()=>openMenu('armory');$('settings').onclick=()=>openMenu('settings');
 drawWeapon(loadout[selected]);applySkin(settings.skin);refresh();openMenu('intro');requestAnimationFrame(loop);
 ready.then(clips=>{document.body.dataset.motionClips=clips.join(',');});
+
+if(new URLSearchParams(location.search).has('room'))openMenu('duel');
