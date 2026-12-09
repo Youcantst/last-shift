@@ -341,10 +341,17 @@ export function createScene(stageId=0){
    box(3.95,.32,.65,0x4cc5da,0,2.36,0,group,.55);
  }
  frameGate(portal);
- const gateCover=box(gateWidth,gateHeight*2,.28,0x293a46,0,gateHeight,0,portal);
  const gateView=new T.WebGLRenderTarget(576,384);
  const gateSkin=new T.Mesh(new T.PlaneGeometry(gateWidth,gateHeight*2),new T.MeshBasicMaterial({map:gateView.texture,toneMapped:false,side:T.DoubleSide}));
- gateSkin.position.set(0,gateHeight,-.11);portal.add(gateSkin);
+ const gateSurface=new T.Group();
+ gateSurface.position.set(0,gateHeight,0);portal.add(gateSurface);
+ gateSurface.add(gateSkin);
+ const seam=new T.LineLoop(new T.BufferGeometry().setFromPoints([
+   new T.Vector3(-gateWidth/2,-gateHeight,.02),new T.Vector3(gateWidth/2,-gateHeight,.02),
+   new T.Vector3(gateWidth/2,gateHeight,.02),new T.Vector3(-gateWidth/2,gateHeight,.02)
+ ]),new T.LineBasicMaterial({color:0x9afff4,transparent:true,opacity:.85,depthWrite:false}));
+ gateSurface.add(seam);
+ const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
  const gateMarker=label('脱出ゲート','#ffd28c',true,3.1);
  gateMarker.position.set(exit.x,portal.position.y+3.21,exit.z);
  gateMarker.material.depthTest=false;gateMarker.material.depthWrite=false;gateMarker.renderOrder=12;scene.add(gateMarker);
@@ -734,11 +741,13 @@ export function createScene(stageId=0){
    const crawl=ventTrip&&ventAge>=690&&ventAge<2440;
    refugeRoot.visible=!!state?.gateOpen;
    ductRoom.visible=!!crawl;
-   const gateScale=state?.gateOpen?(gateOpening?smooth(370,2840,timeInPhase):1):0;
-   gateSkin.visible=gateScale>.006;
-   gateCover.visible=gateScale<.995;
-   gateCover.scale.y=Math.max(.001,1-gateScale);
-   gateCover.position.y=gateHeight*(1+gateScale);
+   const gateScale=state?.gateOpen?(gateOpening?smooth(580,2610,timeInPhase):1):0;
+   const gateWidthScale=gateOpening?smooth(440,2420,timeInPhase):gateScale;
+   gateSurface.visible=gateScale>.002;
+   gateSurface.scale.set(Math.max(.001,gateWidthScale),Math.max(.001,gateScale),1);
+   gateView.texture.repeat.set(gateWidthScale,gateScale);
+   gateView.texture.offset.set((1-gateWidthScale)*.5,(1-gateScale)*.5);
+   seam.material.opacity=gateOpening?.49+.47*Math.sin(gateScale*Math.PI):.35;
    gateMarker.visible=!!(state?.gateOpen&&phase==='play'&&!crawl);
    const ejectedFor=ejection?now-ejection.at:0;
    const timing=ejectionForStage(state?.stage);
@@ -1198,6 +1207,14 @@ export function createScene(stageId=0){
      const orbit=smooth(0,3650,timeInPhase);
      camera.position.set(exit.x+blend(2.25,.47,orbit),portal.position.y+blend(1.7,1.5,orbit),exit.z+blend(3.65,3.0,orbit));
      camera.lookAt(exit.x,portal.position.y+gateHeight,exit.z);
+     if(!reducedMotion.matches){
+       const surge=smooth(500,750,timeInPhase)*(1-smooth(1040,2310,timeInPhase));
+       const lock=smooth(2360,2460,timeInPhase)*(1-smooth(2500,2980,timeInPhase));
+       const shake=.075*surge+.04*lock;
+       camera.translateX(Math.sin(timeInPhase*.066)*shake);
+       camera.translateY(Math.sin(timeInPhase*.091)*shake*.64);
+       camera.rotateZ(Math.sin(timeInPhase*.052)*shake*.21);
+     }
    }else if(departure){
      const flyer=scenePlayers.get(state.escapeBy?.id)?.root.position;
      if(flyer){
@@ -1217,13 +1234,13 @@ export function createScene(stageId=0){
      }
    }
    if(crawl||gateOpening||departure)rig.visible=false;
-   if(gateSkin.visible&&!crawl&&now-gatePaint>=54&&(gateOpening||camera.position.distanceToSquared(portal.position)<620)){
+   if(gateSurface.visible&&!crawl&&now-gatePaint>=54&&(gateOpening||camera.position.distanceToSquared(portal.position)<620)){
      gatePaint=now;
      gateCamera.position.set(refuge.x+clamp((camera.position.x-exit.x)*.53,-2.9,2.9),1.68,-10.4);
      gateCamera.lookAt(refuge.x,1.08,8.9);
-     gateSkin.visible=false;gateMarker.visible=false;
+     gateSurface.visible=false;gateMarker.visible=false;
      renderer.setRenderTarget(gateView);renderer.render(scene,gateCamera);renderer.setRenderTarget(null);
-     gateSkin.visible=true;gateMarker.visible=phase==='play';
+     gateSurface.visible=true;gateMarker.visible=phase==='play';
    }
    fill.visible=!!(phase==='play'&&!obscure&&!crawl);
    if(fill.visible)fill.position.set(camera.position.x,camera.position.y+.52,camera.position.z);
