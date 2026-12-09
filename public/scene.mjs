@@ -7,7 +7,7 @@ import {suits,suitIndex} from './rules.mjs';
 import * as T from 'three';
 import {colors,marks,panel,meetingTableRadius,roomEquipment,rulesAt,taskTarget} from './rules.mjs';
 
-import {stageAt,roomSeat,gridSize,hubRadius} from './deck.mjs';
+import {stageAt,roomSeat,gridSize,hubRadius,deckOf,lowerOffset} from './deck.mjs';
 
 const world=document.querySelector('#world');
 export function createScene(stageId=0){
@@ -76,7 +76,12 @@ export function createScene(stageId=0){
      data.colors.push(color.r,color.g,color.b);data.uv.push(...uv[i]);
    }
  }
- const roofHeight=(x,z)=>3.55+Math.max(0,Math.min(1,(hubRadius-Math.hypot(x,z))/3.8))*3.25;
+ const roofHeight=(x,z)=>{
+   if(deckOf(x))return 3.55;
+   if(stageId===0)return 3.55+Math.max(0,Math.min(1,(hubRadius-Math.hypot(x,z))/3.8))*3.25;
+   if(stageId===1)return 3.55+Math.min(1,Math.max(0,Math.min((21-Math.abs(x))/3,(8-Math.abs(z))/2)))*4.25;
+   return 3.55;
+ };
  const tint=(c,m)=>new T.Color(c).multiplyScalar(m);
  function metalTexture(size,albedo){
    const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
@@ -99,23 +104,28 @@ export function createScene(stageId=0){
  }
  const tiles=metalTexture(512,true), heightMap=metalTexture(256,false);
  const material=new T.MeshStandardMaterial({map:tiles,bumpMap:heightMap,bumpScale:.047,roughnessMap:heightMap,vertexColors:true,side:T.DoubleSide,metalness:.14,roughness:.77});
+ const windows=sheet();
  const wallMaterial=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.65,metalness:.14});
  for(const cell of deckCells){
-   const {i,j,room,x,z}=cell,hub=Math.hypot(x,z)<hubRadius;
+   const {i,j,room,x,z,level}=cell,hub=stage.isHub(x,z);
    const corners=[[i,j],[i,j+1],[i+1,j+1],[i+1,j]].map(pair=>pair.map(n=>n*gridSize));
-   const c=hub?stage.hub:room>=0?rooms[room].color:tone;
+   const c=hub?stage.hub:room>=0?rooms[room].color:level?0x526c72:tone;
    const fraction=(Math.abs(i*23+j*17)%13)/13;
    quad(deck,corners.map(([x,z])=>[x,elevation(x,z),z]),[tint(c,(hub?.87:room>=0?.65:.56)+fraction*.085)],corners.map(([x,z])=>[x*.46,z*.46]));
-   quad(roof,corners.map(([x,z])=>[x,elevation(x,z)+roofHeight(x,z),z]),[tint(hub?0xd4dae0:room>=0?0x909ca4:0xb3bdc7,hub?.76:.60)],corners.map(([x,z])=>[x*.38,z*.38]));
+   if(!(stageId===2&&level&&Math.abs(x-lowerOffset)<7.5&&Math.abs(z-3)<2.1))quad(roof,corners.map(([x,z])=>[x,elevation(x,z)+roofHeight(x,z),z]),[tint(hub?0xd4dae0:room>=0?0x909ca4:0xb3bdc7,hub?.76:.60)],corners.map(([x,z])=>[x*.38,z*.38]));
  }
  const uv=[[0,0],[1,0],[1,1],[0,1]];
  for(const edge of deckEdges()){
    const [[x,z],[u,v]]=edge.points, y=elevation(x,z),h=elevation(u,v);
    const c=edge.room>=0?rooms[edge.room].color:0x456782;
-   const warm=edge.room>=0?stage.roomWall:stage.wall;
+   const warm=edge.level?0x5a737b:edge.room>=0?stage.roomWall:stage.wall;
    const topA=roofHeight(x,z),topB=roofHeight(u,v);
-   for(const [bottom,upper] of (edge.window?[[0,.95],[2.77,3.55]]:[[0,null]])){
+   for(const [bottom,upper] of (edge.bridge?[[0,.16],[.91,1.01]]:edge.window?[[0,.95],[2.77,3.55]]:[[0,null]])){
      quad(walls,[[x,y+bottom-.01,z],[u,h+bottom-.01,v],[u,h+(upper??topB),v],[x,y+(upper??topA),z]],[tint(warm,.77)],uv);
+   }
+   if(edge.window){
+     quad(windows,[[x,y+.95,z],[u,h+.95,v],[u,h+2.77,v],[x,y+2.77,z]],[new T.Color(0x8cc4df)],uv);
+     box(.093,1.86,.093,0x526f7d,x,y+1.86,z);
    }
    const layers=edge.window?[[.04,.15,.35]]:[[.04,.15,.35],[.82,.89,.74]];
    for(const [lo,hi,shade] of layers){
@@ -124,68 +134,90 @@ export function createScene(stageId=0){
    }
  }
  const hallFloor=new T.Mesh(new T.CircleGeometry(hubRadius,256),mat(stage.hub));
- hallFloor.rotation.x=-Math.PI/2;hallFloor.position.y=-.017;scene.add(hallFloor);
+ hallFloor.rotation.x=-Math.PI/2;hallFloor.position.y=-.017;if(stageId===0)scene.add(hallFloor);else hallFloor.geometry.dispose();
  deckMesh(deck,material);deckMesh(walls,wallMaterial);
+ deckMesh(windows,new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.24,side:T.DoubleSide,depthWrite:false}));
  deckMesh(trim,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
  deckMesh(roof,material,ceiling);
- const panorama=document.createElement('canvas');panorama.width=1024;panorama.height=512;
- const orbit=panorama.getContext('2d');
- orbit.fillStyle='#050d1e';orbit.fillRect(0,0,1024,512);
- for(let i=0;i<310;i++){
-   orbit.fillStyle=i%6?'#c9dcff88':'#fff';
-   orbit.fillRect((i*173)%1021,(i*i*127+i*57)%509,i%6?1:2,i%6?1:2);
+ if(stageId===0){
+   const observation=rooms[4],canvas=document.createElement('canvas');
+   canvas.width=768;canvas.height=384;
+   const c=canvas.getContext('2d');c.fillStyle='#071221';c.fillRect(0,0,768,384);
+   c.fillStyle='#dcf2ff';
+   for(let i=0;i<170;i++)c.fillRect((i*131)%768,(i*i*91)%384,i%9===0?2:1,1);
+   const glow=c.createRadialGradient(598,580,198,598,580,377);
+   glow.addColorStop(0,'#2c4b6c');glow.addColorStop(.8,'#387cba');glow.addColorStop(.95,'#85bcdf');glow.addColorStop(1,'#c1e9ff');
+   c.fillStyle=glow;c.beginPath();c.arc(598,580,377,0,Math.PI*2);c.fill();
+   const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;
+   const view=new T.Mesh(new T.PlaneGeometry(27,11),new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,toneMapped:false}));
+   view.position.set(observation.x,2.8,observation.z-12);scene.add(view);
  }
- const atmosphere=orbit.createRadialGradient(644,816,615,644,816,727);
- atmosphere.addColorStop(0,'#356fc2');atmosphere.addColorStop(.78,'#a6e0ff');atmosphere.addColorStop(.85,'#3a8be799');atmosphere.addColorStop(1,'#0c316800');
- orbit.fillStyle=atmosphere;orbit.fillRect(0,0,1024,512);
- orbit.save();orbit.beginPath();orbit.arc(644,816,705,0,Math.PI*2);orbit.clip();
- const ocean=orbit.createLinearGradient(0,100,620,630);
-  const planetColors=[
-   ['#90d9fb','#2466b5','#10244c'],
-   ['#ffe6b0','#ad623b','#3c282f'],
-   ['#bcffe2','#3d958e','#153847'],
- ][stageId]||['#90d9fb','#2466b5','#10244c'];
- planetColors.forEach((color,i)=>ocean.addColorStop([0,.36,1][i],color));
- orbit.fillStyle=ocean;orbit.fillRect(0,0,1024,512);
- orbit.rotate(-.16);
- for(let i=0;i<150;i++){
-   orbit.fillStyle=i%5?'#dceefa26':'#e5f6ff51';
-   orbit.beginPath();orbit.ellipse((i*191)%1150,190+(i*83)%450,17+(i*23)%106,2+(i*17)%10,Math.sin(i)*.14,0,Math.PI*2);orbit.fill();
+ if(stageId===1){
+   for(const z of [-5.2,5.2])box(38.5,.34,.35,0x655748,0,6.49,z,ceiling);
+   box(.85,.62,11.5,0xbd8544,-6.4,6.15,0,ceiling);
+   box(.88,.54,1.35,0x5c514a,-6.4,5.61,2.55,ceiling);
+   for(const x of [-6.57,-6.23])box(.028,1.65,.028,0x705e48,x,4.64,2.55,ceiling);
+   box(1.65,.17,.9,0x9d7547,-6.4,3.78,2.55,ceiling);
  }
- orbit.restore();
- const spaceTexture=new T.CanvasTexture(panorama);spaceTexture.colorSpace=T.SRGBColorSpace;
- const windowZ=(-stageAt(stageId).halfDepth-4)*gridSize;
- const pane=new T.Mesh(new T.PlaneGeometry(4*gridSize,1.82),new T.MeshBasicMaterial({map:spaceTexture,side:T.DoubleSide,toneMapped:false}));
- pane.position.set(0,1.86,windowZ-.008);scene.add(pane);
- for(const y of [.94,2.79])box(4*gridSize+.14,.10,.13,0x233747,0,y,windowZ);
- for(const x of [-2*gridSize,2*gridSize])box(.11,1.86,.13,0x233747,x,1.86,windowZ);
+ if(stageId===2){
+   for(let i=0;i<16;i++){
+     const snow=new T.Mesh(new T.ConeGeometry(4+i%4*1.25,8+i%5*2.2,5),mat(i%2?0x9fb5c0:0xcbd9df));
+     snow.position.set(-35+i*6.1,-1,22+Math.sin(i*2.7)*11);
+     snow.rotation.y=i*1.4;scene.add(snow);
+   }
+   for(let i=0;i<24;i++){
+     const rock=new T.Mesh(new T.DodecahedronGeometry(1,0),mat(i%2?0x315974:0x477e9a,.11));
+     const side=i%2?-1:1;
+     rock.position.set(lowerOffset-8+(i%9)*2,-21-(i%3)*4,3+side*(4.5+(i%4)*1.42));
+     rock.scale.set(3.2,6.5+i%3,2.4);rock.rotation.set(i*.31,i*.8,i*.095);scene.add(rock);
+   }
+   for(let x=lowerOffset-7;x<=lowerOffset+7;x+=.66)for(const z of [1.6,4.4])box(.048,.96,.048,0x6a8190,x,-13.5,z);
+ }
  for(const [a,b] of paths){
    const length=Math.hypot(a.x-b.x,a.z-b.z),x=(a.x+b.x)/2,z=(a.z+b.z)/2;
    const heading=Math.atan2(b.x-a.x,b.z-a.z);
-   const lamp=box(.20,.045,length*.84,stage.light,x,3.51,z,ceiling,2.1);
+   const bottom=elevation(x,z),lamp=box(.20,.045,length*.84,deckOf(x)?0x9ad8e3:stage.light,x,bottom+roofHeight(x,z)-.06,z,ceiling,2.1);
    lamp.rotation.y=heading;
-   const stripe=box(.065,.008,length*.96,stageId===1?0xa46d3d:0x335b88,x+Math.cos(heading)*1.86,.009,z-Math.sin(heading)*1.86);
+   const stripe=box(.065,.008,length*.96,stageId===1?0xa46d3d:0x335b88,x+Math.cos(heading)*1.2,bottom+.009,z-Math.sin(heading)*1.2);
    stripe.rotation.y=heading;
  }
  for(const entry of roomEntrances){
    const room=rooms[entry.room],half=entry.width/2;
-   const recess=new T.Group();recess.position.set(entry.x,0,entry.z);recess.rotation.y=entry.angle;scene.add(recess);
+   const recess=new T.Group();recess.position.set(entry.x,elevation(entry.x,entry.z),entry.z);recess.rotation.y=entry.angle;scene.add(recess);
    box(entry.width, .93,entry.depth,0xd8dfe5,0,3.085,-entry.depth/2,recess);
    box(entry.width,.026,entry.depth,0x647681,0,.008,-entry.depth/2,recess);
    const name=label(room.name,'#e3f1ff',false,Math.min(1.22,entry.width));
    name.position.set(0,2.82,.013);recess.add(name);
  }
+ for(const stair of stage.stairs){
+   const bottom=elevation(stair.x,stair.z),landing=new T.Group();
+   landing.position.set(stair.x,bottom,stair.z);scene.add(landing);
+   box(2.45,.055,2.37,0x566b6c,0,.025,0,landing);
+   for(let i=0;i<7;i++)box(2.28,.024,.063,i===0||i===6?0xdeb67c:0x789493,0,.054,(i-3)*.27,landing);
+   for(const side of [-1,1]){
+     box(.072,1,.073,0xb2a16f,side*1.19,.51,-.94,landing);
+     box(.072,1,.073,0xb2a16f,side*1.19,.51,.94,landing);
+     box(.072,.073,1.96,0xb2a16f,side*1.19,.98,0,landing);
+   }
+   const sign=label(stair.name+(stair.level?' ↑ 上層':' ↓ 下層'),'#d5fff4',true,2.05);
+   sign.material.depthTest=true;sign.position.y=2.56;landing.add(sign);
+ }
  for(const pillar of cover){
    const bottom=elevation(pillar.x,pillar.z);
+   if(pillar.cargo){
+     box(1.7,2.4,.92,0x69776d,pillar.x,bottom+1.2,pillar.z);
+     for(let k=-3;k<=3;k++)box(.057,2.31,.044,0x495951,pillar.x+k*.23,bottom+1.18,pillar.z+.475);
+     continue;
+   }
    const body=new T.Mesh(new T.CylinderGeometry(pillar.radius+.08,pillar.radius+.14,3.45,12),mat(0x918a7c,.025));
    body.position.set(pillar.x,bottom+1.68,pillar.z);scene.add(body);
  }
  const trimRing=new T.Mesh(new T.RingGeometry(10.72,10.82,96),new T.MeshBasicMaterial({color:0xd8c29a,side:T.DoubleSide}));
- trimRing.rotation.x=-Math.PI/2;trimRing.position.y=.017;scene.add(trimRing);
+ trimRing.rotation.x=-Math.PI/2;trimRing.position.y=.017;if(stageId===0)scene.add(trimRing);else trimRing.geometry.dispose();
  const chandelier=new T.Mesh(new T.TorusGeometry(7.7,.075,10,80),mat(0xffe2ab,2.4));
- chandelier.rotation.x=Math.PI/2;chandelier.position.y=5.48;ceiling.add(chandelier);
+ chandelier.rotation.x=Math.PI/2;chandelier.position.y=5.48;if(stageId===0)ceiling.add(chandelier);else chandelier.geometry.dispose();
  const dome=new T.Mesh(new T.TorusGeometry(8.13,.13,10,80),mat(0x8b5945,.2));
- dome.rotation.x=Math.PI/2;dome.position.y=5.70;ceiling.add(dome);
+ dome.rotation.x=Math.PI/2;dome.position.y=5.70;if(stageId===0)ceiling.add(dome);else dome.geometry.dispose();
  if(stageId===1){
    for(const z of [-5.2,0,5.2]){
      box(19,.34,.33,0x685b4a,0,4.89,z,ceiling);
@@ -201,8 +233,14 @@ export function createScene(stageId=0){
      box(.14,.08,3.5,0xb6e7ec,x,4.78,z,ceiling,.95);
    }
  }
- const hubSign=label('中央ホール  /  LAST SHIFT','#ffe0aa',false,4.6);
- hubSign.position.set(0,4.18,-11.2);scene.add(hubSign);
+ const hubSign=label(['中央ホール','中央貨物庫','観測区画'][stageId]+'  /  LAST SHIFT','#ffe0aa',false,4.6);
+ hubSign.position.set(0,stageId===2?2.9:4.18,stageId===0?-11.2:stageId===1?-6.8:-4.7);scene.add(hubSign);
+ const utility=rooms[11],utilityBase=elevation(utility.x,utility.z);
+ for(const side of [-1,1]){
+   const geometry=new T.CylinderGeometry(.21,.21,Math.min(utility.rx,utility.rz)*1.55,12);
+   const pipe=new T.Mesh(geometry,mat(stageId===1?0xa17b56:0x789ba8,.12));
+   pipe.position.set(utility.x,utilityBase+2.92,utility.z+side*.82);pipe.rotation.z=Math.PI/2;scene.add(pipe);
+ }
  const shadeCanvas=document.createElement('canvas');shadeCanvas.width=shadeCanvas.height=64;
  const shadeCtx=shadeCanvas.getContext('2d'),fade=shadeCtx.createRadialGradient(32,32,3,32,32,32);
  fade.addColorStop(0,'rgba(21,15,14,.54)');fade.addColorStop(.45,'rgba(22,15,13,.29)');fade.addColorStop(1,'rgba(23,17,15,0)');
@@ -647,7 +685,7 @@ export function createScene(stageId=0){
      for(const [id,p] of scenePlayers)if(!castPlayers.some(q=>q.id===id)){dispose(p);scenePlayers.delete(id);}
      const viewPoint=!cinematic&&me.ghost?me.ghost:me;
      const bananas=phase==='play'&&state.banana>now;
-     scene.fog.color.setHex(dark?0x10271f:0x07121d);
+     scene.fog.color.setHex(dark?0x10271f:stageId===2&&!deckOf(viewPoint.x)?0x677e8e:0x07121d);
      renderer.toneMappingExposure=obscure?.095:dark?.68:1.29;
      const attacker=animated?rendered.find(p=>p.id===cut.attacker):null;
      const victim=animated?rendered.find(p=>p.id===cut.target):null;

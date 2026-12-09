@@ -4,7 +4,7 @@ import {adminPanel} from './admin-panel.mjs';
 import {createVoice} from './voice.mjs';
 import {suits,suitIndex} from './rules.mjs';
 import {roles,colors,marks,rulesAt,newTasks,physicalTask,taskTarget,maxPlayers,totalTasks,terminalChallenge} from './rules.mjs';
-import {stages,stageAt,gridSize,hubRadius,hallSpawn,roomSeat} from './deck.mjs';
+import {stages,stageAt,gridSize,lowerOffset,deckOf,hallSpawn,roomSeat} from './deck.mjs';
 import {createScene} from './scene.mjs';
 
 const $=id=>document.getElementById(id);
@@ -73,18 +73,27 @@ function rolePicker(parent){
  };
  parent.append(select);
 }
-function resetPractice(role='agent'){
+function resetPractice(role='agent',stage=Number($('practiceStage').value)){
  const name=field.value.trim()||'プレイヤー';
- setStage(0);
- state={phase:'play',stage:0,meeting:0,blackout:0,banana:0,known:[],tasks:newTasks(),
+ setStage(stage);
+ state={phase:'play',stage,meeting:0,blackout:0,banana:0,known:[],tasks:newTasks(),
    me:{id:'local',role,cd:{},used:false},
-   players:[{id:'local',name,slot:0,suit:selectedSuit(),...hallSpawn(4),alive:true},
+   players:[{id:'local',name,slot:0,suit:selectedSuit(),...hallSpawn(4,stage),alive:true},
      ...[{x:2,z:5},{x:map.rooms[2].x,z:map.rooms[2].z},{x:map.rooms[4].x,z:map.rooms[4].z}].map((p,i)=>({...p,id:'bot'+i,name:'BOT '+(i+1),slot:i+1,alive:true,online:true}))]};
- challenge=null;cut=null;offset=0;modeKey='';yaw=Math.PI;pitch=0;
+ challenge=null;cut=null;offset=0;modeKey='';yaw=hallSpawn(4,stage).angle;pitch=0;
 }
+for(const stage of stages)option($('practiceStage'),stage.id,stage.name);
+try{$('practiceStage').value=String(stageAt(Number(localStorage.getItem('shift-practice-stage'))).id);}catch{}
+$('practiceStage').onchange=()=>{try{localStorage.setItem('shift-practice-stage',$('practiceStage').value);}catch{}};
 $('freeStart').onclick=()=>{if(state)return;free=true;$('toast').hidden=true;keys.clear();resetPractice();render();};
 function practice(type,data){
  const me=point(),now=clock(),target=state.players.find(p=>p.id===data.target);
+ if(type==='stairs'){
+   const stairs=stageAt(state.stage).stairs[data.index];
+   if(!stairs||!near(me,stairs,2.5))return;
+   Object.assign(me,{x:stairs.target.x,z:stairs.target.z,jumpAt:0});
+   keys.clear();clearPad();
+ }
  if(type==='vent'&&map.vents[data.choice])Object.assign(me,map.vents[data.choice]);
  if(type==='jump'&&me.alive&&now-(me.jumpAt||0)>=jumpDuration+160)me.jumpAt=now;
  if(type==='nearbyChat')state.nearbyChat=[{id:me.id,text:data.text,until:now+5000}];
@@ -237,9 +246,11 @@ let nextHudPaint=0,needsHudPaint=false;
 socket.on('state',value=>{
  if(free||!credentials||credentials.code!==value.code)return;
  const oldPhase=state?.phase;
- const changed=value.phase!==oldPhase;
+ const changed=value.phase!==oldPhase,previousSelf=point();
  state=value;admin.setRoles(value.admin?.roles||[],value.admin?.nextImpostor===true);offset=value.now-Date.now();voice.sync(state);
  if(value.phase==='play'||value.phase==='lobby')setStage(value.stage);
+ const currentSelf=point();
+ if(!changed&&previousSelf&&currentSelf&&deckOf(previousSelf.x)!==deckOf(currentSelf.x)){keys.clear();clearPad();}
  if((value.phase==='play'&&(!oldPhase||oldPhase==='arrival'))||(value.phase==='lobby'&&changed)){yaw=value.players.find(p=>p.id===value.me.id)?.angle??Math.PI;pitch=0;}
  if(changed&&value.phase==='talk'){yaw=roomSeat(value.players.find(p=>p.id===value.me.id)?.seat??0).angle;pitch=0;}
  if(changed){emoteArm=0;lobbyDetails=false;challenge=null;modal='';keys.clear();modeKey='';messageCount=-1;render();}
@@ -347,6 +358,10 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 function near(a,b,r){return !!b&&distance(a,b)<r&&map.visible(a,b);}
 function available(){
  const me=point(),now=clock();
+ if(me&&state.phase==='play'){
+   const stairs=stageAt(state.stage).stairs.find(s=>near(me,s,2.4));
+   if(stairs)return {type:'stairs',index:stairs.index,label:'E　'+stairs.name+(stairs.level?' · 上層へ':' · 下層へ')};
+ }
  if(!me||state.phase!=='play')return null;
  if(!me.alive||state.blackout>now&&state.me.role!=='impostor')return null;
  const body=state.players.find(p=>p.body&&near(me,p,2.8));
@@ -457,7 +472,7 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyR'){toggleView();return;}
  if(e.code==='Space'){e.preventDefault();if(!e.repeat&&!modal&&!challenge&&!revealing())act('jump');return;}
  if(state.phase!=='play')return;
- if(e.code==='KeyE')activity();
+ if(e.code==='KeyE'&&!e.repeat)activity();
  if(e.code==='KeyK'&&!e.repeat)tryKill();
  if(!point()?.alive||modal||challenge)return;
  if(state.me.role==='impostor'&&e.code==='KeyT'){act('dark');tone('sabotage');}
@@ -549,32 +564,47 @@ setInterval(()=>{
  renderHud();
 },48);
 const mapImages=new Map();
-function mapImage(){
- if(mapImages.has(activeStage))return mapImages.get(activeStage);
+function mapImage(level){
+ const cacheKey=activeStage+'/'+level;
+ if(mapImages.has(cacheKey))return mapImages.get(cacheKey);
  const canvas=document.createElement('canvas');canvas.width=canvas.height=240;
- const ctx=canvas.getContext('2d'),scale=2.12;
- for(const c of stageAt(activeStage).deckCells){
-   ctx.fillStyle=Math.hypot(c.x,c.z)<hubRadius?'#ae9d87':c.room>=0?'#9d8f7d':'#51616a';
-   ctx.fillRect(120+c.i*gridSize*scale,120+c.j*gridSize*scale,gridSize*scale+.18,gridSize*scale+.18);
+ const ctx=canvas.getContext('2d'),scale=2.38,origin=level*lowerOffset;
+ const stage=stageAt(activeStage);
+ for(const c of stage.deckCells){
+   if(c.level!==level)continue;
+   ctx.fillStyle=stage.isHub(c.x,c.z)?'#ae9d87':c.room>=0?level?'#66817e':'#9d8f7d':level?'#365d68':'#51616a';
+   ctx.fillRect(120+(c.i*gridSize-origin)*scale,120+c.j*gridSize*scale,gridSize*scale+.18,gridSize*scale+.18);
  }
- mapImages.set(activeStage,canvas);return canvas;
+ mapImages.set(cacheKey,canvas);return canvas;
 }
 function drawMap(me,canvas=$('minimap')){
- const ctx=canvas.getContext('2d'),w=canvas.width,scale=w/113,to=n=>w/2+n*scale;
- ctx.clearRect(0,0,w,w);ctx.drawImage(mapImage(),0,0,w,w);
- function mark(p,c,size){ctx.fillStyle=c;ctx.fillRect(to(p.x)-size/2,to(p.z)-size/2,size,size);}
+ const level=deckOf(me.x),origin=level*lowerOffset;
+ const ctx=canvas.getContext('2d'),w=canvas.width,scale=w*2.38/240,to=n=>w/2+n*scale;
+ ctx.clearRect(0,0,w,w);ctx.drawImage(mapImage(level),0,0,w,w);
+ function mark(p,c,size){
+   if(deckOf(p.x)!==level)return;
+   ctx.fillStyle=c;ctx.fillRect(to(p.x-origin)-size/2,to(p.z)-size/2,size,size);
+ }
  for(const [i,t] of map.tasks.entries()){
    const p=state.tasks[i];if(p&&!p.done&&(!p.carrier||p.carrier===me.id))mark(taskTarget(t,p),'#ffcf6e',w>240?6:3);
  }
  if(state.me.role==='impostor')for(const v of map.vents)mark(v,'#e38dff',w>240?7:4);
- ctx.save();ctx.translate(to(me.x),to(me.z));ctx.rotate(-yaw);ctx.fillStyle='white';
+ const stage=stageAt(activeStage);
+ for(const stair of stage.stairs){
+   if(stair.level!==level)continue;
+   mark(stair,'#8af0ec',w>240?8:5);
+   if(w>240){
+     ctx.fillStyle='#acfff8';ctx.font='11px sans-serif';ctx.fillText(stair.name,to(stair.x-origin)+7,to(stair.z)+3);
+   }
+ }
+ ctx.save();ctx.translate(to(me.x-origin),to(me.z));ctx.rotate(-yaw);ctx.fillStyle='white';
  ctx.beginPath();ctx.moveTo(0,6);ctx.lineTo(-4,-4);ctx.lineTo(4,-4);ctx.fill();ctx.restore();
  if(w>240){
    ctx.fillStyle='#f1eee7';ctx.font='11px sans-serif';ctx.textAlign='center';
-   for(const r of map.rooms)ctx.fillText(r.name,to(r.x),to(r.z)-10);
+   for(const r of map.rooms)if(r.level===level)ctx.fillText(r.name,to(r.x-origin),to(r.z)-10);
  }
- const room=map.rooms[stageAt(activeStage).roomAt(me.x,me.z)];
- $('position').textContent=room?.name||(Math.hypot(me.x,me.z)<hubRadius?'中央ホール':'連絡通路');
+ const room=map.rooms[stage.roomAt(me.x,me.z)];
+ $('position').textContent=(level?'下層':'上層')+' · '+(room?.name||(stage.isHub(me.x,me.z)?'中央ホール':'連絡通路'));
 }
 function renderHud(){
  const me=point(),now=clock(),role=state.me.role,isImpostor=role==='impostor';
@@ -807,6 +837,17 @@ function render(){
      }
    }
    const actions=node('div',undefined,'actions');
+   if(free){
+     const label=node('label','ステージ','field'),select=document.createElement('select');
+     select.setAttribute('aria-label','ステージ');
+     for(const stage of stages)option(select,stage.id,stage.name);
+     select.value=String(state.stage);
+     select.onchange=()=>{
+       $('practiceStage').value=select.value;$('practiceStage').onchange();
+       resetPractice(state.me.role,Number(select.value));modal='';render();
+     };
+     label.append(select);el.append(label);
+   }
    if(free)actions.append(button('練習をリセット',()=>{resetPractice(state.me.role);modal='';render();}));
    actions.append(button(touch?'PC操作に切替':'スマホ操作に切替',toggleTouch),button('退出',leave),button('戻る',()=>{modal='';render();},'primary'));el.append(actions);
  });

@@ -1,5 +1,7 @@
 export const gridSize=.65;
 export const hubRadius=9.4*Math.sqrt(3);
+export const lowerOffset=104;
+export const deckOf=x=>x>=lowerOffset/2?1:0;
 const polar=(radius,angle)=>({x:radius*Math.sin(angle),z:-radius*Math.cos(angle)});
 
 export function localPoint(r,u,v){
@@ -11,87 +13,156 @@ export function roomContains(r,x,z){
  return Math.abs(dx*cos+dz*sin)<r.rx&&Math.abs(dx*sin-dz*cos)<r.rz;
 }
 export const terminalPoint=r=>localPoint(r,0,-2.55);
-export const spawnRadius=6.4;
-export function hallSpawn(slot){
- const p=polar(spawnRadius,(slot%12)*Math.PI/6);
+export function hallSpawn(slot,stage=0){
+ const p=polar(6.4,(slot%12)*Math.PI/6);
+ if(stage===2){p.x*=.56;p.z*=.58;}
  return {...p,angle:Math.atan2(-p.x,-p.z)};
 }
 
+const colors=[0xd6a65f,0x709ac0,0x7b9b79,0xc98b60,0x9f9aba,0x8895a5,0x8dadae,0xc5a17b,0x6fa6a6,0xac9376,0xb2a372,0x749290];
+// Rooms are indexed to preserve task IDs. Each entry is centre x/z, half-width/depth,
+// the corridor junction at its door, then which deck it occupies.
 const layouts=[
- {name:'環状ステーション',detail:'中央ホールと外周をつなぐ６本の通路',tone:0x536571,wall:0xd8dfe5,roomWall:0xb4bdc5,light:0xe9f5ff,hub:0xb1bdc5,halfWidth:43,halfDepth:34,hand:1,order:[0,1,4,10,7,5,3,9,2,6,8,11]},
- {name:'貨物船',detail:'長い両舷と広い搬入口',tone:0x4b4544,wall:0x82776c,roomWall:0x99785f,light:0xffdaad,hub:0xa18365,halfWidth:49,halfDepth:32,hand:-1,order:[10,0,9,7,6,5,3,8,1,2,4,11]},
- {name:'研究基地',detail:'短い横連絡路と小さな実験区画',tone:0x426b67,wall:0xc4e0d9,roomWall:0x9ebdb5,light:0xc4ffff,hub:0x8db6b2,halfWidth:39,halfDepth:39,hand:1,order:[6,4,1,2,8,11,3,5,9,10,0,7]},
+ {
+   name:'環状ステーション',detail:'円形ホール、展望通路、配管が走る地下',tone:0x696b6b,wall:0xd8d9d7,roomWall:0xb4bdc5,light:0xffeedb,hub:0xb7ada0,
+   halls:[
+     [[-38,-9],[-29,-9],[-29,-17],[-21,-17],[-21,-20],[6,-20],[6,-24],[32,-24],[32,-9]],
+     [[-29,-9],[-29,11],[-23,11],[-23,17],[3,17],[3,21],[29,21],[29,8],[36,8]],
+     [[-29,-2],[-15,-2]],[[24,-9],[13,-9]],[[24,-9],[32,-9],[32,4],[18,4],[18,13],[9,13]],[[0,-18],[0,-14]]
+   ],
+   lower:[
+     [[-24,-17],[-24,-10],[-13,-10],[-13,-17],[8,-17],[8,-12],[22,-12],[22,17],[27,17]],
+     [[-24,-10],[-24,13],[-14,13],[-14,17],[22,17]],[[8,-12],[8,3],[-5,3],[-5,17]]
+   ],
+   rooms:[
+     [-9,-28,5,5,-9,-20,0,'管制室'],[-21,-28,5,5,-21,-20,0,'通信室'],[-21,4,5,4,-28,4,0,'食堂'],
+     [31,29,6,5,31,21,0,'整備庫'],[25,-32,7,5,25,-24,0,'展望室'],[-38,0,6,6,-29,0,0,'貨物室'],
+     [13,26,6,4,13,21,0,'医務室'],[-13,24,5,4,-13,17,0,'娯楽室'],
+     [-33,5,5,5,-24,5,1,'ポンプ室'],[32,-4,6,5,22,-4,1,'地下整備庫'],
+     [-32,-14,5,4,-24,-14,0,'居住区'],[0,-5,5,5,8,-5,1,'冷却区画']
+   ],
+   links:[[-21,-17,-24,-17],[29,21,27,17]],spawn:[0,0],exitSide:1
+ },
+ {
+   name:'貨物船',detail:'長い荷役デッキとエンジン上の整備通路',tone:0x55534d,wall:0x827a69,roomWall:0x987f62,light:0xffd39d,hub:0xa38b68,
+   central:[0,0,20,7],
+   halls:[
+     [[-37,-11],[-27,-11],[-27,-15],[-9,-15],[-9,-13],[29,-13],[29,-9],[38,-9]],
+     [[-37,-11],[-37,4],[-28,4],[-28,12],[-15,12],[-15,16],[11,16],[11,12],[29,12],[29,8],[38,8],[38,-9]],
+     [[-23,-15],[-23,0],[-19,0]],[[20,-13],[20,-5]],[[19,6],[19,12]],[[0,6],[0,16]]
+   ],
+   lower:[
+     [[-32,-12],[-32,-6],[-23,-6],[-23,-13],[4,-13],[4,-9],[24,-9],[24,12],[34,12]],
+     [[-32,-6],[-32,12],[-16,12],[-16,17],[13,17],[13,12],[24,12]],[[0,-13],[0,12],[13,12]]
+   ],
+   rooms:[
+     [33,-18,6,5,33,-9,0,'電装室'],[-35,-20,5,5,-35,-11,0,'通信室'],[21,21,6,5,21,12,0,'乗員食堂'],
+     [36,17,6,5,36,8,0,'搬出口'],[-32,-3,4,4,-37,-3,0,'操舵室'],[0,0,18,6,null,null,0,'中央貨物庫'],
+     [-35,19,5,5,-28,19,0,'応急処置室'],[-7,24,6,5,-7,16,0,'工具庫'],
+     [-15,-21,6,5,-15,-13,1,'冷却ポンプ室'],[32,0,5,5,24,0,1,'予備コンテナ'],
+     [14,-17,6,4,14,-9,1,'バッテリー室'],[-13,2,8,6,0,2,1,'機関室']
+   ],
+   links:[[-37,-11,-32,-12],[38,8,34,12]],spawn:[0,0],exitSide:1
+ },
+ {
+   name:'氷原研究基地',detail:'ガラスの観測通路と氷の亀裂を渡る橋',tone:0x627d86,wall:0xd6e1e3,roomWall:0xa2bcc5,light:0xe4faff,hub:0x91afb9,
+   central:[0,0,5.5,5],
+   halls:[
+     [[-37,1],[-27,1],[-18,-9],[-10,-9],[-4,0],[6,0],[13,-4],[23,-4],[31,-12]],
+     [[23,-4],[29,4],[33,4],[38,10]], [[-18,-9],[-18,-20]],[[13,-4],[13,11]], [[-27,1],[-24,10]]
+   ],
+   lower:[
+     [[-30,-12],[-30,-5],[-23,-1],[-16,-1],[-12,3],[-8,3],[8,3],[14,1],[23,1],[30,8]],
+     [[-16,-1],[-17,13],[-9,20],[2,21],[11,19],[20,13],[23,1]], [[23,1],[23,-10]]
+   ],
+   rooms:[
+     [39,-14,5,5,31,-12,0,'電源室'],[31,-22,6,6,31,-12,0,'無線室'],[-18,-27,7,5,-18,-20,0,'温室'],
+     [37,17,6,5,37,9,0,'エアロック'],[-43,1,4.5,7,-37,1,0,'気象研究室'],[12,19,6,5,13,11,0,'車両格納庫'],
+     [-25,17,5,5,-24,10,0,'医務室'],[22,5,4,4,29,4,0,'観測機材庫'],
+     [24,-16,6,4.5,23,-10,1,'ポンプ研究室'],[-23,7,4,5,-16,5,1,'氷床試料庫'],
+     [-37,-7,4,5,-30,-7,1,'掘削電源室'],[31,-3,5,4,23,-3,1,'融水処理室']
+   ],
+   links:[[-18,-20,-30,-12],[38,10,30,8]],spawn:[0,0],exitSide:1
+ }
 ];
-const roomColors=[0xd6a65f,0x709ac0,0x7b9b79,0xc98b60,0x9f9aba,0x8895a5,0x8dadae,0xc5a17b,0x6fa6a6,0xac9376,0xb2a372,0x749290];
-const point=(x,z)=>({x:x*gridSize,z:z*gridSize});
-const rect=(x0,z0,x1,z1)=>({x0,z0,x1,z1});
-const inside=(r,i,j)=>i>=r.x0&&i<r.x1&&j>=r.z0&&j<r.z1;
 
 function makeDeck(config,id){
- const {halfWidth:w,halfDepth:d,hand,order}=config;
- const width=4, reach=16;
- const backdrop=[
-   [[-15,-d,-15,-23],[-15,-23,-9,-23],[-9,-23,-9,-17],[12,-d,12,-17],[-12,17,-12,d],[9,17,9,25],[9,25,16,25],[16,25,16,d],[-w,0,-17,0],[17,0,w,0]],
-   [[-w,0,-17,0],[17,0,w,0],[-27,-d,-27,-12],[-27,-12,-33,-12],[-33,-12,-33,d],[27,-d,27,d],[0,15,0,23],[0,23,7,23],[7,23,7,d]],
-   [[0,-d,0,-16],[0,16,0,d],[-w,-19,0,-19],[0,19,w,19],[-22,-19,-22,-7],[-22,-7,-31,-7],[-31,-7,-31,d],[22,-d,22,8],[22,8,27,8],[27,8,27,19]],
- ];
- const corridors=[
-   [-w,-d,w,-d],[w,-d,w,d],[w,d,-w,d],[-w,d,-w,-d],
-   ...backdrop[id],
- ];
- const paths=corridors.map(([x0,z0,x1,z1])=>[point(x0,z0),point(x1,z1)]);
- const halls=corridors.map(([x0,z0,x1,z1])=>rect(Math.min(x0,x1)-width,Math.min(z0,z1)-width,Math.max(x0,x1)+width,Math.max(z0,z1)+width));
- const footprints=[], openings=[], placements=[], roomEntrances=[];
- for(const [slot,room] of order.entries()){
-   const depth=room===5||room===3?17:room>=10?12:14;
-   const door=room===5?5:room===3||room===9?4:room===1||room>=10?2:3;
-   const rowCenters=[-w+9,-10,10,w-9];
-   const half=Math.min(room===5?9:8,Math.floor((w-19)/2));
-   let x,z,dx,dz;
-   if(slot<8){x=rowCenters[slot%4]*hand;dz=slot<4?-1:1;z=dz*(d+width);dx=0;}
-   else{dx=slot<10?-1:1; x=dx*(w+width);z=(slot%2?-reach:reach)*hand;dz=0;}
-   // The aperture is the only traversable strip through the wall between room and corridor.
-   const doorLo=-Math.floor(door/2),doorHi=doorLo+door;
-   const neck=2;
-   const shift=[[-1,1,0,0],[2,-2,1,-1],[-2,1,2,-1]][id][slot%4];
-   if(dz){
-     footprints[room]=rect(x+shift-half,Math.min(z+dz*neck,z+dz*(neck+depth)),x+shift+half,Math.max(z+dz*neck,z+dz*(neck+depth)));
-     openings.push(rect(x+doorLo,Math.min(z,z+dz*neck),x+doorHi,Math.max(z,z+dz*neck)));
-   } else {
-     footprints[room]=rect(Math.min(x+dx*neck,x+dx*(neck+depth)),z+shift-half,Math.max(x+dx*neck,x+dx*(neck+depth)),z+shift+half);
-     openings.push(rect(Math.min(x,x+dx*neck),z+doorLo,Math.max(x,x+dx*neck),z+doorHi));
+ const paths=[],regions=[],placements=[],roomEntrances=[],doors=[];
+ const floorHeight=(x,z)=>deckOf(x)?-14:id===2&&x>6&&x<23&&Math.abs(z+3)<4?.45:0;
+ function rect(x,z,w,d){
+   regions.push({x0:x-w,x1:x+w,z0:z-d,z1:z+d});
+ }
+ function passage(x,z,u,v,width){
+   paths.push([{x,z},{x:u,z:v}]);
+   if(x===u||z===v){rect((x+u)/2,(z+v)/2,Math.abs(x-u)/2+width,Math.abs(z-v)/2+width);return;}
+   const dx=u-x,dz=v-z,len2=dx*dx+dz*dz;
+   regions.push({x0:Math.min(x,u)-width,x1:Math.max(x,u)+width,z0:Math.min(z,v)-width,z1:Math.max(z,v)+width,
+     includes:(a,b)=>{
+       const t=Math.max(0,Math.min(1,((a-x)*dx+(b-z)*dz)/len2));
+       return Math.hypot(a-x-dx*t,b-z-dz*t)<width;
+     }});
+ }
+ const has=(r,x,z)=>x>=r.x0&&x<r.x1&&z>=r.z0&&z<r.z1&&(!r.includes||r.includes(x,z));
+ for(const [floor,chains] of [config.halls,config.lower].entries()){
+   for(const chain of chains)for(let i=1;i<chain.length;i++){
+     const [x,z]=chain[i-1],[u,v]=chain[i],offset=floor*lowerOffset;
+     const width=id===2&&floor&&z===3&&v===3&&x===-8?1.55:floor?1.85:2.25;
+     passage(x+offset,z,u+offset,v,width);
    }
-   const angle=Math.atan2(-dx,dz);
-   placements[room]={...point(x+Math.abs(dz)*shift+dx*(neck+depth/2),z+Math.abs(dx)*shift+dz*(neck+depth/2)),angle,rx:half*gridSize,rz:depth*gridSize/2,color:roomColors[room]};
-   const offset=(doorLo+doorHi)/2;
-   roomEntrances[room]={...point(x+(dz?offset:0),z+(dx?offset:0)),angle:Math.atan2(-dx,-dz),width:door*gridSize,depth:neck*gridSize,room};
  }
- const roomAt=(x,z)=>footprints.findIndex(r=>inside(r,x/gridSize,z/gridSize));
- const deckHeight=()=>0;
- const cover=[];
- const nonHub=(i,j)=>halls.some(r=>inside(r,i,j))||openings.some(r=>inside(r,i,j))||footprints.some(r=>inside(r,i,j));
- const outsideHall=(x,z)=>nonHub(Math.floor(x/gridSize),Math.floor(z/gridSize));
- const deckCells=[];
- for(let i=-80;i<80;i++)for(let j=-80;j<80;j++){
-   const {x,z}=point(i+.5,j+.5);
-   const room=roomAt(x,z);
-   if(room<0&&Math.hypot(x,z)>=hubRadius&&!halls.some(r=>inside(r,i,j))&&!openings.some(r=>inside(r,i,j)))continue;
-   deckCells.push({i,j,x,z,room});
+ if(config.central)rect(...config.central);
+ for(const [index,[localX,z,w,d,endX,endZ,level,name]] of config.rooms.entries()){
+   const x=localX+level*lowerOffset;
+   rect(x,z,w,d);
+   doors[index]={x0:x-w,x1:x+w,z0:z-d,z1:z+d};
+   const targetX=endX===null?x:endX+level*lowerOffset;
+   const deltaX=targetX-x,deltaZ=(endZ??z)-z;
+   const axis=Math.abs(deltaX)/w>Math.abs(deltaZ)/d?'x':'z';
+   const angle=axis==='x'?-Math.sign(deltaX||1)*Math.PI/2:deltaZ<0?Math.PI:0;
+   placements[index]={x,z,rx:axis==='x'?d:w,rz:axis==='x'?w:d,angle,color:colors[index],name,level};
+   if(endX===null)continue;
+   const ex=axis==='x'?x+Math.sign(deltaX)*w:Math.max(x-w+1.6,Math.min(x+w-1.6,targetX));
+   const ez=axis==='z'?z+Math.sign(deltaZ)*d:Math.max(z-d+1.6,Math.min(z+d-1.6,endZ));
+   const width=index===5?1.72:index%4===0?.88:1.17;
+   if(axis==='x'){
+     passage(ex,ez,targetX,ez,width);
+     if(ez!==endZ)passage(targetX,ez,targetX,endZ,width);
+   }else{
+     passage(ex,ez,ex,endZ,width);
+     if(ex!==targetX)passage(ex,endZ,targetX,endZ,width);
+   }
+   roomEntrances.push({x:ex,z:ez,angle:angle+Math.PI,width:width*2,depth:.55,room:index});
  }
- const onDeck=(x,z)=>Math.hypot(x,z)<hubRadius||outsideHall(x,z);
+ const stairs=config.links.flatMap(([x,z,u,v],n)=>{
+   const a={x,z,level:0,name:'階段 '+(n===0?'A':'B'),index:n*2};
+   const b={x:lowerOffset+u,z:v,level:1,name:a.name,index:n*2+1};
+   rect(a.x,a.z,2.5,2.5);rect(b.x,b.z,2.5,2.5);
+   return [{...a,target:b},{...b,target:a}];
+ });
+ const isHub=(x,z)=>id===0&&Math.hypot(x,z)<hubRadius;
+ const spaces=new Set(), cells=[];
+ const key=(i,j)=>i*1024+j;
+ const roomAt=(x,z)=>doors.findIndex(r=>has(r,x,z));
+ for(let i=-84;i<250;i++)for(let j=-71;j<71;j++){
+   const x=(i+.5)*gridSize,z=(j+.5)*gridSize;
+   if(!regions.some(r=>has(r,x,z)))continue;
+   spaces.add(key(i,j));cells.push({i,j,x,z,room:roomAt(x,z),level:deckOf(x)});
+ }
+ const gridContains=(i,j)=>spaces.has(key(i,j));
+ const outsideHall=(x,z)=>gridContains(Math.floor(x/gridSize),Math.floor(z/gridSize));
+ const onDeck=(x,z)=>isHub(x,z)||outsideHall(x,z);
  const edges=[];
- for(const c of deckCells){
+ for(const c of cells){
    const {i,j}=c;
-   if(!nonHub(i,j))continue;
    for(const [di,dj,points] of [
      [-1,0,[[i,j],[i,j+1]]],[1,0,[[i+1,j+1],[i+1,j]]],
      [0,-1,[[i+1,j],[i,j]]],[0,1,[[i,j+1],[i+1,j+1]]],
-   ])if(!nonHub(i+di,j+dj)){
+   ])if(!gridContains(i+di,j+dj)){
      const [[x,z],[u,v]]=points.map(p=>p.map(n=>n*gridSize));
      const dx=u-x,dz=v-z,lengthSq=dx*dx+dz*dz,dot=x*dx+z*dz;
      const disc=dot*dot-lengthSq*(x*x+z*z-hubRadius*hubRadius);
      const cuts=[0,1];
-     if(disc>0)for(const side of [-1,1]){
+     if(id===0&&disc>0)for(const side of [-1,1]){
        const t=(-dot+side*Math.sqrt(disc))/lengthSq;
        if(t>0&&t<1)cuts.push(t);
      }
@@ -99,28 +170,35 @@ function makeDeck(config,id){
      const at=t=>[x+dx*t,z+dz*t];
      for(let n=1;n<cuts.length;n++){
        const lo=cuts[n-1],hi=cuts[n];
-       if(Math.hypot(...at((lo+hi)/2))<hubRadius)continue;
-       edges.push({...c,points:[at(lo),at(hi)],window:dj===-1&&j===-d-width&&i>=-2&&i<2});
+       if(isHub(...at((lo+hi)/2)))continue;
+       const bridge=id===2&&c.level===1&&Math.abs(c.x-lowerOffset)<7.2&&Math.abs(c.z-3)<2;
+       const gallery=(id===2&&c.level===0&&c.x>3&&c.x<22&&Math.abs(c.z)<7&&c.room<0)||(id===0&&c.room===4&&dj===-1);
+       edges.push({...c,points:[at(lo),at(hi)],window:gallery,bridge});
      }
    }
  }
- // Include every crossing of a corridor grid line so the wall terminates at a clean doorway.
- const angles=Array.from({length:256},(_,i)=>i*Math.PI/128);
- for(let i=-Math.floor(hubRadius/gridSize);i<=Math.floor(hubRadius/gridSize);i++){
-   const a=Math.acos(i*gridSize/hubRadius),tau=Math.PI*2;
-   for(const theta of [a,-a,Math.PI/2+a,Math.PI/2-a])angles.push((theta+tau)%tau);
+ if(id===0){
+   const angles=Array.from({length:256},(_,i)=>i*Math.PI/128);
+   for(let i=-Math.floor(hubRadius/gridSize);i<=Math.floor(hubRadius/gridSize);i++){
+     const a=Math.acos(i*gridSize/hubRadius),tau=Math.PI*2;
+     for(const theta of [a,-a,Math.PI/2+a,Math.PI/2-a])angles.push((theta+tau)%tau);
+   }
+   angles.push(Math.PI*2);angles.sort((a,b)=>a-b);
+   const arc=a=>[Math.cos(a)*hubRadius,Math.sin(a)*hubRadius];
+   for(let i=1;i<angles.length;i++){
+     const lo=angles[i-1],hi=angles[i];
+     if(hi-lo<1e-7)continue;
+     const [x,z]=arc((lo+hi)/2);
+     if(!outsideHall(x,z))edges.push({room:-1,x:x*.98,z:z*.98,points:[arc(lo),arc(hi)],hub:true});
+   }
+   for(let i=-26;i<26;i++)for(let j=-26;j<26;j++){
+     const x=(i+.5)*gridSize,z=(j+.5)*gridSize;
+     if(isHub(x,z)&&!gridContains(i,j))cells.push({i,j,x,z,level:0,room:-1});
+   }
  }
- angles.push(Math.PI*2);angles.sort((a,b)=>a-b);
- const arc=a=>[Math.cos(a)*hubRadius,Math.sin(a)*hubRadius];
- for(let i=1;i<angles.length;i++){
-   const lo=angles[i-1],hi=angles[i];
-   if(hi-lo<1e-7)continue;
-   const [x,z]=arc((lo+hi)/2);
-   if(outsideHall(x,z))continue;
-   edges.push({room:-1,x:x*.98,z:z*.98,points:[arc(lo),arc(hi)],hub:true});
- }
- const surfaceExit=localPoint(placements[3],0,3.15);
- return {...config,id,placements,deckCells,deckEdges:()=>edges,onDeck,deckHeight,roomAt,paths,cover,roomEntrances,surfaceExit};
+ const cover=id===1?[-13,-7,7,13].flatMap((x,i)=>[-1,1].map(side=>({x,z:side*(i%2?3.6:4.15),radius:1.04,cargo:true}))):[];
+ const surfaceExit=localPoint(placements[3],0,config.exitSide*3.15);
+ return {...config,id,placements,deckCells:cells,deckEdges:()=>edges,onDeck,deckHeight:floorHeight,roomAt,paths,cover,roomEntrances,surfaceExit,stairs,isHub};
 }
 export const stages=layouts.map(makeDeck);
 export const stageAt=id=>stages[id]||stages[0];

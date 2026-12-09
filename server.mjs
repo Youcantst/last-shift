@@ -5,7 +5,7 @@ import {existsSync} from 'node:fs';
 import {importedSuits} from './public/avatar-library.mjs';
 import {attachDuels} from './duel-server.mjs';
 import {suitIndex} from './public/rules.mjs';
-import {hallSpawn,roomSeat,stages} from './public/deck.mjs';
+import {hallSpawn,roomSeat,stageAt,stages} from './public/deck.mjs';
 import express from 'express';
 import {createServer} from 'node:http';
 import {randomBytes, randomInt} from 'node:crypto';
@@ -38,7 +38,7 @@ function shuffled(items){
 const clean=(value,n)=>typeof value==='string'?value.trim().replace(/[\u0000-\u001f\u007f]/g,'').slice(0,n):'';
 const publicList=()=>[...games.values()].filter(g=>g.phase==='lobby'&&g.public&&connected(g).length>0&&connected(g).length<maxPlayers).map(g=>({code:g.code,title:g.title,count:connected(g).length,impostors:g.impostors}));
 const list=()=>io.emit('rooms',publicList());
-const spawn=(p,i)=>{Object.assign(p,hallSpawn(i));p.input={x:0,z:0};};
+const spawn=(p,i,stage)=>{Object.assign(p,hallSpawn(i,stage));p.input={x:0,z:0};};
 const tell=(p,event,data)=>{if(p.online)io.to(p.socket).emit(event,data)};
 function view(g,p) {
  return {code:g.code,title:g.title,public:g.public,impostors:g.impostors,host:g.host,phase:g.phase,end:g.end,introUntil:g.introUntil,
@@ -113,7 +113,7 @@ function startRound(g,now){
  const guaranteed=squad.filter(q=>q.nextImpostor&&q.online).slice(0,g.impostors);
  const assignment=[...guaranteed,...squad.filter(q=>!guaranteed.includes(q))];
  assignment.forEach((q,i)=>{
-   spawn(q,i);q.jumpAt=0;q.nextImpostor=false;q.alive=q.token!==null;q.body=false;q.bodyLocation=null;q.death=null;
+   spawn(q,i,g.stage);q.jumpAt=0;q.nextImpostor=false;q.alive=q.token!==null;q.body=false;q.bodyLocation=null;q.death=null;
    q.role=i<g.impostors?'impostor':i===g.impostors?'seer':i===g.impostors+1?'killer':'agent';
    q.cd={kill:0,dark:0,banana:0,vent:0};q.used=false;q.challenge=null;q.bubble=null;q.lastBubble=0;
  });
@@ -243,6 +243,14 @@ io.on('connection',socket=>{
        p.jumpAt=now;emit(g);
      }
      return respond(cb,null);
+   }
+   if(req.type==='stairs'){
+     if(!running(g))return fail('移動できるのは試合中です');
+     const stair=stageAt(g.stage).stairs[req.index];
+     if(!stair||dist(p,stair)>2.5||!map.visible(p,stair))return fail('階段に近づいてください');
+     const {x,z}=stair.target;
+     Object.assign(p,{x,z,jumpAt:0,input:{x:0,z:0}});
+     emit(g);return respond(cb,null);
    }
    if(req.type==='move'){
      if(moveAllowed(g)&&Number.isFinite(req.x)&&Number.isFinite(req.z)&&Math.hypot(req.x,req.z)<=1.01){
@@ -374,7 +382,7 @@ setInterval(()=>{
      else if(g.phase==='vote')resolve(g,now);
      else if(g.phase==='result'){
        changePhase(g,'play',now,0);g.meeting=now+30000;g.cinema=null;g.report=null;
-       players(g).forEach((p,i)=>{p.body=false;p.bodyLocation=null;if(p.alive)spawn(p,i);});
+       players(g).forEach((p,i)=>{p.body=false;p.bodyLocation=null;if(p.alive)spawn(p,i,g.stage);});
        recordRoster(g);wins(g);
      }
    }
