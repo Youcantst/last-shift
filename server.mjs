@@ -12,7 +12,7 @@ import express from 'express';
 import {createServer} from 'node:http';
 import {randomBytes, randomInt} from 'node:crypto';
 import {Server} from 'socket.io';
-import {roles,maxPlayers,rulesAt,newTasks,taskTarget,dropTask,physicalTask,terminalChallenge} from './public/rules.mjs';
+import {roles,maxPlayers,rulesAt,newTasks,taskCountForPlayers,taskTarget,dropTask,physicalTask,terminalChallenge} from './public/rules.mjs';
 
 const app=express(), http=createServer(app), io=new Server(http,{maxHttpBufferSize:8192});
 app.use('/vendor',express.static('node_modules/three/build'));
@@ -127,7 +127,7 @@ function startRound(g,now){
    q.role=i<g.impostors?'impostor':i===g.impostors?'seer':i===g.impostors+1?'killer':'agent';
    q.cd={kill:0,dark:0,banana:0,vent:0};q.used=false;q.challenge=null;q.ventTrip=null;q.bubble=null;q.lastBubble=0;
  });
- g.gateOpen=false;g.escapeBy=null;g.tasks=newTasks();g.meetingLockedUntil=now+60000;g.meeting=g.meetingLockedUntil;g.blackout=0;g.banana=0;g.introUntil=now+4800;
+ g.gateOpen=false;g.escapeBy=null;g.tasks=newTasks(taskCountForPlayers(squad.filter(q=>q.online).length));g.meetingLockedUntil=now+60000;g.meeting=g.meetingLockedUntil;g.blackout=0;g.banana=0;g.introUntil=now+4800;
  g.report=null;changePhase(g,'play',now,0);recordRoster(g);
 }
 function remove(g,p){

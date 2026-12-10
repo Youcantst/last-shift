@@ -5,7 +5,7 @@ import {jumpDuration} from './jump.mjs';
 import {adminPanel} from './admin-panel.mjs';
 import {createVoice} from './voice.mjs';
 import {suits,suitIndex} from './rules.mjs';
-import {roles,colors,marks,rulesAt,newTasks,physicalTask,taskTarget,maxPlayers,totalTasks,terminalChallenge} from './rules.mjs';
+import {roles,colors,marks,rulesAt,newTasks,physicalTask,taskTarget,maxPlayers,terminalChallenge} from './rules.mjs';
 import {stages,stageAt,gridSize,lowerOffset,deckOf,hallSpawn,roomSeat} from './deck.mjs';
 import {createScene} from './scene.mjs';
 
@@ -668,13 +668,13 @@ function renderHud(){
  const blackout=state.phase==='play'&&state.blackout>now&&!isImpostor&&(me.alive||(cut?.target===me.id&&now-cut.at<2400));
  $('blackout').hidden=true;
  if(blackout&&(challenge||modal==='scan')){challenge=null;modal='';modeKey='';}
- const done=state.tasks.filter(t=>t.done).length;
+ const totalTasks=state.tasks.length,done=state.tasks.filter(t=>t.done).length;
  const ability=[];
  function cd(key,name,field){const rem=Math.ceil(((state.me.cd?.[field]||0)-now)/1000);ability.push([key,rem>0?`${name} ${rem}秒`:name]);}
  if(me.alive&&isImpostor){cd('左クリック','キル','kill');cd('T','停電','dark');cd('F','バナナ化','banana');}
  if(me.alive&&role==='seer')ability.push(['Q',state.me.used?'鑑定済み':'役職を調べる']);
  if(me.alive&&role==='killer')ability.push(['左クリック',state.me.used?'使用済み':'キル（1回）']);
- const token=JSON.stringify([role,done,me.alive,ability,free,state.stage]);
+ const token=JSON.stringify([role,done,totalTasks,me.alive,ability,free,state.stage]);
  if(token!==hudToken){
    hudToken=token;$('role').textContent=(free?'フリーモード · ':'')+(roles[role]||'');
    $('objective').textContent=!me.alive?'幽霊で観戦中':isImpostor?'エージェント陣営を全員排除':done===totalTasks?'ゲートを通り、発進ボタンへ':`基地タスク ${done} / ${totalTasks}`;

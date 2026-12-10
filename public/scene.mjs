@@ -409,7 +409,8 @@ export function createScene(stageId=0){
    return arm;
  });
  const ductHatches=new Map();
- const objectiveMarkers=tasks.map(t=>{
+ const objectiveMarkers=[];
+ function buildObjectiveMarker(t){
    const group=new T.Group();scene.add(group);
    const marker=label(t.name,'#ffe2a0',true,2.85);marker.material.depthTest=true;marker.position.y=1.48;group.add(marker);
    if(t.type==='terminal'){
@@ -423,7 +424,7 @@ export function createScene(stageId=0){
      box(.28,.052,.09,0xf8e2ae,0,.47,0,group,.5);
    }
    return group;
- });
+ }
  for(const v of vents){
    const y=elevation(v.x,v.z);
    const plate=new T.Group();plate.position.set(v.x,y+.066,v.z-.49);scene.add(plate);
@@ -1140,12 +1141,18 @@ export function createScene(stageId=0){
      renderer.toneMappingExposure=1.23;
    }
    const playerId=state?.me.id;
-   objectiveMarkers.forEach((marker,i)=>{
-     const progress=state?.tasks[i],task=tasks[i];
-     const p=progress&&taskTarget(task,progress);
-     marker.visible=phase==='play'&&!!p&&!progress?.done&&!obscure&&!!me&&visible(me,p)&&(!progress.carrier||progress.carrier===playerId);
-     if(marker.visible)marker.position.set(p.x,elevation(p.x,p.z),p.z);
-   });
+   for(const marker of objectiveMarkers)if(marker)marker.visible=false;
+   if(phase==='play'&&!obscure&&me){
+     const occupied=new Set();
+     for(const [i,progress] of state.tasks.entries()){
+       if(progress.done||progress.carrier&&progress.carrier!==playerId)continue;
+       const task=tasks[i],p=task&&taskTarget(task,progress);
+       if(!p||occupied.has(p)||Math.hypot(me.x-p.x,me.z-p.z)>21||!visible(me,p))continue;
+       occupied.add(p);
+       const marker=objectiveMarkers[i]??=buildObjectiveMarker(task);
+       marker.visible=true;marker.position.set(p.x,elevation(p.x,p.z),p.z);
+     }
+   }
    ejectButton.position.y=1.12-(ejection?.operator?(smooth(1370,1510,ejectedFor)-smooth(1540,1800,ejectedFor))*.095:0);
    for(const [i,petal] of petals.entries()){
      const opening=ejection?smooth(1480,1850,ejectedFor):0;

@@ -98,24 +98,30 @@ function clearAttack(a,b){
  return true;
 }
 
- const terminals=rooms.slice(0,10).flatMap((room,i)=>[0,1].map(step=>({
-   name:room.jobs[step],room:i,step,type:'terminal',points:[localPoint(room,step?1.9:-1.9,-2.55)]
- })));
+ const stationRooms=rooms.slice(0,10);
+ const stations=stationRooms.map(room=>[-1.9,1.9].map(x=>localPoint(room,x,-2.55)));
+ const terminals=Array.from({length:8},(_,pass)=>stationRooms.map((room,i)=>{
+   const step=pass%room.jobs.length;
+   return {name:room.jobs[step]+(pass>=room.jobs.length?'（再点検）':''),room:i,step,
+     type:'terminal',points:[stations[i][step%2]]};
+ })).flat();
  const physical=[
    {name:'予備バッテリーを配電盤へ運ぶ',type:'carry',item:'バッテリー',points:[localPoint(rooms[10],-.25,.7),localPoint(rooms[0],0,2.8)]},
    {name:'貨物ケースを格納棚へ運ぶ',type:'carry',item:'貨物ケース',points:[localPoint(rooms[9],0,1.4),localPoint(rooms[5],0,2.6)]},
    {name:'送水バルブを順に開く',type:'valve',item:'バルブ',points:[localPoint(rooms[11],0,0),localPoint(rooms[8],0,1.2),localPoint(rooms[2],0,1.4)]},
  ];
- const tasks=[...terminals,...physical];
+ const tasks=[...physical,...terminals].slice(0,taskCountForPlayers(maxPlayers));
  const vents=[2,4,7,10,11].map(i=>({...localPoint(rooms[i],1.48,1.28),name:rooms[i].name}));
  return {rooms,exit,walkable,elevation,visible,canOccupy,movePlayer,clearAttack,tasks,vents};
 }
 const maps=stages.map(mapRules);
 export const rulesAt=id=>maps[stageAt(id).id];
-export const totalTasks=23;
+export function taskCountForPlayers(count){
+ return Math.round(Math.max(1,Math.min(maxPlayers,count))*10/3);
+}
 export const jobs=maps[0].tasks.map(t=>t.name);
 export const taskTarget=(task,progress)=>progress.dropped||task.points[progress.step];
-export function newTasks(){return Array.from({length:totalTasks},()=>({step:0,done:false,carrier:null,dropped:null}));}
+export function newTasks(count=23){return Array.from({length:count},()=>({step:0,done:false,carrier:null,dropped:null}));}
 export function dropTask(state,player){
  for(const task of state.tasks)if(task.carrier===player.id){
    task.carrier=null;task.step=0;task.dropped={x:player.x,z:player.z};
