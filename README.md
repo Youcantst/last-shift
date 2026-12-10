@@ -1,6 +1,6 @@
 # LAST SHIFT
 
-最大12人で遊べる3Dの推理ゲーム。1人でマップを歩けるフリーモードもあります。
+最大24人で遊べる3Dの推理ゲーム。1人でマップを歩けるフリーモードもあります。
 
 ## 起動
 
@@ -41,4 +41,4 @@
 
 `/build-lab/` opens the first-person town arena. Create an A or B team room, or join a public room by selecting a team. A round starts when both teams are represented. New players during a round spectate until the next one.
 
-The F2 development panel in either mode uses the server environment variable `GAME_ADMIN_CODE`. Set the value privately in the host's environment to enable unlocking. The repository and browser bundle contain no default key.
+The F2 panel in either mode accepts the shared game passcode by default. The optional server environment variable `GAME_ADMIN_CODE` overrides it.

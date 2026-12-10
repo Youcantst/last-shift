@@ -498,7 +498,7 @@ addEventListener('keydown',e=>{
  if(!chatForm.hidden)return;
  if(e.code==='KeyL'&&state.phase==='lobby'){lobbyDetails=!lobbyDetails;render();return;}
  if(!movingPhase())return;
- if(e.code==='KeyN'&&state.phase==='play'){modal=modal==='map'?'':'map';render();return;}
+ if(e.code==='KeyN'&&state.phase==='play'){mapFloor=null;modal=modal==='map'?'':'map';render();return;}
  if(motion.includes(e.code)){e.preventDefault();if(!modal&&!challenge)keys.add(e.code);return;}
  if(e.code==='Escape'){openMenu();return;}
  if(e.code==='KeyR'){toggleView();return;}
@@ -610,15 +610,30 @@ function mapImage(level){
  }
  mapImages.set(cacheKey,canvas);return canvas;
 }
+function drawAllies(ctx,w,project){
+ if(state.me.role!=='impostor')return;
+ for(const p of state.players){
+   if(!p.ally||!p.alive||p.online===false||p.id===state.me.id)continue;
+   const point=project(p);if(!point)continue;
+   const [x,z]=point,r=w>240?6:4;
+   ctx.fillStyle='#ff687b';ctx.strokeStyle='#571625';ctx.lineWidth=1.4;
+   ctx.beginPath();ctx.moveTo(x,z-r);ctx.lineTo(x+r,z);ctx.lineTo(x,z+r);ctx.lineTo(x-r,z);ctx.closePath();ctx.fill();ctx.stroke();
+   if(w>240){ctx.fillStyle='#ffc4cd';ctx.font='bold 11px sans-serif';ctx.textAlign='left';ctx.fillText(p.name,x+9,z+4);}
+ }
+}
+let mapFloor=null;
 function drawMap(me,canvas=$('minimap')){
- if(insideRefuge(me.x,me.z)){
+ const selected=canvas.id==='largeMap'?mapFloor:null;
+ const currentFloor=insideRefuge(me.x,me.z)?2:deckOf(me.x),floor=selected??currentFloor;
+ if(floor===2){
    const ctx=canvas.getContext('2d'),w=canvas.width,scale=w/29,x=n=>w*.5+(n-225)*scale,z=n=>w*.5+n*scale;
    ctx.clearRect(0,0,w,w);ctx.fillStyle='#537379';ctx.fillRect(x(218.4),z(-10.9),13.2*scale,22.8*scale);
    ctx.fillStyle='#ffcb75';ctx.fillRect(x(launchButton.x)-3,z(launchButton.z)-3,6,6);
-   ctx.fillStyle='#fff';ctx.fillRect(x(me.x)-2,z(me.z)-2,4,4);
-   $('position').textContent='ゲート先 · 脱出デッキ';return;
+   if(currentFloor===2){ctx.fillStyle='#fff';ctx.fillRect(x(me.x)-2,z(me.z)-2,4,4);}
+   drawAllies(ctx,w,p=>insideRefuge(p.x,p.z)?[x(p.x),z(p.z)]:null);
+   if(w<=240)$('position').textContent='ゲート先 · 脱出デッキ';return;
  }
- const level=deckOf(me.x),origin=level*lowerOffset;
+ const level=floor,origin=level*lowerOffset;
  const ctx=canvas.getContext('2d'),w=canvas.width,scale=w*2.38/240,to=n=>w/2+n*scale;
  ctx.clearRect(0,0,w,w);ctx.drawImage(mapImage(level),0,0,w,w);
  function mark(p,c,size){
@@ -638,14 +653,15 @@ function drawMap(me,canvas=$('minimap')){
      ctx.fillStyle='#acfff8';ctx.font='11px sans-serif';ctx.fillText(stair.name,to(stair.x-origin)+7,to(stair.z)+3);
    }
  }
- ctx.save();ctx.translate(to(me.x-origin),to(me.z));ctx.rotate(-yaw);ctx.fillStyle='white';
- ctx.beginPath();ctx.moveTo(0,6);ctx.lineTo(-4,-4);ctx.lineTo(4,-4);ctx.fill();ctx.restore();
+ drawAllies(ctx,w,p=>!insideRefuge(p.x,p.z)&&deckOf(p.x)===level?[to(p.x-origin),to(p.z)]:null);
+ if(currentFloor===level){ctx.save();ctx.translate(to(me.x-origin),to(me.z));ctx.rotate(-yaw);ctx.fillStyle='white';
+ ctx.beginPath();ctx.moveTo(0,6);ctx.lineTo(-4,-4);ctx.lineTo(4,-4);ctx.fill();ctx.restore();}
  if(w>240){
    ctx.fillStyle='#f1eee7';ctx.font='11px sans-serif';ctx.textAlign='center';
    for(const r of map.rooms)if(r.level===level)ctx.fillText(r.name,to(r.x-origin),to(r.z)-10);
  }
  const room=map.rooms[stage.roomAt(me.x,me.z)];
- $('position').textContent=(level?'下層':'上層')+' · '+(room?.name||(stage.isHub(me.x,me.z)?'中央ホール':'連絡通路'));
+ if(w<=240)$('position').textContent=(level?'下層':'上層')+' · '+(room?.name||(stage.isHub(me.x,me.z)?'中央ホール':'連絡通路'));
 }
 function renderHud(){
  const me=point(),now=clock(),role=state.me.role,isImpostor=role==='impostor';
@@ -853,6 +869,12 @@ function render(){
  else if(modal==='map'){
    pane('bigMap',el=>{
      el.append(heading(stageAt(state.stage).name));const canvas=node('canvas');canvas.id='largeMap';canvas.width=canvas.height=410;el.append(canvas);
+     const floors=node('div',undefined,'inline');
+     for(const [index,name] of ['上層','下層','脱出デッキ'].entries()){
+       if(index===2&&!state.gateOpen)continue;
+       floors.append(button(name,()=>{mapFloor=index;drawMap(point(),canvas);},'secondary'));
+     }
+     el.append(floors);
      const snapshot=state.known||[],living=snapshot.filter(p=>p.alive),dead=snapshot.filter(p=>!p.alive);
      el.append(node('p',`生存 ${living.length}人　／　死亡 ${dead.length}人`),node('p','生存者　'+(living.map(p=>p.name).join('、')||'—')),node('p','死亡者　'+(dead.map(p=>p.name).join('、')||'—')),button('閉じる',()=>{modal='';render();}));
    });
@@ -907,7 +929,7 @@ $('lobbyOptions').onclick=()=>{lobbyDetails=!lobbyDetails;render();};
 tapControl('lobbyReady',readyOrStart);
 $('skipTalk').onclick=()=>act('skipTalk');
 $('speech').onclick=()=>{modal=modal==='speak'?'':'speak';render();};
-tapControl('touchMap',()=>{modal=modal==='map'?'':'map';render();});
+tapControl('touchMap',()=>{mapFloor=null;modal=modal==='map'?'':'map';render();});
 renderRooms();render();
 let prev=performance.now(),localView=null,lastEjectionSound=0;
 function playEjectionSound(){

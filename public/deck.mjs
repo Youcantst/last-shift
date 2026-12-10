@@ -1,3 +1,4 @@
+export const maxPlayers=24;
 export const gridSize=.65;
 export const hubRadius=9.4*Math.sqrt(3);
 export const lowerOffset=104;
@@ -14,7 +15,7 @@ export function roomContains(r,x,z){
 }
 export const terminalPoint=r=>localPoint(r,0,-2.55);
 export function hallSpawn(slot,stage=0){
- const p=polar(6.4,(slot%12)*Math.PI/6);
+ const p=polar(6.4,(slot%maxPlayers)*Math.PI*2/maxPlayers);
  if(stage===2){p.x*=.56;p.z*=.58;}
  return {...p,angle:Math.atan2(-p.x,-p.z)};
 }
@@ -203,6 +204,6 @@ function makeDeck(config,id){
 export const stages=layouts.map(makeDeck);
 export const stageAt=id=>stages[id]||stages[0];
 export function roomSeat(slot,r=7.25){
- const p=polar(r,slot*Math.PI/6);
+ const p=polar(r,slot*Math.PI*2/maxPlayers);
  return {...p,angle:Math.atan2(-p.x,-p.z)};
 }

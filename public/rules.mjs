@@ -1,7 +1,7 @@
 import {insideRefuge} from './escape.mjs';
 import {importedSuits,newOriginalSuits} from './avatar-library.mjs';
-import {stages,stageAt,terminalPoint,localPoint} from './deck.mjs';
-export const maxPlayers=12;
+import {stages,stageAt,maxPlayers,terminalPoint,localPoint} from './deck.mjs';
+export {maxPlayers};
 export const suits=[
  {name:'軌道クルー',shell:0xd1dae3,visor:0x264364,shape:0},
  {name:'船外作業員',shell:0xcd7850,visor:0x432c32,shape:1},
@@ -14,8 +14,8 @@ for(const suit of [...importedSuits,...newOriginalSuits])suits[suit.id]=suit;
 const formerSuits={6:1,8:4,9:5,10:2,11:3,13:0};
 export const suitIndex=value=>Number.isInteger(value)?suits[value]?value:formerSuits[value]??0:0;
 export const roles={agent:'エージェント',seer:'シーア',killer:'キラー',impostor:'インポスター'};
-export const colors=['#53dcf7','#f87c72','#b293fb','#65deaa','#f4bf63','#ed89c0','#aabefa','#e3e9f1','#bdc975','#f6a47e','#8bb7bc','#c79594'];
-export const marks=['◆','●','▲','✚','★','■','✦','⬟','◉','✧','◈','◇'];
+export const colors=['#53dcf7','#f87c72','#b293fb','#65deaa','#f4bf63','#ed89c0','#aabefa','#e3e9f1','#bdc975','#f6a47e','#8bb7bc','#c79594','#90dafa','#e9aa79','#c5b7ff','#95e9ba','#efd489','#d68fbe','#bdd1ff','#ffddc3','#b3dc80','#ebb9a0','#9ae0d7','#d2af86'];
+export const marks=['◆','●','▲','✚','★','■','✦','⬟','◉','✧','◈','◇','⬢','⬣','▣','✜','✸','▤','✿','▥','◎','✷','▰','◈'];
 const roomInfo = [
   {name:'配電室', color:0xffbd63, x:-12,z:-16, jobs:['配線接続','電圧調整','蓄電池診断','供給系統同期']},
   {name:'通信室', color:0x63d9ff, x:12,z:-16, jobs:['周波数調整','信号符号照合','アンテナ校正','救難信号送信']},

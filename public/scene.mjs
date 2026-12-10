@@ -9,7 +9,7 @@ import {suits,suitIndex} from './rules.mjs';
 import * as T from 'three';
 import {colors,marks,panel,meetingTableRadius,roomEquipment,rulesAt,taskTarget} from './rules.mjs';
 
-import {stageAt,roomSeat,gridSize,hubRadius,deckOf,lowerOffset} from './deck.mjs';
+import {stageAt,roomSeat,gridSize,hubRadius,deckOf,lowerOffset,maxPlayers} from './deck.mjs';
 
 const world=document.querySelector('#world');
 export function createScene(stageId=0){
@@ -358,6 +358,13 @@ export function createScene(stageId=0){
  gateMarker.material.depthTest=false;gateMarker.material.depthWrite=false;gateMarker.renderOrder=12;scene.add(gateMarker);
  const gateCamera=new T.PerspectiveCamera(66,576/384,.08,195);
  let gatePaint=0;
+ const gateShot=Array.from({length:24},(_,i)=>{
+   const a=i*Math.PI/12,dx=Math.sin(a),dz=Math.cos(a);
+   const start={x:exit.x+dx*3.15,z:exit.z+dz*3.15};
+   const end={x:exit.x+dx*2.4,z:exit.z+dz*2.4};
+   return {start,end};
+ }).find(({start,end})=>canOccupy(start.x,start.z,.20)&&canOccupy(end.x,end.z,.20)&&visible(start,exit))
+   ||{start:{x:exit.x,z:exit.z-2.6},end:{x:exit.x,z:exit.z-2.2}};
  const refugeRoot=new T.Group();refugeRoot.position.x=refuge.x;scene.add(refugeRoot);
  box(13.2,.38,22.8,0x63767b,0,-.19,.5,refugeRoot);
  for(const side of [-1,1]){
@@ -545,8 +552,8 @@ export function createScene(stageId=0){
    wallMat.side=T.BackSide;
    const wall=new T.Mesh(new T.CylinderGeometry(11.9,11.9,4,144,1,true),wallMat);
    wall.position.y=1.95;root.add(wall);
-   for(let i=0;i<12;i++){
-     const p=roomSeat(i);
+   for(let i=0;i<maxPlayers;i++){
+     const p=roomSeat(i,waiting?6:7.25);
      const pad=new T.Mesh(new T.CylinderGeometry(.84,.87,.03,25),mat(waiting?0x8498aa:0x7d9aa3,.18));pad.position.set(p.x,-.072,p.z);root.add(pad);
    }
    return root;
@@ -737,7 +744,7 @@ export function createScene(stageId=0){
    return blend(clip.frames[i][index],clip.frames[Math.min(i+1,clip.frames.length-1)][index],frame-i);
  }
  function flightPath(player,t){
-   const angle=player.slot*Math.PI/6;
+   const angle=player.slot*Math.PI*2/maxPlayers;
    const travel=smooth(.06+player.slot*.013,1,t);
    return {x:Math.sin(angle)*26*travel,y:67*travel*travel,z:-102*travel*travel+Math.cos(angle)*19*travel};
  }
@@ -1233,7 +1240,7 @@ export function createScene(stageId=0){
    if(intro)introScene(state,me,now);
    if(gateOpening){
      const orbit=smooth(0,3650,timeInPhase);
-     camera.position.set(exit.x+blend(2.25,.47,orbit),portal.position.y+blend(1.7,1.5,orbit),exit.z+blend(3.65,3.0,orbit));
+     camera.position.set(blend(gateShot.start.x,gateShot.end.x,orbit),portal.position.y+blend(1.72,1.54,orbit),blend(gateShot.start.z,gateShot.end.z,orbit));
      camera.lookAt(exit.x,portal.position.y+gateHeight,exit.z);
      if(!reducedMotion.matches){
        const surge=smooth(500,750,timeInPhase)*(1-smooth(1040,2310,timeInPhase));
@@ -1262,7 +1269,7 @@ export function createScene(stageId=0){
      }
    }
    if(crawl||gateOpening||departure)rig.visible=false;
-   if(gateSurface.visible&&!crawl&&now-gatePaint>=54&&(gateOpening||camera.position.distanceToSquared(portal.position)<620)){
+   if(gateSurface.visible&&!crawl&&(gateOpening||now-gatePaint>=54)&&(gateOpening||camera.position.distanceToSquared(portal.position)<620)){
      gatePaint=now;
      gateCamera.position.set(refuge.x+clamp((camera.position.x-exit.x)*.53,-2.9,2.9),1.68,-10.4);
      gateCamera.lookAt(refuge.x,1.08,8.9);
