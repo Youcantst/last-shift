@@ -42,7 +42,7 @@ const layouts=[
      [-33,5,5,5,-24,5,1,'ポンプ室'],[32,-4,6,5,22,-4,1,'地下整備庫'],
      [-32,-14,5,4,-24,-14,0,'居住区'],[0,-5,5,5,8,-5,1,'冷却区画']
    ],
-   links:[[-21,-17,-24,-17],[29,21,27,17]],spawn:[0,0],exitSide:1
+   links:[[32,-24,-24,-17,-22],[36,8,-24,13,10]],spawn:[0,0],exitSide:1
  },
  {
    name:'貨物船',detail:'長い荷役デッキとエンジン上の整備通路',tone:0x55534d,wall:0x827a69,roomWall:0x987f62,light:0xffd39d,hub:0xa38b68,
@@ -63,7 +63,7 @@ const layouts=[
      [-15,-21,6,5,-15,-13,1,'冷却ポンプ室'],[32,0,5,5,24,0,1,'予備コンテナ'],
      [14,-17,6,4,14,-9,1,'バッテリー室'],[-13,2,8,6,0,2,1,'機関室']
    ],
-   links:[[-37,-11,-32,-12],[38,8,34,12]],spawn:[0,0],exitSide:1
+   links:[[38,-9,-32,-12,-12],[38,8,-32,12,11]],spawn:[0,0],exitSide:1
  },
  {
    name:'氷原研究基地',detail:'ガラスの観測通路と氷の亀裂を渡る橋',tone:0x627d86,wall:0xd6e1e3,roomWall:0xa2bcc5,light:0xe4faff,hub:0x91afb9,
@@ -83,13 +83,24 @@ const layouts=[
      [24,-16,6,4.5,23,-10,1,'ポンプ研究室'],[-23,7,4,5,-16,5,1,'氷床試料庫'],
      [-37,-7,4,5,-30,-7,1,'掘削電源室'],[31,-3,5,4,23,-3,1,'融水処理室']
    ],
-   links:[[-18,-20,-30,-12],[38,10,30,8]],spawn:[0,0],exitSide:1
+   links:[[31,-12,-30,-12,-8],[38,10,-17,13,10]],spawn:[0,0],exitSide:1
  }
 ];
 
 function makeDeck(config,id){
  const paths=[],regions=[],placements=[],roomEntrances=[],doors=[];
- const floorHeight=(x,z)=>deckOf(x)?-14:id===2&&x>6&&x<23&&Math.abs(z+3)<4?.45:0;
+ const stairStart=65*gridSize,stairEnd=101*gridSize,stairWidth=1.65;
+ const flights=config.links.map((link,i)=>({name:'階段 '+(i?'B':'A'),z:link[4],x0:stairStart,x1:stairEnd,width:stairWidth}));
+ const flightAt=(x,z)=>flights.find(f=>x>=f.x0-gridSize&&x<f.x1+gridSize&&Math.abs(z-f.z)<stairWidth+gridSize);
+ function floorHeight(x,z){
+   if(flightAt(x,z)){
+     const count=Math.round((stairEnd-stairStart)/gridSize);
+     const step=Math.max(0,Math.min(count,Math.floor((x-stairStart+1e-7)/gridSize)));
+     return -14*step/count;
+   }
+   if(deckOf(x))return -14;
+   return id===2&&x>6&&x<23&&Math.abs(z+3)<4?.45:0;
+ }
  function rect(x,z,w,d){
    regions.push({x0:x-w,x1:x+w,z0:z-d,z1:z+d});
  }
@@ -134,11 +145,15 @@ function makeDeck(config,id){
    }
    roomEntrances.push({x:ex,z:ez,angle:angle+Math.PI,width:width*2,depth:.55,room:index});
  }
- const stairs=config.links.flatMap(([x,z,u,v],n)=>{
-   const a={x,z,level:0,name:'階段 '+(n===0?'A':'B'),index:n*2};
-   const b={x:lowerOffset+u,z:v,level:1,name:a.name,index:n*2+1};
-   rect(a.x,a.z,2.5,2.5);rect(b.x,b.z,2.5,2.5);
-   return [{...a,target:b},{...b,target:a}];
+ const stairs=config.links.flatMap(([x,z,u,v,landingZ],n)=>{
+   const lowerX=lowerOffset+u,approach=stairStart-2.3,exit=stairEnd+2.3;
+   passage(x,z,approach,z,1.75);
+   if(z!==landingZ)passage(approach,z,approach,landingZ,1.75);
+   passage(approach,landingZ,exit,landingZ,stairWidth);
+   passage(exit,landingZ,lowerX,landingZ,1.75);
+   if(v!==landingZ)passage(lowerX,landingZ,lowerX,v,1.75);
+   const name=flights[n].name;
+   return [{x:stairStart-.95,z:landingZ,level:0,name},{x:stairEnd+.95,z:landingZ,level:1,name}];
  });
  const isHub=(x,z)=>id===0&&Math.hypot(x,z)<hubRadius;
  const spaces=new Set(), cells=[];
@@ -199,7 +214,7 @@ function makeDeck(config,id){
  }
  const cover=id===1?[-13,-7,7,13].flatMap((x,i)=>[-1,1].map(side=>({x,z:side*(i%2?3.6:4.15),radius:1.04,cargo:true}))):[];
  const surfaceExit=localPoint(placements[3],0,config.exitSide*3.15);
- return {...config,id,placements,deckCells:cells,deckEdges:()=>edges,onDeck,deckHeight:floorHeight,roomAt,paths,cover,roomEntrances,surfaceExit,stairs,isHub};
+ return {...config,id,placements,deckCells:cells,deckEdges:()=>edges,onDeck,deckHeight:floorHeight,roomAt,paths,cover,roomEntrances,surfaceExit,stairs,flights,isHub};
 }
 export const stages=layouts.map(makeDeck);
 export const stageAt=id=>stages[id]||stages[0];

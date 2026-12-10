@@ -18,6 +18,7 @@ export function crossGate(p,exit,now,canOccupy){
    {x:exit.x-1.4,z:exit.z},{x:exit.x+1.4,z:exit.z}
  ].find(p=>canOccupy(p.x,p.z)):refugeArrival;
  if(!destination)return false;
- Object.assign(p,destination,{jumpAt:0,gateCooldown:now+1700});
+ const angle=returning?Math.atan2(destination.x-exit.x,destination.z-exit.z):0;
+ Object.assign(p,destination,{angle,jumpAt:0,gateCooldown:now+1700});
  return true;
 }

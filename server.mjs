@@ -267,14 +267,6 @@ io.on('connection',socket=>{
      }
      return respond(cb,null);
    }
-   if(req.type==='stairs'){
-     if(!running(g))return fail('移動できるのは試合中です');
-     const stair=stageAt(g.stage).stairs[req.index];
-     if(!stair||dist(p,stair)>2.5||!map.visible(p,stair))return fail('階段に近づいてください');
-     const {x,z}=stair.target;
-     Object.assign(p,{x,z,jumpAt:0,input:{x:0,z:0}});
-     emit(g);return respond(cb,null);
-   }
    if(req.type==='move'){
      if(moveAllowed(g)&&Number.isFinite(req.x)&&Number.isFinite(req.z)&&Math.hypot(req.x,req.z)<=1.01){
        if(Number.isFinite(req.angle))p.angle=Math.atan2(Math.sin(req.angle),Math.cos(req.angle));
@@ -445,7 +437,7 @@ setInterval(()=>{
        const x=p.input.x*speed,z=p.input.z*speed;
        if(running(g)){
          map.movePlayer(p,x,z);
-         if(g.gateOpen&&p.alive&&crossGate(p,map.exit,now,map.canOccupy)){p.input={x:0,z:0};emit(g);}
+         if(g.gateOpen&&crossGate(p,map.exit,now,map.canOccupy)){p.input={x:0,z:0};emit(g);}
        }
        else if(Math.hypot(p.x+x,p.z+z)<11.8){p.x+=x;p.z+=z;}
      }

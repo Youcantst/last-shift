@@ -210,18 +210,29 @@ export function createScene(stageId=0){
    const name=label(room.name,'#e3f1ff',false,Math.min(1.22,entry.width));
    name.position.set(0,2.82,.013);recess.add(name);
  }
- for(const stair of stage.stairs){
-   const bottom=elevation(stair.x,stair.z),landing=new T.Group();
-   landing.position.set(stair.x,bottom,stair.z);scene.add(landing);
-   box(2.45,.055,2.37,0x566b6c,0,.025,0,landing);
-   for(let i=0;i<7;i++)box(2.28,.024,.063,i===0||i===6?0xdeb67c:0x789493,0,.054,(i-3)*.27,landing);
-   for(const side of [-1,1]){
-     box(.072,1,.073,0xb2a16f,side*1.19,.51,-.94,landing);
-     box(.072,1,.073,0xb2a16f,side*1.19,.51,.94,landing);
-     box(.072,.073,1.96,0xb2a16f,side*1.19,.98,0,landing);
+ for(const flight of stage.flights){
+   const steps=Math.round((flight.x1-flight.x0)/gridSize),rise=14/steps;
+   for(let i=0;i<steps;i++){
+     const x=flight.x0+(i+.5)*gridSize,top=-i*rise;
+     box(gridSize+.004,rise+.052,flight.width*2+.12,0x58696d,x,top-(rise+.052)/2,flight.z);
+     box(.032,.012,flight.width*2, i%6===0?0xc1a070:0x829291,x+gridSize*.45,top+.006,flight.z);
    }
+   for(const side of [-1,1]){
+     const z=flight.z+side*(flight.width-.06);
+     for(let i=0;i<=steps;i+=4){
+       const x=flight.x0+i*gridSize,top=-i*rise;
+       box(.075,1.02,.075,0x807756,x,top+.51,z);
+       if(i<steps){
+         const run=4*gridSize,drop=4*rise;
+         const rail=box(Math.hypot(run,drop),.058,.064,0xad9565,x+run/2,top+1-drop/2,z);
+         rail.rotation.z=-Math.atan2(drop,run);
+       }
+     }
+   }
+ }
+ for(const stair of stage.stairs){
    const sign=label(stair.name+(stair.level?' ↑ 上層':' ↓ 下層'),'#d5fff4',true,2.05);
-   sign.material.depthTest=true;sign.position.y=2.56;landing.add(sign);
+   sign.material.depthTest=true;sign.position.set(stair.x,elevation(stair.x,stair.z)+2.56,stair.z);scene.add(sign);
  }
  for(const pillar of cover){
    const bottom=elevation(pillar.x,pillar.z);
@@ -1278,8 +1289,20 @@ export function createScene(stageId=0){
    if(crawl||gateOpening||departure)rig.visible=false;
    if(gateSurface.visible&&!crawl&&(gateOpening||now-gatePaint>=54)&&(gateOpening||camera.position.distanceToSquared(portal.position)<620)){
      gatePaint=now;
-     gateCamera.position.set(refuge.x+clamp((camera.position.x-exit.x)*.53,-2.9,2.9),1.68,-10.4);
-     gateCamera.lookAt(refuge.x,1.08,8.9);
+     // The rendered view shares the eye's position relative to the opening, not a fixed view of the deck.
+     const side=camera.position.z>=exit.z?1:-1;
+     const distance=Math.max(.15,Math.abs(camera.position.z-exit.z));
+     const eyeX=refuge.x-side*(camera.position.x-exit.x),eyeY=camera.position.y-portal.position.y;
+     gateCamera.position.set(eyeX,eyeY,refugeReturn.z-distance);
+     gateCamera.lookAt(eyeX,eyeY,refugeReturn.z+1);
+     const clip=distance+.035,ratio=clip/distance,half=gateWidth/2;
+     gateCamera.projectionMatrix.makePerspective((eyeX-refuge.x-half)*ratio,(eyeX-refuge.x+half)*ratio,
+       (gateHeight*2-eyeY)*ratio,-eyeY*ratio,clip,195);
+     gateCamera.projectionMatrixInverse.copy(gateCamera.projectionMatrix).invert();
+     if(side<0){
+       const width=gateView.texture.repeat.x;
+       gateView.texture.repeat.x=-width;gateView.texture.offset.x+=width;
+     }
      gateSurface.visible=false;gateMarker.visible=false;
      renderer.setRenderTarget(gateView);renderer.render(scene,gateCamera);renderer.setRenderTarget(null);
      gateSurface.visible=true;gateMarker.visible=phase==='play';
