@@ -8,20 +8,39 @@ button,select{font:inherit;color:inherit;background:#162432e8;border:1px solid #
 button:hover,button:focus-visible{border-color:#badef2;background:#2d4a5c}
 button:disabled{opacity:.44}
 #score,#map,#health,#med,#loadout,#exit,#status,#crosshair,#scope,#impact,#markers{position:absolute}
-#score{top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:1rem;padding:.48rem .65rem;background:#0a131de3;border:1px solid #83a0b264;border-radius:7px;white-space:nowrap}
-#clock{font:700 1.35rem monospace;min-width:7.6ch;text-align:center}
-.team{display:flex;align-items:center;gap:.36rem;color:#79cfee}.team:last-child{color:#f19d83}
-.team span{display:grid;place-items:center;width:1.6rem;height:1.6rem;border:1px solid currentColor;border-radius:4px;background:#29404a}
-.team:last-child span{background:#513634}.team span.dead{opacity:.35}
+#score{top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:flex-start;gap:7px;white-space:nowrap;pointer-events:none}
+.round{display:grid;grid-template-columns:1.55rem 3.3rem 1.55rem;align-items:center;justify-items:center;height:28px;background:#111c28e8;border-radius:4px;font:700 .94rem monospace;text-shadow:0 1px 3px #10151c}
+#scoreA{color:#81d7f4}#scoreB{color:#ffa58e}
+.team{display:flex;gap:3px;color:#79cfee}.team:last-child{color:#f19d83}
+.team-card{display:grid;justify-items:center;width:clamp(35px,4.4vw,43px);gap:1px}
+.portrait{position:relative;width:100%;height:clamp(22px,3.4vw,37px);background:#192731e8;border-bottom:2px solid currentColor;border-radius:3px;overflow:hidden}
+.team-card img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 35%}
+.team-card small{width:100%;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;overflow-wrap:anywhere;line-height:1.12;text-align:center;color:#f6f8fa;font-size:10px;text-shadow:0 1px 3px #000,0 2px 5px #000}
+.team-card.dead img{opacity:.43;filter:grayscale(1)}
+.team-card.dead .portrait{border-bottom-color:#7d858d}
+.respawn{position:absolute;inset:0;display:grid;place-items:center;color:white;text-shadow:0 1px 4px #000;font:700 .76rem monospace}
 #map{top:12px;right:14px;display:grid;justify-items:end;background:#121d28cc;border-radius:7px;padding:.42rem}
 #minimap{width:min(15vw,158px);height:auto}#mapName{font-size:.7rem;color:#c2d2dc}
 #exit{top:12px;left:14px}
 #status{top:20%;left:50%;transform:translateX(-50%);padding:.58rem .85rem;background:#0d1825c9;border-radius:4px;white-space:nowrap;pointer-events:none}
 #status:empty{display:none}
-#health,#loadout,#med{bottom:max(18px,env(safe-area-inset-bottom));background:#0d1824dc;padding:.55rem .66rem;border:1px solid #7a96a46d;border-radius:6px}
-#health{left:18px;display:grid;gap:.1rem}#hp{font:700 1.68rem monospace}meter{width:7rem;height:.48rem}
-#med{left:50%;transform:translateX(-50%);min-width:7rem;text-align:center}
-#loadout{right:18px;display:grid;justify-items:end;gap:.4rem}#ammo{font:700 1.65rem monospace}#slots{display:flex;gap:.26rem}#slots button{min-width:3.1rem;padding:.4rem}.selected{outline:1px solid #88cbde;background:#284d5a}#cash{color:#f3ce8e}
+#health,#loadout,#med{bottom:max(14px,env(safe-area-inset-bottom))}
+#health{left:max(14px,env(safe-area-inset-left));display:grid;gap:3px;pointer-events:none}
+.vital{display:grid;grid-template-columns:12px clamp(72px,12vw,166px) 2.2ch;align-items:center;gap:6px;height:16px;color:#87d58e}
+.vital.shield{color:#65c8f7}
+.vital svg{width:12px;height:12px;filter:drop-shadow(0 1px 2px #17222a)}
+.vital strong{font:750 .86rem monospace;color:#fff;text-shadow:0 1px 3px #000}
+.vital meter{appearance:none;width:100%;height:7px;overflow:hidden;border-radius:1px;background:#141f2994;box-shadow:0 1px 2px #0008}
+.vital meter::-webkit-meter-bar{background:#141f2994;border:0;border-radius:0}
+.vital meter::-webkit-meter-optimum-value{background:currentColor;border-radius:0}
+.vital meter::-moz-meter-bar{background:currentColor}
+.vital meter{color:inherit}
+#med{left:50%;transform:translateX(-50%);text-align:center;padding:.38rem .54rem;font-size:.8rem}
+#loadout{right:max(14px,env(safe-area-inset-right));display:grid;justify-items:end;gap:3px;text-shadow:0 1px 3px #000}
+#ammo{font:700 1.24rem monospace}#slots{display:flex;gap:3px}
+#slots button{min-width:2.7rem;padding:.25rem .38rem;background:#12212c99;font-size:.75rem}
+#slots .selected{outline:1px solid #88cbde;background:#284d5a}
+#cash{color:#f3ce8e;font-size:.8rem}
 #crosshair{width:15px;height:15px;left:50%;top:50%;transform:translate(-50%,-50%);border:1px solid #dceafbaa;border-radius:2px;pointer-events:none}
 #scope{inset:0;pointer-events:none;background:radial-gradient(circle at center,transparent 0 26vh,#05070a 27vh)}
 #scope:after,#scope:before{content:'';position:absolute;left:50%;top:50%;background:#15181c;transform:translate(-50%,-50%)}
@@ -38,34 +57,20 @@ button:disabled{opacity:.44}
  #health,#loadout,#med{bottom:145px}#loadout{padding:.32rem}#slots button{min-width:2.2rem}#minimap{width:94px}
 }
 @media(max-width:670px){
- #score{gap:.35rem}#clock{font-size:.95rem}.team{gap:.15rem}.team span{width:.9rem;height:1rem;font-size:.65rem}
+ #score{gap:3px}.round{grid-template-columns:1rem 2.8rem 1rem;height:23px;font-size:.77rem}.team{gap:2px}.team-card{width:clamp(17px,4.7vw,26px)}.team-card small{font-size:8px}.portrait{height:22px}
  #exit{font-size:.7rem}#map{top:62px;right:9px}#shop{inset:8px}#shop footer{flex-wrap:wrap}
 }
 
-#health{min-width:216px;padding:.72rem .90rem;gap:.28rem}
-#health span{display:flex;align-items:baseline;justify-content:space-between;gap:1rem}
-#hp,#shield{font:750 1.55rem monospace}
-#health meter{width:100%;height:.63rem}
-.shield{color:#7fd2ff}
-#shieldBar::-webkit-meter-optimum-value{background:#59b9f3}
 #shopBody{min-height:0;display:grid;grid-template-columns:1.05fr .95fr;gap:1rem}
 #shopDetails{display:grid;align-content:start;gap:.5rem;border-left:1px solid #809eb24c;padding-left:1rem;overflow:auto;touch-action:pan-y}
 #shopDetails p{margin:0;line-height:1.7;color:#c7dbe8}
 #shopPreview{background:radial-gradient(ellipse,#4e6677,#202c38 70%);border-radius:7px;cursor:grab}
 #shopPreview canvas{width:100%;height:auto;display:block;touch-action:none}
 #shopBuy{justify-self:start}
-@media(pointer:fine){
- #score{gap:1.2rem;padding:.74rem 1rem}#clock{font-size:1.7rem}
- .team span{width:2rem;height:2rem}
- #loadout,#med{font-size:1.04rem;padding:.69rem .84rem}
- #ammo{font-size:2rem}#slots button{min-width:4rem}
-}
 @media(pointer:coarse){
  #touchActions button{min-height:48px;min-width:58px}
  #touchActions{z-index:3;bottom:max(18px,env(safe-area-inset-bottom));right:max(12px,env(safe-area-inset-right));gap:.45rem}
  #stick{z-index:3;bottom:max(18px,env(safe-area-inset-bottom));left:max(12px,env(safe-area-inset-left))}
  #shop{z-index:4}
- #health{min-width:105px;padding:.4rem;gap:.1rem}
- #health span{font-size:.68rem;gap:.3rem}#hp,#shield{font-size:.92rem}
- #health meter{height:.38rem}
+ .vital{grid-template-columns:10px 56px 2.2ch;gap:4px;height:12px}.vital strong{font-size:.72rem}.vital svg{width:10px;height:10px}.vital meter{height:5px}
 }

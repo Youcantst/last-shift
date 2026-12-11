@@ -29,7 +29,49 @@ function receiver(parent,material,w,h,length,shape){
  const mesh=new T.Mesh(new T.ExtrudeGeometry(p,{depth:length,bevelEnabled:true,bevelSegments:2,bevelSize:.003,bevelThickness:.002}),material);
  mesh.position.z=-length;parent.add(mesh);
 }
+// Pip has its own proportions and a full moving slide. Local forward is -Z.
+function pipModel(){
+ const root=new T.Group(),bolt=new T.Group(),mag=new T.Group(),fore=new T.Group(),shell=new T.Group();
+ const slideMetal=new T.MeshStandardMaterial({color:0xaeb8be,metalness:.47,roughness:.35});
+ const frame=new T.MeshStandardMaterial({color:0x434747,roughness:.65});
+ function profile(parent,material,points,width,bevel=.003){
+   const shape=new T.Shape();
+   for(const [i,[z,y]] of points.entries())shape[i?'lineTo':'moveTo'](-z,y);
+   shape.closePath();
+   const geometry=new T.ExtrudeGeometry(shape,{depth:width,bevelEnabled:true,bevelSize:bevel,bevelThickness:bevel,bevelSegments:2});
+   geometry.rotateY(Math.PI/2);
+   const piece=new T.Mesh(geometry,material);piece.position.x=-width*.5;parent.add(piece);
+ }
+ root.add(bolt,mag,fore,shell);
+ profile(root,frame,[[.022,-.004],[-.164,-.004],[-.176,-.018],[-.158,-.038],[-.054,-.038],[-.041,-.084],[-.011,-.133],[.044,-.126],[.034,-.044],[.056,-.020]],.044);
+ profile(bolt,slideMetal,[[.037,.002],[-.211,.002],[-.234,.012],[-.219,.045],[-.205,.055],[.022,.055],[.040,.042]],.044);
+ profile(root,grip,[[.032,-.048],[-.020,-.048],[-.010,-.125],[.038,-.118]],.048,.002);
+ for(const side of [-1,1]){
+   for(let i=0;i<8;i++){
+     const cut=box(bolt,dark,side*.024,.030,.020-i*.008,.003,.023,.0028);
+     cut.rotation.x=-.21;
+   }
+   for(let row=0;row<4;row++)for(let col=0;col<3;col++){
+     box(root,frame,side*.026,-.064-row*.014,.022-col*.009,.003,.004,.004);
+   }
+   box(bolt,steel,side*.023,.037,-.121,.003,.015,.042);
+ }
+ const muzzle=tube(root,dark,0,.026,-.216,.010,.038,.010,true);
+ ring(bolt,steel,0,.026,-.234,.012,.0026);
+ ring(root,dark,0,-.053,-.073,.030,.004).rotation.y=Math.PI/2;
+ box(root,steel,0,-.041,-.068,.007,.022,.009).rotation.x=-.26;
+ box(mag,steel,.003,-.092,.014,.028,.065,.033);
+ box(mag,grip,.003,-.132,.014,.047,.011,.046);
+ for(const side of [-1,1])box(bolt,dark,side*.013,.061,.021,.009,.019,.020);
+ box(bolt,dark,0,.060,-.207,.009,.015,.015);
+ box(bolt,new T.MeshBasicMaterial({color:0xc9eab8}),0,.063,-.199,.004,.006,.002);
+ const flash=new T.Mesh(new T.IcosahedronGeometry(.045,1),new T.MeshBasicMaterial({color:0xffc17d,transparent:true,opacity:.88}));
+ flash.position.set(0,.026,-.257);flash.scale.z=2.1;flash.visible=false;root.add(flash);
+ shell.visible=false;
+ return {root,bolt,mag,fore,flash,muzzle,opticY:.066,shell,compact:false,pump:false,hand:true,action:'box',pip:true};
+}
 export function weaponModel(w){
+ if(w.id==='Pip')return pipModel();
  const root=new T.Group(),bolt=new T.Group(),mag=new T.Group(),fore=new T.Group(),stock=new T.Group();
  const v=w.variant,hand=w.family==='hg',pump=w.family==='sg',scope=w.family==='sr',compact=w.family==='smg';
  const wBody=(hand?.051:.072)+(v%4)*.006,hBody=(pump?.080:hand?.061:.097)+(v%3)*.009;

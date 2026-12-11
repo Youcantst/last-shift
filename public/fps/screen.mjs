@@ -230,27 +230,58 @@ function sound(id,volume,position){
  }else sample.connect(gain);
  gain.connect(audio.destination);if(id==='step')sample.start(0,.42,.35);else sample.start();
 }
-function arm(){
- const glove=new T.MeshStandardMaterial({color:0x303437,roughness:.94});
- const fabric=new T.MeshStandardMaterial({color:0x444d51,roughness:.91});
- const bundle=new T.Group(),limb=new T.Mesh(new T.CapsuleGeometry(.046,.235,5,12),fabric);
- const palm=new T.Mesh(new T.CapsuleGeometry(.031,.072,4,12),glove);
- palm.rotation.x=Math.PI/2;bundle.add(limb,palm);
- const digits=[];
- for(let i=0;i<4;i++){
-   const finger=new T.Group();finger.position.set(-.024+i*.016,.02,-.032);
-   const tip=new T.Mesh(new T.CapsuleGeometry(.0077,.029,3,8),glove);
-   tip.position.z=-.017;tip.rotation.x=Math.PI/2;finger.add(tip);palm.add(finger);digits.push(finger);
+function arm(side){
+ const glove=new T.MeshStandardMaterial({color:0x283039,roughness:.88});
+ const pads=new T.MeshStandardMaterial({color:0x38414a,roughness:.83});
+ const fabric=new T.MeshStandardMaterial({color:0x444d51,roughness:.94});
+ const bundle=new T.Group(),hand=new T.Group();
+ const limb=new T.Mesh(new T.CylinderGeometry(.038,.064,1,16),fabric);
+ bundle.add(limb,hand);
+ const cuff=new T.Mesh(new T.CylinderGeometry(.040,.045,.033,16),pads);
+ bundle.add(cuff);
+ const wrist=new T.Mesh(new T.CapsuleGeometry(.022,.038,5,14),glove);
+ wrist.rotation.x=Math.PI/2;wrist.position.z=.030;hand.add(wrist);
+ const palm=new T.Mesh(new T.SphereGeometry(1,20,14),glove);
+ palm.scale.set(.031,.025,.042);hand.add(palm);
+ const knuckle=new T.Mesh(new T.SphereGeometry(1,16,10),pads);
+ knuckle.scale.set(.025,.008,.027);knuckle.position.set(0,.021,-.007);hand.add(knuckle);
+ function joint(x,y,z,r,length,parent){
+   const pivot=new T.Group();pivot.position.set(x,y,z);parent.add(pivot);
+   const mesh=new T.Mesh(new T.CapsuleGeometry(r,length,4,10),glove);
+   mesh.position.z=-length*.41;mesh.rotation.x=Math.PI/2;pivot.add(mesh);
+   return pivot;
  }
- return {bundle,limb,palm,digits,fabric};
+ const digits=Array.from({length:4},(_,i)=>{
+   const r=i===3?.007:.008,length=[.022,.025,.023,.019][i];
+   const finger=joint(side*(-.023+i*.015),-.006,-.028,r,length,hand);
+   const tip=joint(0,0,-length,r*.78,length*.68,finger);
+   return {finger,tip};
+ });
+ const thumb=joint(-side*.025,-.009,.010,.010,.026,hand);
+ thumb.rotation.set(-.55,side*.58,side*.25);
+ joint(0,0,-.025,.008,.016,thumb).rotation.x=-.45;
+ return {bundle,limb,cuff,hand,digits,fabric,side};
 }
-const right=arm(),left=arm();gunMount.add(right.bundle,left.bundle);
-function poseArm(a,goal,elbow,grip){
- const spot=new T.Vector3(...goal),origin=new T.Vector3(...elbow);
- a.palm.position.copy(spot);a.limb.position.copy(spot).lerp(origin,.5);
- const direction=spot.clone().sub(origin);
- a.limb.scale.y=direction.length()/.31;a.limb.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),direction.normalize());
- for(let i=0;i<a.digits.length;i++)a.digits[i].rotation.x=grip+(i-1.5)*.12;
+const right=arm(1),left=arm(-1);gunMount.add(right.bundle,left.bundle);
+const up=new T.Vector3(0,1,0),wristSpot=new T.Vector3(),elbowSpot=new T.Vector3(),axis=new T.Vector3();
+function poseArm(a,goal,elbow,grip,pistol=false){
+ a.hand.position.set(...goal);
+ a.hand.rotation.set(pistol?.27:.13,a.side*(pistol?.53:.19),a.side*(pistol?.97:.35));
+ wristSpot.set(0,0,.054).applyEuler(a.hand.rotation).add(a.hand.position);
+ elbowSpot.set(...elbow);
+ axis.copy(wristSpot).sub(elbowSpot);
+ const length=axis.length();
+ axis.normalize();
+ a.limb.position.copy(elbowSpot).lerp(wristSpot,.49);
+ a.limb.scale.y=length;
+ a.limb.quaternion.setFromUnitVectors(up,axis);
+ a.cuff.position.copy(wristSpot).addScaledVector(axis,-.012);
+ a.cuff.quaternion.copy(a.limb.quaternion);
+ for(const [i,{finger,tip}] of a.digits.entries()){
+   const bend=pistol&&a.side===1&&i===0?.40:grip+i*.085;
+   finger.rotation.x=-bend;
+   tip.rotation.x=-bend*.72;
+ }
 }
 function setWeapon(id){
  if(id===held)return;
@@ -288,7 +319,7 @@ function animateGun(now,dt){
  gun.bolt.rotation.z=gun.action==='cylinder'?release*.38:gun.action==='bolt'?charging*.25:0;
  gun.mag.position.set((v%3-1)*.055*release,-(.12+v%4*.038)*release,.035*release);
  gun.mag.rotation.set((v%4-1)*.22*release,0,(v%5-2)*.15*release);
- let leftGoal=[-.041,-.050,-(gun.hand?.051:w.length*.58)];
+ let leftGoal=gun.pip?[-.017,-.098,-.009]:[-.041,-.050,-(gun.hand?.051:w.length*.58)];
  if(gun.pump){
    const base=-w.length*.34-.067;
    const pull=Math.sin(Math.PI*limit((cycle-.20)*1.6,0,1))*.10;
@@ -305,8 +336,8 @@ function animateGun(now,dt){
    else if(charging>.08)leftGoal=[-.025,-.025,-.15+charging*.08];
    else leftGoal=[gun.mag.position.x-.024,-.085+gun.mag.position.y,-w.length*(gun.hand?.12:.37)];
  }
- poseArm(right,[.036,-.11,.01],[.18,-.27,.20],.8);
- poseArm(left,leftGoal,[-.23,-.29,.20],state.me.reload?.62:1.07);
+ poseArm(right,gun.pip?[.026,-.083,.021]:[.036,-.11,.01],[.122,-.25,.22],.86,gun.pip);
+ poseArm(left,leftGoal,[-.175,-.25,.24],state.me.reload?.54:1.02,gun.pip);
  gun.root.visible=$('scope').hidden;left.bundle.visible=right.bundle.visible=$('scope').hidden;
 }
 const limit=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -397,15 +428,30 @@ function radar(){
 function hud(){
  if(!state||!me)return;
  const now=Date.now()+clockOffset,remaining=timer(state.until-now);
- const boardKey=JSON.stringify([state.score,remaining,state.players.map(p=>[p.id,p.hp>0,p.respawn?Math.max(0,Math.ceil((p.respawn-now)/1000)):0])]);
+ $('clock').textContent=remaining;
+ $('scoreA').textContent=state.score.A;
+ $('scoreB').textContent=state.score.B;
+ const board=state.players.map(p=>({...p,revive:!p.hp&&p.respawn?Math.max(0,Math.ceil((p.respawn-now)/1000)):0}));
+ const boardKey=JSON.stringify(board.map(p=>[p.id,p.name,p.team,p.suit,Boolean(p.hp),p.revive]));
  if(boardKey!==displayKey){
- displayKey=boardKey;
- $('clock').textContent=state.score.A+'  '+remaining+'  '+state.score.B;
- for(const side of ['A','B'])$('team'+side).replaceChildren(...state.players.filter(p=>p.team===side).map((p,i)=>{
-   const el=document.createElement('span');el.classList.toggle('dead',!p.hp);
-   el.textContent=p.hp?i+1:p.respawn?Math.max(0,Math.ceil((p.respawn-now)/1000)):'–';
-   el.title=p.name;return el;
- }));
+   displayKey=boardKey;
+   for(const side of ['A','B'])$('team'+side).replaceChildren(...board.filter(p=>p.team===side).map(p=>{
+     const card=document.createElement('div'),portrait=document.createElement('div'),image=document.createElement('img'),name=document.createElement('small');
+     card.className='team-card';card.classList.toggle('dead',!p.hp);
+     card.title=p.name+' · '+(p.hp?'生存':p.revive?'復活まで '+p.revive+'秒':'ダウン');
+     card.setAttribute('aria-label',card.title);
+     portrait.className='portrait';
+     const id=suitIndex(p.suit),suit=suits[id];
+     image.src=suit.variant?'/portraits/'+id+'.png':'/avatar-assets/'+(suit.asset||'original-'+id)+'.png';
+     image.onerror=()=>{image.onerror=null;image.src='/avatar-assets/original-0.png';};
+     image.alt='';
+     portrait.append(image);
+     if(!p.hp){
+       const timer=document.createElement('span');timer.className='respawn';timer.textContent=p.revive||'–';portrait.append(timer);
+     }
+     name.textContent=p.name;card.append(portrait,name);
+     return card;
+   }));
  }
  $('mapName').textContent=arena.name;
  $('status').textContent=state.phase==='connect'?'メンバーの接続を待っています':state.phase==='buy'?'購入時間 · '+remaining:state.phase==='result'?(state.winner?state.winner+'チーム勝利':'引き分け'):!me.hp?'復活まで '+timer(me.respawn-now):'';
