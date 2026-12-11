@@ -67,8 +67,58 @@ function launch(command, args, options) {
   return {child, result};
 }
 
+async function publicLink(tunnel, pattern, local, server) {
+  let buffered = '';
+  let candidate;
+  const announced = new Promise(resolve => { candidate = resolve; });
+  function log(chunk) {
+    process.stdout.write(chunk);
+    buffered = (buffered + chunk.toString()).slice(-8192);
+    const match = buffered.match(pattern);
+    if (match) candidate(match[0]);
+  }
+  tunnel.child.stdout.on('data', log);
+  tunnel.child.stderr.on('data', log);
+  const exited = Promise.race([
+    tunnel.result.then(reason => ({error:'Tunnel stopped: ' + reason})),
+    server.result.then(reason => ({error:'Game server stopped: ' + reason}))
+  ]);
+  const validation = new AbortController();
+  const deadline = AbortSignal.any([abort.signal, validation.signal, AbortSignal.timeout(35000)]);
+  const timeout = new Promise(resolve => {
+    deadline.addEventListener('abort', () => resolve({error:'Timed out waiting for a working public URL.'}), {once:true});
+  });
+  const verified = announced.then(async url => {
+    const handshakePath = '/socket.io/?EIO=4&transport=polling';
+    while (!deadline.aborted) {
+      try {
+        const response = await fetch(url + handshakePath, {
+          signal:AbortSignal.any([deadline, AbortSignal.timeout(3500)]),
+          headers:{Accept:'text/plain'},
+          redirect:'error'
+        });
+        if (response.ok) {
+          if (/^0\{"sid":/.test(await response.text())) return {url};
+        } else {
+          await response.body?.cancel();
+        }
+      } catch {
+        // The relay can announce its URL before it routes traffic.
+      }
+      await wait(900, undefined, {signal:deadline}).catch(() => {});
+    }
+    return {error:'Could not reach the game through the public URL. Local game: ' + local};
+  });
+  const result = await Promise.race([verified, exited, timeout]);
+  validation.abort();
+  if (!result.url) {
+    tunnel.child.kill();
+    if (/429\b/.test(buffered)) return {error:'Cloudflare returned HTTP 429.'};
+  }
+  return {...result, exited};
+}
+
 try {
-  const executable = await cloudflared();
   const port = await freePort();
   const local = 'http://' + loopback + ':' + port;
   // Public sessions never fall back to the legacy shared administrator code.
@@ -90,42 +140,39 @@ try {
   if (serverError) throw new Error(serverError);
   console.log('Local game: ' + local);
   console.log('Waiting for a public HTTPS link. Keep this window open.');
-  const delays = [30000, 60000, 120000];
-  for (let attempt = 0; !stopping; attempt++) {
-    const tunnel = launch(executable, ['tunnel', '--url', local, '--no-autoupdate'], {
-      stdio:['ignore', 'pipe', 'pipe']
-    });
-    let link = '';
-    let buffered = '';
-    let rateLimited = false;
-    function log(chunk) {
-      process.stdout.write(chunk);
-      if (link) return;
-      buffered = (buffered + chunk.toString()).slice(-8192);
-      rateLimited ||= /(?:status(?: code)?[ :]+|HTTP[ /]+)429\b/i.test(buffered);
-      const match = buffered.match(/https:\/\/[a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com\b/i);
-      if (!match) return;
-      link = match[0];
-      console.log('\nShare this link with your friends: ' + link + '\n');
-    }
-    tunnel.child.stdout.on('data', log);
-    tunnel.child.stderr.on('data', log);
-    const exited = await Promise.race([
-      tunnel.result.then(reason => ({source:'Tunnel', reason})),
-      server.result.then(reason => ({source:'Game server', reason}))
-    ]);
-    if (stopping) break;
-    if (exited.source !== 'Tunnel' || link || !rateLimited) {
-      throw new Error(exited.source + ' stopped: ' + exited.reason);
-    }
-    const delay = delays[attempt];
-    if (delay === undefined) {
-      throw new Error('Cloudflare is still limiting new public links (HTTP 429). No public link was issued. Try again later.');
-    }
-    console.log('Cloudflare is limiting new links (HTTP 429). Retrying in ' + delay/1000 + ' seconds...');
-    const stopped = await Promise.race([wait(delay, undefined, {signal:abort.signal}), server.result]);
-    if (!stopping && stopped) throw new Error('Game server stopped: ' + stopped);
+  const options = {stdio:['ignore', 'pipe', 'pipe']};
+  let result;
+  try {
+    const executable = await cloudflared();
+    result = await publicLink(
+      launch(executable, ['tunnel', '--url', local, '--no-autoupdate'], options),
+      /https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/i, local, server
+    );
+  } catch (error) {
+    result = {error:error.message};
   }
+  if (!result.url && !stopping) {
+    console.log(result.error + ' Switching to Pinggy.');
+    const ssh = launch('ssh', [
+      '-T', '-p', '443', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new',
+      '-o', 'ConnectTimeout=12', '-o', 'ExitOnForwardFailure=yes',
+      '-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=3',
+      '-R', '0:' + loopback + ':' + port, 'free.pinggy.io'
+    ], options);
+    result = await publicLink(ssh, /https:\/\/[a-z0-9-]+\.(?:[a-z0-9-]+\.)*pinggy\.(?:link|io)\b/i, local, server);
+    if (result.url) console.log('Pinggy free links expire after 60 minutes.');
+  }
+  if (stopping) process.exitCode = 0;
+  else if (result.url) {
+    console.log('\nShare this link with your friends: ' + result.url + '\n');
+    await result.exited;
+    if (!stopping) throw new Error('The game or public tunnel stopped. Restart to get a new public link.');
+  } else {
+    console.error('No working public link: ' + result.error);
+    console.log('The local game is still running. Press Ctrl+C to stop.');
+    await server.result;
+  }
+
 } catch (error) {
   if (!stopping) {
     console.error(error.message);
