@@ -1,9 +1,10 @@
 import {randomBytes} from 'node:crypto';
-import {maps,move,slideDuration,slideSpeed,heightStep,sampleGround,solidAt,spawn,obstacle,direction,rayBox} from './public/fps/arena.mjs';
+import {maps,move,slideDuration,slideSpeed,movementSpeed,heightStep,sampleGround,solidAt,spawn,obstacle,direction,rayBox} from './public/fps/arena.mjs';
 import {weapons,starter,medPrice} from './public/fps/arsenal.mjs';
 
 const duration=240000,buyTime=20000,targetScore=7;
 const teams=['A','B'];
+let nextProjectile=0;
 const roster=match=>[...match.seats.values()];
 const active=p=>p.socket&&p.hp>0;
 const eye=p=>p.y+(p.crouch||p.slide?1.04:1.59);
@@ -54,12 +55,14 @@ export function attachFps(io){
          hit.respawn=now+Math.round(4000+11000*limit((now-match.started)/duration,0,1));
        }
      }
-     return !hit&&b.left>0&&depth>=through-.0001;
+     const flying=!hit&&b.left>0&&depth>=through-.0001;
+     if(!flying&&b.id)io.to(match.id).emit('fpsBulletStop',{id:b.id,distance:b.travel});
+     return flying;
    });
  }
  function state(match,p,now){
    return {id:match.id,map:match.map,phase:match.phase,now,until:match.until,score:match.score,kills:match.kills,winner:match.winner,finished:match.finished,
-     players:roster(match).filter(q=>q.socket).map(q=>({id:q.id,name:q.name,team:q.team,x:q.x,y:q.y,z:q.z,yaw:q.yaw,hp:q.hp,shield:q.shield,suit:q.suit,respawn:q.respawn,slide:q.slide,slideDirection:q.slide?q.slideDirection:null,crouch:q.crouch})),
+     players:roster(match).filter(q=>q.socket).map(q=>({id:q.id,name:q.name,team:q.team,x:q.x,y:q.y,z:q.z,yaw:q.yaw,hp:q.hp,shield:q.shield,suit:q.suit,respawn:q.respawn,slide:q.slide,slideDirection:q.slide?q.slideDirection:null,crouch:q.crouch,weapon:q.slots[q.slot],aim:q.aim===true,sprint:q.sprint===true&&now-q.inputAt<190,airborne:Math.abs(q.vy||0)>.05||q.y>sampleGround(maps[match.map],q.x,q.z,q.y+.06)+.06})),
      me:{id:p.id,team:p.team,slots:p.slots,slot:p.slot,cash:p.cash,ammo:p.ammo,meds:p.meds,heal:p.heal,reload:p.reload,reloadDuration:p.reloadDuration,shopClosed:p.shopClosed}};
  }
  function close(match){
@@ -94,17 +97,20 @@ export function attachFps(io){
      if(!p||!active(p)||!['buy','fight'].includes(match.phase))return;
      const {x,z,yaw,pitch}=data||{};
      if(![x,z,yaw,pitch].every(Number.isFinite)||Math.hypot(x,z)>1.01)return;
-     Object.assign(p,{input:{x,z},yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch:limit(pitch,-1.5,1.5),aim:data.aim===true,inputAt:Date.now()});
+     Object.assign(p,{input:{x,z},yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch:limit(pitch,-1.5,1.5),aim:data.aim===true,sprint:data.sprint===true,inputAt:Date.now()});
    });
    socket.on('fpsJump',()=>{
      if(live()&&p.y<=sampleGround(maps[match.map],p.x,p.z,p.y+.06)+.04&&!p.slide)p.vy=6.1;
    });
-   socket.on('fpsStance',()=>{
+   socket.on('fpsStance',input=>{
      if(!live())return;
-     const now=Date.now(),speed=Math.hypot(p.input.x,p.input.z);
-     if(now-p.inputAt<210&&speed>.22){
-       if(now<p.slideAfter||p.vy)return;
-       p.slide=now+slideDuration;p.slideAfter=now+1370;p.crouch=false;p.slideDirection={x:p.input.x/speed,z:p.input.z/speed};
+     const now=Date.now(),arena=maps[match.map];
+     const valid=[input?.x,input?.z].every(Number.isFinite)&&Math.hypot(input.x,input.z)<=1.01;
+     const vector=valid?input:now-p.inputAt<210?p.input:{x:0,z:0};
+     const speed=Math.hypot(vector.x,vector.z);
+     if(speed>.22){
+       if(now<p.slideAfter||p.vy>.05||p.y>sampleGround(arena,p.x,p.z,p.y+.06)+.05)return;
+       p.slide=now+slideDuration;p.slideAfter=now+1370;p.crouch=false;p.slideDirection={x:vector.x/speed,z:vector.z/speed};
      }else if(p.crouch){
        if(!solidAt(maps[match.map],p.x,p.y,p.z))p.crouch=false;
      }else p.crouch=true;
@@ -142,12 +148,27 @@ export function attachFps(io){
      if(!p.ammo[w.id]||now-p.lastShot<w.interval)return;
      p.lastShot=now;p.ammo[w.id]--;
      if(typeof aiming==='boolean')p.aim=aiming;
-     const origin=[p.x,eye(p),p.z],arena=maps[match.map],traces=[];
+     if(typeof aiming?.aim==='boolean'&&Number.isFinite(aiming.yaw)&&Number.isFinite(aiming.pitch)){
+       p.aim=aiming.aim;p.yaw=Math.atan2(Math.sin(aiming.yaw),Math.cos(aiming.yaw));p.pitch=limit(aiming.pitch,-1.5,1.5);
+     }
+     const view=[p.x,eye(p),p.z],arena=maps[match.map],traces=[];
+     const forward=direction(p.yaw,p.pitch),right=[Math.cos(p.yaw),0,-Math.sin(p.yaw)];
+     const up=[-Math.sin(p.pitch)*forward[0]/(Math.cos(p.pitch)||1),Math.cos(p.pitch),-Math.sin(p.pitch)*forward[2]/(Math.cos(p.pitch)||1)];
+     const offset=view.map((_,i)=>forward[i]*(.50+w.length)+right[i]*(p.aim?0:.205)-up[i]*(p.aim?.063:.22));
+     const reach=Math.hypot(...offset),fromEye=offset.map(n=>n/reach);
+     const clear=Math.min(reach,Math.max(0,obstacle(arena,view,fromEye)-.018));
+     const origin=view.map((n,i)=>n+fromEye[i]*clear);
+     const aimDistance=Math.max(.10,Math.min(w.range,obstacle(arena,view,forward)));
      for(let i=0;i<w.pellets;i++){
        const r=Math.sqrt(Math.random())*w.spread*(p.aim?.5:1)*(p.slide?1.5:1),angle=Math.random()*Math.PI*2;
-       const vector=direction(p.yaw+Math.cos(angle)*r,p.pitch+Math.sin(angle)*r);
-       match.bullets.push({origin,vector,left:w.range,speed:w.speed,damage:w.damage,pellets:w.pellets,owner:p,team:p.team,travel:0});
-       if(i<4)traces.push({vector,length:Math.min(w.range,obstacle(arena,origin,vector))});
+       const sight=direction(p.yaw+Math.cos(angle)*r,p.pitch+Math.sin(angle)*r);
+       const flight=view.map((n,j)=>n+sight[j]*aimDistance-origin[j]);
+       const length=Math.hypot(...flight);
+       const vector=length>.001?flight.map(n=>n/length):sight;
+       const id=i<4?++nextProjectile:0;
+       const range=clear<reach?0:Math.min(w.range,obstacle(arena,origin,vector));
+       if(range>0)match.bullets.push({id,origin,vector,left:w.range,speed:w.speed,damage:w.damage,pellets:w.pellets,owner:p,team:p.team,travel:0});
+       if(id&&range>0)traces.push({id,vector,length:range});
      }
      io.to(match.id).emit('fpsShot',{id:p.id,weapon:w.id,origin,traces});
    });
@@ -177,7 +198,7 @@ export function attachFps(io){
            if(solidAt(arena,p.x,p.y,p.z))p.crouch=true;
          }
          const sliding=p.slide>now,vector=sliding?p.slideDirection:now-p.inputAt<190?p.input:{x:0,z:0};
-         const speed=sliding?slideSpeed(p.slide-now):p.heal?2.7:p.crouch?2.35:5;
+         const speed=sliding?slideSpeed(p.slide-now):movementSpeed(p.heal,p.crouch,p.sprint,p.aim);
          move(arena,p,vector.x*speed*dt,vector.z*speed*dt,match.phase==='buy');heightStep(arena,p,dt);
          if(p.heal&&now>=p.heal){p.meds--;p.hp=Math.min(100,p.hp+70);p.heal=0;}
          if(p.reload&&now>=p.reload){const w=p.slots[p.slot];p.ammo[w]=weapons[w].magazine;p.reload=0;}

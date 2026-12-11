@@ -158,8 +158,8 @@ export function createRig(frame){
      }
    }
  }
- function plantFeet(enabled,dt){
-   const correction=enabled&&Number.isFinite(neutralFoot)?T.MathUtils.clamp(neutralFoot-lowestFoot(),-.20,.20):0;
+ function plantFeet(enabled,dt,maxOffset=.20){
+   const correction=enabled&&Number.isFinite(neutralFoot)?T.MathUtils.clamp(neutralFoot-lowestFoot(),-maxOffset,maxOffset):0;
    floorOffset=T.MathUtils.lerp(floorOffset,correction,Math.min(1,dt*18));
    frame.position.y=floorOffset;
  }

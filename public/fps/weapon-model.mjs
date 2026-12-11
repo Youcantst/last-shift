@@ -1,9 +1,17 @@
 import * as T from 'three';
 
-const metal=c=>new T.MeshStandardMaterial({color:c,roughness:.39,metalness:.66});
+const metal=c=>new T.MeshStandardMaterial({color:c,roughness:.39,metalness:.77});
 const steel=metal(0x545c66),dark=metal(0x252a30),trim=metal(0x928d7e);
 const grip=new T.MeshStandardMaterial({color:0x24282a,roughness:.91});
-const wood=new T.MeshStandardMaterial({color:0x795039,roughness:.63});
+const grainPixels=new Uint8Array(64*64*4);
+for(let y=0;y<64;y++)for(let x=0;x<64;x++){
+ const line=Math.sin(x*.84+1.5*Math.sin(y*.13+x*.31))*.15+Math.sin(x*2.9+y*.11)*.07;
+ const glow=.83+line;
+ grainPixels.set([Math.round(154*glow),Math.round(96*glow),Math.round(57*glow),255],(y*64+x)*4);
+}
+const grain=new T.DataTexture(grainPixels,64,64);
+grain.colorSpace=T.SRGBColorSpace;grain.magFilter=T.LinearFilter;grain.needsUpdate=true;
+const wood=new T.MeshStandardMaterial({color:0xe6c5a8,map:grain,roughness:.63});
 const brass=metal(0xa48045);
 const polymer=new T.MeshStandardMaterial({color:0x60594d,roughness:.83});
 const glass=new T.MeshStandardMaterial({color:0x67b2bc,roughness:.12,metalness:.18,transparent:true,opacity:.24,depthWrite:false});
@@ -20,13 +28,13 @@ function ring(parent,material,x,y,z,r,w){
  mesh.position.set(x,y,z);parent.add(mesh);return mesh;
 }
 function receiver(parent,material,w,h,length,shape){
- const bevel=.014+shape*.001,p=new T.Shape();
+ const bevel=Math.min(w,h)*(.14+shape*.014),p=new T.Shape();
  p.moveTo(-w/2+bevel,-h/2);
  p.lineTo(w/2-bevel,-h/2);p.lineTo(w/2,-h/2+bevel);
  p.lineTo(w/2,h/2-bevel);p.lineTo(w/2-bevel,h/2);
  p.lineTo(-w/2+bevel,h/2);p.lineTo(-w/2,h/2-bevel);
  p.lineTo(-w/2,-h/2+bevel);p.closePath();
- const mesh=new T.Mesh(new T.ExtrudeGeometry(p,{depth:length,bevelEnabled:true,bevelSegments:2,bevelSize:.003,bevelThickness:.002}),material);
+ const mesh=new T.Mesh(new T.ExtrudeGeometry(p,{depth:length,bevelEnabled:true,bevelSegments:3,bevelSize:.0045,bevelThickness:.002}),material);
  mesh.position.z=-length;parent.add(mesh);
 }
 // Pip has its own proportions and a full moving slide. Local forward is -Z.
@@ -105,7 +113,12 @@ export function weaponModel(w){
  handleMesh.rotation.x=-.22-v%4*.04;
  if(!hand){
    const depth=.115+(v%5)*.014;
-   if(v%3===1){
+   if(pump&&v%3===0){
+     const shoulder=new T.Mesh(new T.CapsuleGeometry(.039,depth*.87,8,20),wood);
+     shoulder.scale.set(.85,1,1.35);shoulder.rotation.set(Math.PI/2-.18,0,0);
+     shoulder.position.set(0,-.018,depth*.51);stock.add(shoulder);
+     stock.position.z=0;
+   }else if(v%3===1){
      for(const x of [-1,1])box(stock,trim,x*.024,-.021,depth*.65,.013,.019,depth);
      box(stock,handle,0,.015,depth*.91,.055,.016,depth*.57);
    }else if(v%3===2){
@@ -113,8 +126,8 @@ export function weaponModel(w){
      box(stock,finish,0,-.038,depth*.68,.04,.024,depth*.8).rotation.x=-.28;
      box(stock,handle,0,-.004,depth*.99,.044,.079,.026);
    }else receiver(stock,handle,.064,.068,depth*.92,v);
-   stock.position.z=v%3===0?depth:0;
-   box(stock,grip,0,-.023,v%3===0?depth*.12:depth*1.22,.075,.104,.024+(v%3)*.008);
+   stock.position.z=v%3===0&&!pump?depth:0;
+   box(stock,grip,0,-.023,v%3===0&&!pump?depth*.12:depth*1.22,.075,.104,.024+(v%3)*.008);
  }
  const magazine=box(mag,finish,0,-.085,-receiverLength*(hand?.16:.71),hand?.039:.051,hand?.09:.114+(v%5)*.011,.052+(v%3)*.014);
  magazine.rotation.x=(v%5-2)*.11;
@@ -138,8 +151,10 @@ export function weaponModel(w){
    const start=-receiverLength-.067;
    fore.position.z=start;
    tube(root,steel,0,-.036,-(receiverLength+barrel)*.5,.017,(barrel-receiverLength)*.84);
-   box(fore,handle,0,-.026,0,.078+(v%3)*.009,.068,.134+(v%4)*.036);
-   for(let j=0;j<6+v;j++)box(fore,trim,0,-.060,-.062+j*.014,.063,.006,.007);
+   const foreLength=.155+(v%4)*.024, radius=.033+(v%3)*.003;
+   const pumpGrip=new T.Mesh(new T.CapsuleGeometry(radius,foreLength-radius*2,8,24),v%3===1?handle:wood);
+   pumpGrip.rotation.x=Math.PI/2;pumpGrip.position.y=-.026;fore.add(pumpGrip);
+   for(let j=0;j<7+v;j++)ring(fore,handle,0,-.026,foreLength*((j+1)/(9+v)-.5),radius-.001,.0015);
  }else if(!hand){
    const length=(barrel-receiverLength)*.73;
    box(fore,finish,0,.005,-receiverLength-length*.48,wBody*.93,hBody*.68,length);

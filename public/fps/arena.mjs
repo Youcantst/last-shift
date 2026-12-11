@@ -146,3 +146,5 @@ export function obstacle(arena,origin,vector){
  }
  return closest;
 }
+
+export const movementSpeed=(heal,crouch,sprint,aim)=>heal?2.7:crouch?2.35:sprint&&!aim?7.6:5;

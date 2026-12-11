@@ -2,7 +2,7 @@ const families=[
  ['ar','アサルト',[[ 'Aster',200,29,129,30,.72,1.78],['Bastion',245,31,154,25,.80,2.05],['Kite',270,26,104,33,.62,1.6],['Rill',285,33,186,21,.83,1.92],['Talon',300,31,132,26,.71,1.83],['Verge',310,29,119,32,.68,2.08],['Mesa',325,35,189,20,.88,2.13],['Osprey',340,28,101,34,.66,1.96],['Forge',355,34,159,24,.79,2.18],['Strata',370,32,127,27,.76,1.73],['Cinder',385,37,205,19,.91,2.11],['Meridian',400,34,143,28,.84,1.88]]],
  ['sg','ショットガン',[['Mallet',500,13,810,5,.75,2.55],['Tern',525,11,630,6,.65,2.75],['Rook',550,12,710,5,.70,2.38],['Quarry',575,15,970,4,.84,2.9],['Sable',610,12,565,7,.67,2.56],['Furnace',660,14,795,6,.82,2.8],['Breakwater',700,16,940,5,.90,3.04]]],
  ['sr','スナイパー',[['Lynx',400,67,780,6,.92,2.35],['Glacier',510,84,1050,5,1.03,2.6],['Palisade',660,95,1240,4,1.18,2.82],['Vesper',800,105,1450,4,1.26,3.18]]],
- ['hg','ハンドガン',[['Pip',0,18,340,9,.25,1.25],['Flint',80,22,345,10,.29,1.21],['Dart',105,20,245,14,.27,1.46],['Reed',130,25,370,11,.32,1.37],['Onyx',150,33,490,7,.34,1.66],['Sparrow',175,24,265,13,.31,1.55],['Tusk',195,42,590,6,.38,1.94]]],
+ ['hg','ハンドガン',[['Pip',0,18,170,9,.25,1.25],['Flint',80,22,345,10,.29,1.21],['Dart',105,20,245,14,.27,1.46],['Reed',130,25,370,11,.32,1.37],['Onyx',150,33,490,7,.34,1.66],['Sparrow',175,24,265,13,.31,1.55],['Tusk',195,42,590,6,.38,1.94]]],
  ['smg','SMG',[['Wren',200,18,90,25,.42,1.42],['Hush',220,17,83,29,.38,1.51],['Vine',240,20,102,24,.46,1.47],['Pulse',260,16,73,33,.40,1.69],['Rush',285,21,109,26,.49,1.61],['Latch',310,19,85,31,.44,1.8],['Midge',330,22,116,25,.52,1.56],['Switchback',350,20,89,32,.48,1.71]]]
 ];
 export const starter='Pip',medPrice=100;
@@ -10,6 +10,6 @@ export const groups=families.map(([family,label])=>({family,label}));
 export const weapons=Object.fromEntries(families.flatMap(([family,,rows])=>rows.map(([id,price,damage,interval,magazine,length,reload],variant)=>{
  const handgun=family==='hg',shotgun=family==='sg',sniper=family==='sr';
  return [id,{id,price,damage,interval,magazine,length,reload:reload*1000,family,variant,pellets:shotgun?9:1,
-   range:shotgun?30:handgun?70:sniper?160:95,speed:shotgun?112:sniper?250:handgun?125:family==='smg'?137:179,
-   spread:shotgun?.082:sniper?.004:family==='smg'?.024:.012,auto:family==='ar'||family==='smg'||shotgun&&variant===4}];
+   range:shotgun?30:handgun?70:sniper?160:95,speed:shotgun?82:sniper?205:handgun?94:family==='smg'?106:144,
+   spread:shotgun?.082:sniper?.004:family==='smg'?.024:.012,auto:id===starter||family==='ar'||family==='smg'||shotgun&&variant===4}];
 })));
