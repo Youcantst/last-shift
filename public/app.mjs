@@ -1,7 +1,7 @@
 import {createPartyMenu} from './party-menu.mjs';
 import {counterDuration} from './counter.mjs';
 import {crossGate,departureTime,insideRefuge,launchButton,openingTime} from './escape.mjs';
-import {ejectionForStage} from './ejection.mjs';
+import {ejectionForStage,meetingShotTiming} from './ejection.mjs';
 import {jumpDuration} from './jump.mjs';
 import {adminPanel} from './admin-panel.mjs';
 import {createVoice} from './voice.mjs';
@@ -717,6 +717,9 @@ function renderResult(){
  const c=state.cinema, now=clock();
  if(c.type==='skip'){pane('skip',el=>{el.append(heading('追放なし'),node('p','投票の結果、今回は追放されませんでした。'));});return;}
  const elapsed=now-c.at,target=state.players.find(p=>p.id===c.target);
+ if(c.escaped&&elapsed>=ejectionForStage(state.stage).escapeAt){
+   pane('ejectEscape',el=>el.append(heading((target?.name||'プレイヤー')+'が追放から脱出')));return;
+ }
  if(elapsed<2250||!c.role){overlay.hidden=true;modeKey='';return;}
  pane('ejectRole',el=>el.append(heading(`${target.name}は${roles[c.role]}`)));
 
@@ -811,7 +814,8 @@ function render(){
  document.body.classList.toggle('party-lobby',inLobby||!state);
  if(state&&!inLobby)partyMenu.close();
  $('onlineOpen').hidden=!!state&&!inLobby;
- $('meetingBar').hidden=phase!=='talk';
+ const meetingCut=['talk','vote'].includes(phase)&&state?.meetingShot?.until>clock();
+ $('meetingBar').hidden=phase!=='talk'||meetingCut;
  const cinematicTiming=phase==='result'&&state.cinema?.type==='eject'&&state.cinema.style==='cargo'?ejectionForStage(state.stage):null;
  const elapsed=cinematicTiming?clock()-state.cinema.at:0;
  const cargoTimer=cinematicTiming&&elapsed>=cinematicTiming.timerAt&&elapsed<cinematicTiming.burstAt;
@@ -837,6 +841,7 @@ function render(){
    }
  }
  else if(revealing())roleIntro();
+ else if(meetingCut){overlay.hidden=true;modeKey='';}
  else if(state?.phase==='talk')renderTalk();
  else if(state?.phase==='vote')renderVote();
  else if(state?.phase==='result')renderResult();
@@ -908,9 +913,10 @@ tapControl('touchMap',()=>{mapFloor=null;modal=modal==='map'?'':'map';render();}
 render();
 let prev=performance.now(),localView=null,lastEjectionSound=0;
 function playEjectionSound(){
- const c=state?.phase==='result'&&state.cinema;
- if(c?.type!=='eject'||lastEjectionSound===c.at)return;
- const timing=ejectionForStage(state.stage),eventAt=timing.fireAt||timing.burstAt;
+ const c=state?.phase==='result'?state.cinema:state?.meetingShot;
+ if(!c?.at||lastEjectionSound===c.at)return;
+ const timing=c.type==='eject'?ejectionForStage(state.stage):{fireAt:meetingShotTiming.hit};
+ const eventAt=timing.fireAt||timing.burstAt;
  if(!eventAt)return;
  const age=clock()-c.at-eventAt;
  if(age<0)return;

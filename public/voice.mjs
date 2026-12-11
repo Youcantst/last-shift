@@ -161,7 +161,7 @@ export function createVoice(socket,{meter,status}){
      wire(peer);
      const a=meeting?roomSeat(self.seat??self.slot):self.ghost||self;
      const b=meeting?roomSeat(player.seat??player.slot):player.ghost||player;
-     const audible=heard&&(!self.alive||player.alive||meeting)&&state.phase!=='flight'&&state.phase!=='arrival';
+     const audible=heard&&(meeting?player.alive:!self.alive||player.alive)&&state.phase!=='flight'&&state.phase!=='arrival';
      const wall=state.phase==='play'&&!map.visible(a,b)?.3:1;
      const gain=audible?proximityVolume(Math.hypot(a.x-b.x,a.z-b.z),meeting?16:14)*wall:0;
      peer.volume=gain;
