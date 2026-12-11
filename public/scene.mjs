@@ -570,6 +570,21 @@ export function createScene(stageId=0){
    }
    return root;
  }
+ const lobbyY=153,lobbyStage=new T.Group();
+ lobbyStage.position.y=lobbyY;scene.add(lobbyStage);
+ box(48,.3,36,0x28527a,0,-.15,-4,lobbyStage);
+ box(58,20,.3,0x173d6a,0,8,-20,lobbyStage,.1);
+ for(let x=-22;x<=22;x+=2)box(.015,.006,35,0x4a739b,x,.003,-4,lobbyStage,.18);
+ for(let z=-21;z<14;z+=2)box(48,.006,.015,0x4a739b,0,.003,z,lobbyStage,.18);
+ const lobbyPositions=[
+   {x:-2.2,z:1.8},{x:-5.5,z:.05},{x:1.1,z:.05},{x:4.4,z:-1.6},
+   ...Array.from({length:11},(_,i)=>({x:(i<5?i-2:i-7.5)*2.45,z:i<5?-4.5:-7.7})),
+   ...Array.from({length:9},(_,i)=>({x:(i%5-2)*2.55,z:i<5?-10.8:-13.35}))
+ ];
+ const lobbyPads=lobbyPositions.slice(0,15).map(({x,z})=>{
+   const pad=new T.Mesh(new T.CylinderGeometry(1.03,1.13,.25,48),new T.MeshStandardMaterial({color:0xc9d7e5,metalness:.57,roughness:.29}));
+   pad.position.set(x,.124,z);lobbyStage.add(pad);return pad;
+ });
  const bay=roundRoom(bayY,0x778a99,true);
  const baySign=label('出発デッキ  /  LAST SHIFT','#c9eeff',false,5.1);
  baySign.position.set(0,2.8,-11.73);bay.add(baySign);
@@ -764,6 +779,7 @@ export function createScene(stageId=0){
    const now=Math.max(lastSceneTime,Date.now()+offset);
    lastSceneTime=now;
    const phase=state?.phase;
+   const socialLobby=phase==='lobby';
    const waiting=['lobby','mapVote','countdown'].includes(phase),flight=phase==='flight',report=phase==='report';
    const councilMode=['talk','vote','result'].includes(phase);
    const play=!!state, intro=phase==='play'&&state.introUntil>now;
@@ -805,7 +821,15 @@ export function createScene(stageId=0){
    }
    const carriers=new Set(state?.tasks?.map(task=>task.carrier));
 
-   const rendered=(state?.players||[]).map(q=>{
+   const lobbyOrder=socialLobby?[...state.players].sort((a,b)=>Number(b.id===state.me.id)-Number(a.id===state.me.id)||a.slot-b.slot):[];
+   lobbyStage.visible=socialLobby;
+   lobbyPads.forEach((pad,i)=>{pad.visible=i<Math.max(4,lobbyOrder.length);});
+   const rendered=(socialLobby?lobbyOrder:state?.players||[]).map((q,i)=>{
+     if(socialLobby){
+       const p=lobbyPositions[i];
+       const status=q.id===state.host?'  ◆':q.ready?'  ✓':'';
+       return {...q,...p,name:q.name+status,lobbyPad:i<15,angle:0,alive:true,moving:false,ghost:null};
+     }
      if(report)return {...q,x:1.03,z:.22,angle:-Math.PI/2,alive:true,body:false,ghost:null};
      if(councilMode){
        const pos=roomSeat(q.seat??q.slot),target=ejection?.target===q.id;
@@ -820,12 +844,12 @@ export function createScene(stageId=0){
    const cinematic=animated&&(cut.attacker===me?.id||cut.target===me?.id);
    const dark=phase==='play'&&state.blackout>now;
    const obscure=dark&&state.me.role!=='impostor'&&me.alive;
-   bay.visible=waiting||flight;council.visible=councilMode&&!icy&&!cargo;reportStage.visible=report;streak.visible=flight;space.visible=flight||councilMode&&!icy&&!cargo;
+   bay.visible=waiting&&!socialLobby||flight;council.visible=councilMode&&!icy&&!cargo;reportStage.visible=report;streak.visible=flight;space.visible=flight||councilMode&&!icy&&!cargo;
    ceiling.visible=!!play&&!waiting&&!flight&&!councilMode&&!report;arc.visible=false;
    rig.visible=!!(play&&me.alive&&!thirdPerson&&!cinematic&&!intro&&phase==='play');
    for(const p of props)p.root.visible=!play;
    const lift=flight?Math.min(1,timeInPhase/6000):0;
-   const sceneHeight=(x,z)=>report?104:councilMode?councilY:waiting||flight?bayY:elevation(x,z);
+   const sceneHeight=(x,z)=>socialLobby?lobbyY:report?104:councilMode?councilY:waiting||flight?bayY:elevation(x,z);
    if(play){
      const spectators=rendered.filter(q=>q.ghost).map(q=>({...q,...q.ghost,id:q.id+'/ghost',sourceId:q.id,body:false,alive:true,isGhost:true}));
      const castPlayers=[...rendered,...spectators];
@@ -838,13 +862,13 @@ export function createScene(stageId=0){
      const victim=animated?rendered.find(p=>p.id===cut.target):null;
      for(const q of castPlayers){
        let p=scenePlayers.get(q.id);
-       if(!p||p.name!==q.name){if(p)dispose(p);p=character(q.slot,q.name,false,q.suit);p.root.position.set(q.x,sceneHeight(q.x,q.z),q.z);p.stride=0;p.weight=0;p.run=0;if(q.isGhost)spectral(p);scenePlayers.set(q.id,p);}
+       if(!p||p.name!==q.name||p.style!==suitIndex(q.suit)){if(p)dispose(p);p=character(q.slot,q.name,false,q.suit);p.root.position.set(q.x,sceneHeight(q.x,q.z),q.z);p.stride=0;p.weight=0;p.run=0;if(q.isGhost)spectral(p);scenePlayers.set(q.id,p);}
        const jumpAge=(waiting||phase==='play')&&q.alive?now-(q.jumpAt||0):Infinity;
        const airborne=jumpAge>=0&&jumpAge<jumpDuration;
        const jumpClip=jumpAge<130?motion.takeoff:jumpAge<545?motion.air:motion.land;
        const jumpProgress=jumpAge<130?jumpAge/130:jumpAge<545?(jumpAge-130)/415:(jumpAge-545)/(jumpDuration-545);
        const jumpMix=airborne?Math.min(1,jumpAge/75,(jumpDuration-jumpAge)/100):0;
-       let base=sceneHeight(q.x,q.z)+jumpHeight(jumpAge);
+       let base=sceneHeight(q.x,q.z)+jumpHeight(jumpAge)+(q.lobbyPad?.25:0);
        if(q.isGhost)base+=.30+Math.sin(ts*.0025+q.slot)*.085;
        const launch=flight?flightPath(q,lift):null;
        if(launch)base+=launch.y;
@@ -902,6 +926,7 @@ export function createScene(stageId=0){
        }
        p.root.visible=report?q.sourceId===state.report.id||q.id===state.report.id:
          (q.alive||q.body)&&(!obscure||q===me)&&(flight||councilMode||q!==me||!me.alive||cinematic||thirdPerson)&&(councilMode||q.sourceId!==me.id||thirdPerson&&!cinematic);
+       if(socialLobby)p.root.visible=true;
        if(departure)p.root.visible=q.id===state.escapeBy?.id;
        if(q.ventMotion&&!q.ventMotion.arrived&&grateAge>=690)p.root.visible=false;
        if(icy)p.root.visible=q.id===ejection.target||q.id===ejection.kicker&&shotAge<1120;
@@ -932,7 +957,7 @@ export function createScene(stageId=0){
        p.banana.visible=bananas&&q.alive&&!strike&&!q.isGhost;
        p.suit.visible=!p.banana.visible&&!energyCorpse;
        p.tag.position.y=q.alive?2.5:.68;
-       p.tag.visible=!report&&!flight&&!ejection&&!obscure&&!bananas&&q!==me&&q.sourceId!==state.me.id&&(q.alive||(q.body&&Math.hypot(q.x-viewPoint.x,q.z-viewPoint.z)<3))&&(waiting||councilMode||visible(viewPoint,q));
+       p.tag.visible=!report&&!flight&&!ejection&&!obscure&&!bananas&&(socialLobby||q!==me)&&q.sourceId!==state.me.id&&(q.alive||(q.body&&Math.hypot(q.x-viewPoint.x,q.z-viewPoint.z)<3))&&(waiting||councilMode||visible(viewPoint,q));
        p.outline.visible=!!(state.admin?.wall&&phase==='play'&&q.alive&&!q.ally&&q.id!==state.me.id);
        p.speech.visible=p.tag.visible&&q.alive&&speaking.has(q.sourceId||q.id);
        p.speech.position.y=p.tag.position.y+.30;
@@ -1256,7 +1281,10 @@ export function createScene(stageId=0){
    }
    revealStage.visible=intro;
    if(intro)introScene(state,me,now);
-   if(gateOpening){
+   if(socialLobby){
+     const wide=Math.max(.84,Math.min(1.5,1.25/camera.aspect));
+     camera.position.set(-1.7,lobbyY+5.6,15.3*wide);camera.lookAt(.25,lobbyY+1.4,-3.1);
+   }else if(gateOpening){
      const orbit=smooth(0,3650,timeInPhase);
      camera.position.set(blend(gateShot.start.x,gateShot.end.x,orbit),portal.position.y+blend(1.72,1.54,orbit),blend(gateShot.start.z,gateShot.end.z,orbit));
      camera.lookAt(exit.x,portal.position.y+gateHeight,exit.z);

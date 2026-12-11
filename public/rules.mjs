@@ -120,6 +120,7 @@ export function taskCountForPlayers(count){
  return Math.round(Math.max(1,Math.min(maxPlayers,count))*10/3);
 }
 export const jobs=maps[0].tasks.map(t=>t.name);
+export const taskInteractionRange=2.45;
 export const taskTarget=(task,progress)=>progress.dropped||task.points[progress.step];
 export function newTasks(count=23){return Array.from({length:count},()=>({step:0,done:false,carrier:null,dropped:null}));}
 export function dropTask(state,player){

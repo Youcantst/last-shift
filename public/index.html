@@ -8,27 +8,50 @@
 <header id="top"><div class="brand"><span class="logo">◈</span> LAST SHIFT</div><div class="top-actions"><button id="modeSwitch" class="secondary" type="button">モード切替</button><button class="secondary" id="touchToggle" type="button" aria-pressed="false">スマホ操作</button><span class="live"><i></i><span id="connection">接続中</span></span></div></header>
 <dialog id="modeList" class="panel dialog"><h2>モード選択</h2><form method="dialog"><button class="secondary">LAST SHIFT</button> <a href="/build-lab/">STREETLINE · チーム戦</a><p><button disabled>GILLA</button> <small>ゲームデータ未接続</small></p></form></dialog>
 <form id="nearbyChatForm" class="panel chat-compose" hidden><input id="nearbyMessage" maxlength="100" aria-label="近接チャット" placeholder="近くの人にメッセージ"><button class="primary">送信</button><button id="closeNearbyChat" class="secondary" type="button" aria-label="チャットを閉じる">閉じる</button></form>
-<main id="front" class="front">
-<section class="hero"><div class="eyebrow"><span></span> 軌道基地・ソーシャル推理</div><h1>LAST<br><em>SHIFT<span>.</span></em></h1><p>誰を信じて、この基地を出る？</p><div class="spec">◈ 最大24人 <b></b> 3Dオンライン</div></section>
-<section class="panel menu" aria-label="ルーム選択">
-<div class="tabs"><button data-tab="list" class="active">部屋一覧</button><button data-tab="create">部屋を作る</button></div>
-<label class="field">プレイヤー名<input id="name" maxlength="16" placeholder="名前を入力" autocomplete="nickname"></label>
-<label class="field">キャラクター<select id="suit"></select></label><div id="avatarCards" class="avatarCards" aria-label="キャラクターの顔と名前"></div>
-<div id="listTab"><div class="sectionline"><strong>公開ルーム</strong><span id="roomCount"></span></div><div id="roomList"></div>
-<form id="join"><label for="code">招待コード</label><div class="inline"><input id="code" maxlength="6" placeholder="6文字のコード" autocomplete="off"><button class="secondary">参加</button></div></form></div>
-<form id="create" hidden><label class="field">部屋名<input id="title" maxlength="30" placeholder="基地の名前（任意）"></label>
-<div class="inputrow"><label class="field">公開設定<select id="visibility"><option value="open">公開</option><option value="private">非公開</option></select></label><label class="field">インポスター<select id="impostors"><option>1</option><option>2</option></select></label></div>
-<button class="primary wide">ルームを作成 <span>↗</span></button></form>
-<label class="field" for="practiceStage">フリーモードのステージ<select id="practiceStage"></select></label>
-<button id="freeStart" class="secondary wide" type="button">フリーモード <span>↗</span></button><div id="frontError" class="error" role="status"></div></section>
+<main id="front" class="party-left">
+ <form id="create" class="party-setup">
+  <label class="field">プレイヤー名<input id="name" maxlength="16" placeholder="名前を入力" autocomplete="nickname"></label>
+  <button id="nameSave" type="button" class="secondary">名前を保存</button>
+  <button id="skinOpen" type="button" class="secondary">スキン選択</button>
+  <button class="primary wide">パーティーを作成</button>
+ </form>
+ <div class="practice-controls"><label class="field">フリーモードのステージ<select id="practiceStage"></select></label>
+ <button id="freeStart" class="secondary wide" type="button">フリーモード</button></div>
+ <div id="frontError" class="error" role="status"></div>
 </main>
-<section id="lobby" class="center" hidden><div class="panel lobby"><div class="eyebrow" id="privacy"></div><h2 id="roomTitle"></h2>
-<div class="roomcode"><span id="roomCode"></span><button id="invite" class="secondary">招待リンクをコピー</button></div>
-<div class="sectionline"><strong>参加プレイヤー</strong><span id="capacity"></span></div><div id="roster"></div>
-<form id="rename" class="inline"><input aria-label="新しい名前" maxlength="16" placeholder="新しい名前"><button class="secondary">名前を変更</button></form>
-<div class="lobbyfooter"><button id="leave" class="secondary">退出</button><label id="hostSettings">インポスター <select id="hostImp"><option>1</option><option>2</option></select></label><button id="ready" class="primary"></button></div>
-<div id="lobbyError" class="error" role="status"></div></div></section>
-<aside id="waitingBar" hidden><strong id="waitingName"></strong><button id="lobbyReady" class="primary">準備完了</button><button id="lobbyOptions" class="secondary">ルーム設定</button></aside>
+<dialog id="skinPicker" class="panel dialog">
+ <h2>スキン選択</h2>
+ <label class="field">キャラクター<select id="suit"></select></label>
+ <div id="avatarCards" class="avatarCards" aria-label="キャラクターの顔と名前"></div>
+ <form method="dialog"><button class="secondary">戻る</button></form>
+</dialog>
+<aside id="waitingBar" class="party-left" hidden>
+ <button id="lobbySkin" type="button" class="secondary">スキン選択</button>
+ <div id="hostSettings" class="panel"><strong>ルール設定</strong><label>インポスター <select id="hostImp"><option>1</option><option>2</option></select></label></div>
+ <button id="lobbyReady" class="primary wide">準備OK</button>
+ <strong id="waitingName"></strong><div id="lobbyError" class="error" role="status"></div>
+</aside>
+<button id="onlineOpen" type="button" class="secondary" aria-expanded="false">Esc　オンライン</button>
+<aside id="onlineDrawer" aria-label="オンラインプレイヤー" inert>
+ <div id="drawerPages">
+  <section id="directoryPage" class="drawer-page">
+   <div class="directory-title"><h2>オンライン一覧</h2><button id="directoryClose" class="secondary" aria-label="閉じる">×</button></div>
+   <div id="partyInvites" aria-label="招待"></div>
+   <div id="onlineRows"></div>
+   <button id="partyLeave" class="secondary" type="button">パーティーから離脱</button>
+  </section>
+  <section id="profilePage" class="drawer-page" inert>
+   <button id="profileBack" class="secondary">‹ 戻る</button>
+   <div id="profileContent"></div>
+  </section>
+  <section id="directPage" class="drawer-page" inert>
+   <button id="directBack" class="secondary">‹ 戻る</button>
+   <h2 id="directName"></h2><div id="directLog" role="log"></div>
+   <form id="directForm"><input id="directText" aria-label="メッセージ" maxlength="300" autocomplete="off"><button class="primary">送信</button></form>
+  </section>
+ </div>
+</aside>
+<div id="partyNotices" aria-live="polite"></div>
 <div id="phaseBanner" hidden></div><div id="guide" hidden></div>
 <aside id="meetingBar" hidden><strong id="discussionClock"></strong><div id="chatlog" role="log"></div><div class="inline"><button id="speech" class="primary">発言 Y</button><button id="skipTalk" class="secondary">スキップ</button></div></aside>
 <section id="hud" hidden><div class="status panel"><div class="role-line"><div class="eyebrow" id="role"></div><button id="toggleRole" class="secondary" type="button" aria-pressed="false" title="Hキーで切り替え">役職を隠す</button></div><div id="objective"></div><progress id="jobProgress" max="24" value="0"></progress></div>
