@@ -1,9 +1,11 @@
 import {rayBox,direction} from '../build-lab/town.mjs';
+import {arenaNames,outerDistrict} from './arena-layouts.mjs';
 export {rayBox,direction};
 
-export const arenaBounds={x:47,z:44,staging:31};
+export const arenaBounds={x:74,z:70,staging:31};
 
-export const maps=[{name:'貨物ヤード',street:true},{name:'水処理プラント',street:false}].map(({name,street},id)=>{
+export const maps=arenaNames.map((name,id)=>{
+ const street=id===0||id===2;
  const solids=[],terrain=[];
  function block(x,z,w,d,h,base=0,style='wall'){solids.push({x,z,w,d,h,base,style});}
  function platform(x,z,w,d,y,style='deck'){
@@ -23,7 +25,7 @@ export const maps=[{name:'貨物ヤード',street:true},{name:'水処理プラ�
    block(side*36,-12,10,.7,3.8);block(side*36,12,10,.7,3.8);
    block(side*30,-25,6,1,2.9);block(side*30,23,5,1,2.9);
  }
- if(street){
+ if(id===0){
    // Ground approach opens into a raised loading court, sheltered dock and overpass.
    block(-16,-10,25,.72,5.4,0,'facade');
    block(-19,-24,19,.78,6.4,0,'facade');
@@ -70,7 +72,7 @@ export const maps=[{name:'貨物ヤード',street:true},{name:'水処理プラ�
    for(const [x,z,w,d] of [[-21,3,3,5.5],[-14,2.5,3.5,4.4],[16,3.4,4.1,3],[23,6,5.6,3],[-15,24,7,3],[16,24,7,3],[-5,-20,4,2.9],[8,-22,5,3]])block(x,z,w,d,2.65,0,'cargo');
    block(-15,23,7,3,2.65,2.65,'cargo');
    block(0,21,.65,5,1.55,0,'parapet');
- }else{
+ }else if(id===1){
    for(const side of [-1,1]){
      block(side*21,-25,21,.8,6.8);
      block(side*30,-18,.8,13,6.8);
@@ -100,7 +102,7 @@ export const maps=[{name:'貨物ヤード',street:true},{name:'水処理プラ�
    for(const x of [-12,13])block(x,22,.55,5,2.34);
    for(const [x,z,w,d] of [[-22,5,5,2],[21,6,5,2],[-24,24,4,.8],[24,24,4,.8],[-7,27,4,1],[8,27,4,1]])block(x,z,w,d,1.38,0,'steel');
  }
- if(street){
+ if(id===0){
    // Stagger the cargo rows so players can cross only through offset gaps.
    for(const [x,z,w,d,h] of [
      [-29,-37,14,4,3.4],[-10,-31,12,4,4.6],[7,-38,13,4,3.4],[26,-32,15,4,4.7],
@@ -109,7 +111,7 @@ export const maps=[{name:'貨物ヤード',street:true},{name:'水処理プラ�
    block(-10,-36,1,7,2.5,0,'steel');block(21,36,.8,8,2.6,0,'steel');
    block(-42,17,.8,11,3.5,0,'facade');block(42,-15,.8,13,3.5,0,'facade');
    block(-8,4,.75,5.4,2,0,'steel');block(10,1,6,.68,2,1.3,'steel');
- }else{
+ }else if(id===1){
    // Separate the open-air settling basins with short cross walls and doglegs.
    for(const [x,z,w,d,h] of [
      [-23,-34,17,1.2,4.5],[-10,-38,1.2,9,4],[3,-37,13,1.2,4],
@@ -121,6 +123,7 @@ export const maps=[{name:'貨物ヤード',street:true},{name:'水処理プラ�
      block(x,z,3.6,3.4,2.1,0,'steel');
    block(-7,4,6,.8,2.3,0,'wall');block(9,7,.8,6,2.1,0,'wall');
  }
+ outerDistrict(id,{block,platform,ramp,court});
  return {id,name,street,solids,terrain};
 });
 const within=(q,x,z,r=0)=>Math.abs(x-q.x)<q.w/2+r&&Math.abs(z-q.z)<q.d/2+r;
@@ -172,3 +175,43 @@ export function obstacle(arena,origin,vector){
 }
 
 export const movementSpeed=(heal,crouch,sprint,aim)=>heal?2.7:crouch?2.35:sprint&&!aim?7.6:5;
+
+// Only use level surfaces reachable from at least one staging area at ground level.
+const respawnPoints=new WeakMap();
+function groundSpawnPoints(arena){
+ if(respawnPoints.has(arena))return respawnPoints.get(arena);
+ const visited=new Set(),points=[],queue=[[-40,-6],[-40,6],[40,-6],[40,6]];
+ for(let i=0;i<queue.length;i++){
+   const [x,z]=queue[i],key=x+':'+z;
+   if(visited.has(key)||Math.abs(x)>=arenaBounds.x-2||Math.abs(z)>=arenaBounds.z-2)continue;
+   visited.add(key);
+   if(solidAt(arena,x,0,z)||sampleGround(arena,x,z,Infinity)>.05)continue;
+   points.push({x,y:0,z});
+   for(const [dx,dz] of [[2,0],[-2,0],[0,2],[0,-2]]){
+     if(!solidAt(arena,x+dx*.5,0,z+dz*.5))queue.push([x+dx,z+dz]);
+   }
+ }
+ respawnPoints.set(arena,points);
+ return points;
+}
+export function respawnLocation(arena,player,players,random=Math.random){
+ const living=players.filter(p=>p!==player&&p.socket&&p.hp>0);
+ const friends=living.filter(p=>p.team===player.team),enemies=living.filter(p=>p.team!==player.team);
+ const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+ const points=groundSpawnPoints(arena).filter(point=>living.every(p=>distance(point,p)>2));
+ const safe=points.filter(point=>enemies.every(p=>distance(point,p)>=12));
+ const near=safe.filter(point=>friends.some(p=>distance(point,p)<=17&&Math.abs(p.y-point.y)<4));
+ const pool=near.length?near:safe.length?safe:points;
+ let point=pool[Math.floor(random()*pool.length)];
+ for(let attempt=0;attempt<28&&pool.length;attempt++){
+   const candidate=pool[Math.floor(random()*pool.length)];
+   if(enemies.every(p=>{
+     const heading=[p.x-candidate.x,p.y-candidate.y,p.z-candidate.z],d=Math.hypot(...heading);
+     return d>=28||obstacle(arena,[candidate.x,candidate.y+1.59,candidate.z],heading.map(n=>n/d))<d;
+   })){
+     point=candidate;break;
+   }
+ }
+ const friend=point&&friends.reduce((best,p)=>!best||distance(point,p)<distance(point,best)?p:best,null);
+ return point?{...point,vy:0,pitch:0,yaw:friend?Math.atan2(point.x-friend.x,point.z-friend.z):random()*Math.PI*2}:spawn(player.team,player.index);
+}

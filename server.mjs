@@ -1,3 +1,4 @@
+import {arenaNames} from './public/fps/arena-layouts.mjs';
 import {attachWho} from './who-server.mjs';
 import {attachFps} from './fps-server.mjs';
 import {cloakDuration,cloakCooldown,cloakWarning,mapVoteDuration,waitingPhase,loungeMove,movementSpeed,movementTick} from './public/shift-upgrade.mjs';
@@ -401,7 +402,7 @@ io.on('connection',socket=>{
        if(g.fpsActive||g.whoActive)return fail('対戦中です');
        if((g.mode||'shift')!==req.mode){g.mode=req.mode;for(const q of members(g))q.ready=false;}
      }
-     if(req.type==='fpsMap'&&p.id===g.host&&g.mode==='fps'&&!g.fpsActive&&[0,1].includes(req.map)){
+     if(req.type==='fpsMap'&&p.id===g.host&&g.mode==='fps'&&!g.fpsActive&&Number.isInteger(req.map)&&req.map>=0&&req.map<arenaNames.length){
        g.fpsMap=req.map;for(const q of members(g))q.ready=false;
      }
      if(req.type==='ready'){

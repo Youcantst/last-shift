@@ -1,3 +1,4 @@
+import {arenaNames} from './fps/arena-layouts.mjs';
 import {createPartyMenu} from './party-menu.mjs';
 import {counterDuration} from './counter.mjs';
 import {crossGate,departureTime,insideRefuge,launchButton,openingTime} from './escape.mjs';
@@ -212,6 +213,9 @@ function markSuit(){
  for(const card of $('avatarCards').children)card.setAttribute('aria-pressed',String(card.dataset.suit===suitField.value));
 }
 $('freeStart').parentElement.append(qualityPicker());
+const partyQuality=qualityPicker();
+partyQuality.id='partyQuality';
+$('waitingBar').insertBefore(partyQuality,$('lobbyReady'));
 $('modeSwitch').onclick=()=>$('modeList').showModal();
 const chatForm=$('nearbyChatForm'), chatInput=$('nearbyMessage');
 function canChatNearby(){
@@ -405,9 +409,10 @@ addEventListener('message',event=>{
  if(event.origin!==location.origin||event.source!==fpsFrame.contentWindow)return;
  if(!['who-return','fps-return'].includes(event.data?.type))return;
  fpsFrame.hidden=true;fpsFrame.removeAttribute('src');
- if(event.data.type==='fps-return')act('fpsReturn');
+ if(event.data.type==='fps-return'){scene?.quality(localStorage.getItem('shift-quality'));act('fpsReturn');}
 });
 $('lobbyMode').onchange=()=>act('mode',{mode:$('lobbyMode').value});
+$('fpsMap').replaceChildren(...arenaNames.map((name,index)=>new Option(name,index)));
 $('fpsMap').onchange=()=>act('fpsMap',{map:Number($('fpsMap').value)});
 $('fpsMenu').onclick=()=>{
  $('modeList').close();
@@ -424,6 +429,7 @@ function renderLobby(){
  $('fpsMapField').hidden=state.mode!=='fps';
  $('fpsMap').disabled=!host||state.fpsActive;
  $('fpsMap').value=String(state.fpsMap);
+ partyQuality.querySelector('select').value=localStorage.getItem('shift-quality')||(matchMedia('(pointer: coarse)').matches?'low':'medium');
  $('hostImp').disabled=!host||state.spectator;
  $('hostSettings').classList.toggle('read-only',!host||state.spectator);
  $('hostImp').value=state.impostors;

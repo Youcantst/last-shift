@@ -124,3 +124,28 @@ html,body,body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select
 #eliminations{position:absolute;top:clamp(70px,13vh,112px);left:50%;transform:translateX(-50%);width:max-content;max-width:58vw;text-align:center;pointer-events:none}
 #eliminations p{margin:0 0 4px;padding:.35rem .65rem;background:#0b1724df;border-inline-start:3px solid #80d9ec;border-radius:4px;font-size:clamp(11px,1.6vw,15px);overflow-wrap:anywhere}
 #eliminations p.defeated{border-color:#ec9585}
+
+#qualityControl{position:absolute;top:56px;left:max(14px,env(safe-area-inset-left));display:flex;align-items:center;gap:5px;padding:3px 4px 3px 7px;background:#12212caa;border-radius:5px;font-size:.75rem}
+#quality{padding:3px 5px}
+@media(pointer:coarse){
+ #exit{top:max(6px,env(safe-area-inset-top));left:max(6px,env(safe-area-inset-left));padding:.34rem .43rem;min-height:28px}
+ #qualityControl{top:calc(max(6px,env(safe-area-inset-top)) + 33px);left:max(6px,env(safe-area-inset-left));font-size:.65rem}
+ #quality{font-size:.70rem;min-height:22px;padding:1px 2px}
+ #health{top:calc(max(6px,env(safe-area-inset-top)) + 65px);left:max(6px,env(safe-area-inset-left));gap:2px 4px}
+ .vital{height:12px;grid-template-columns:9px 44px 2.2ch}.vital meter{height:6px}
+ #map{top:max(6px,env(safe-area-inset-top));right:max(6px,env(safe-area-inset-right));padding:3px}
+ #minimap{width:61px}#mapName{font-size:.54rem}
+ #stick{width:78px;height:78px;left:max(8px,env(safe-area-inset-left));bottom:max(34px,calc(env(safe-area-inset-bottom) + 27px))}
+ #stick i{width:28px;height:28px}
+ #touchActions{width:116px;height:125px;right:max(6px,env(safe-area-inset-right));bottom:max(34px,calc(env(safe-area-inset-bottom) + 27px))}
+ #touchActions button{width:34px;height:34px;font-size:.60rem}
+ #touchActions [data-action=shoot]{top:33px;width:46px;height:46px;font-size:.72rem}
+ #touchActions [data-action=aim]{right:4px}
+ #touchActions [data-action=reload]{right:50px;top:36px}
+ #touchActions [data-action=jump]{right:1px;bottom:8px}
+ #touchActions [data-action=stance]{right:38px;bottom:0}
+ #touchActions [data-action=sprint]{right:76px;bottom:8px}
+ #slots button{min-height:26px;min-width:2.1rem;font-size:.63rem}
+ #ammo{font-size:.98rem}#cash{font-size:.65rem}
+ #med{bottom:max(6px,env(safe-area-inset-bottom));right:max(6px,env(safe-area-inset-right));font-size:.62rem;padding:.25rem .40rem;min-height:24px}
+}

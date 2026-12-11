@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {maps,move,spawn,obstacle,heightStep,solidAt} from '../public/fps/arena.mjs';
+import {maps,move,spawn,obstacle,heightStep,solidAt,arenaBounds,sampleGround,respawnLocation} from '../public/fps/arena.mjs';
 import {weapons} from '../public/fps/arsenal.mjs';
 
 test('weapon families ship with 38 named profiles',()=>{
@@ -9,7 +9,7 @@ test('weapon families ship with 38 named profiles',()=>{
  assert.deepEqual(['ar','sg','sr','hg','smg'].map(f=>entries.filter(w=>w.family===f).length),[12,7,4,7,8]);
  assert.equal(new Set(entries.map(w=>w.reload)).size,38);
 });
-for(const arena of maps){
+for(const arena of maps.slice(0,2)){
  test(arena.name+' supports an upper route, a passable underside, and protected staging',()=>{
    const z=arena.street?14:-7,p={x:arena.street?-30.4:-27.9,y:0,z,vy:0,team:'A'};
    for(let i=0;i<180;i++){move(arena,p,.1,0);heightStep(arena,p,.02);}
@@ -32,4 +32,27 @@ test('cargo approach climbs the loading court and reaches the crosswalk',()=>{
  for(let i=0;i<105;i++){move(arena,p,.1,0);heightStep(arena,p,.02);}
  assert.ok(p.x>0&&p.y===5.35);
  assert.equal(solidAt(arena,2,1.3,-4.3),false);
+});
+
+test('all five outdoor arenas have safe, varied respawns near teammates when possible',()=>{
+ assert.equal(maps.length,5);
+ assert.ok(arenaBounds.x*arenaBounds.z>=47*44*2.5);
+ for(const arena of maps){
+   const player={team:'A',index:2},friend={...spawn('A',2),team:'A',socket:true,hp:100};
+   const enemy={...spawn('B',2),team:'B',socket:true,hp:100};
+   let seed=27;
+   const random=()=>((seed=(seed*1664525+1013904223)>>>0)/4294967296);
+   const spawned=new Set();
+   for(let i=0;i<12;i++){
+     const next=respawnLocation(arena,player,[friend,enemy],random);
+     assert.ok(Math.hypot(next.x-friend.x,next.z-friend.z)<=17);
+     assert.ok(!solidAt(arena,next.x,next.y,next.z));
+     assert.equal(sampleGround(arena,next.x,next.z,Infinity),next.y);
+     spawned.add(next.x+':'+next.z);
+   }
+   assert.ok(spawned.size>3);
+   const solo=respawnLocation(arena,player,[enemy],random);
+   assert.ok(Math.hypot(solo.x-enemy.x,solo.z-enemy.z)>=12);
+   assert.ok(!solidAt(arena,solo.x,solo.y,solo.z));
+ }
 });

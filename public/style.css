@@ -171,3 +171,10 @@ body.party-lobby #front{top:auto;bottom:clamp(14px,4vh,45px);transform:none}
  body.party-lobby #top .brand{gap:4px}
  body.party-lobby #connection{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
 }
+
+@media(pointer:coarse){
+ body.party-lobby #waitingBar.party-left{width:clamp(184px,29vw,258px);padding:6px;gap:4px}
+ body.party-lobby #waitingBar button,body.party-lobby #waitingBar select{min-height:30px;padding:.25rem .35rem;font-size:.68rem}
+ body.party-lobby #waitingBar #lobbyReady{min-height:33px}
+ body.party-lobby #waitingBar #waitingName{font-size:.69rem}
+}

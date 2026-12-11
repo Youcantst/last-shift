@@ -1,3 +1,4 @@
+import {createMedAnimation} from './med-animation.mjs';
 import * as T from 'three';
 import {groups,weapons,medPrice} from './arsenal.mjs';
 import {maps,arenaBounds,move,heightStep,slideSpeed,movementSpeed,obstacle} from './arena.mjs';
@@ -40,9 +41,25 @@ surface.append(renderer.domElement);
 scene.add(arenaRoot,camera,new T.HemisphereLight(0xd8eafa,0x656765,2.1));
 const sun=new T.DirectionalLight(0xffe3b7,3.3);
 sun.position.set(-29,37,-17);sun.castShadow=true;
-Object.assign(sun.shadow.camera,{left:-62,right:62,bottom:-59,top:61,far:145});
+Object.assign(sun.shadow.camera,{left:-108,right:108,bottom:-103,top:103,far:220});
 sun.shadow.mapSize.set(1536,1536);sun.shadow.bias=-.00024;sun.shadow.normalBias=.032;
 scene.add(sun);
+const quality=$('quality');
+quality.value=localStorage.getItem('shift-quality')||(matchMedia('(pointer:coarse)').matches?'low':'medium');
+if(!quality.value)quality.value='medium';
+function applyQuality(){
+ const mode=quality.value;
+ renderer.setPixelRatio(Math.min(devicePixelRatio,{low:.85,medium:1.25,high:1.8}[mode]));
+ renderer.setSize(innerWidth,innerHeight);
+ renderer.shadowMap.enabled=mode!=='low';
+ const size=mode==='high'?2048:1024;
+ if(sun.shadow.mapSize.x!==size){
+   sun.shadow.map?.dispose();sun.shadow.map=null;sun.shadow.mapSize.set(size,size);
+ }
+ renderer.shadowMap.needsUpdate=true;sun.shadow.needsUpdate=true;
+}
+quality.addEventListener('change',()=>{localStorage.setItem('shift-quality',quality.value);applyQuality();});
+applyQuality();
 const gunMount=new T.Group(),muzzle=new T.PointLight(0xffae63,0,3,.9);camera.add(gunMount,muzzle);
 
 const loader=new T.TextureLoader();
@@ -58,6 +75,7 @@ const concrete=pbr('concrete_floor_02',0xd1d4d2,0,2),ground=pbr('worn_asphalt',0
 const deck=pbr('metal_plate',0x7a8f96,.39,3);
 const slab=new T.MeshStandardMaterial({color:0x8e969c,normalMap:concrete.normalMap,roughness:.85});
 slab.normalScale.set(.22,.22);
+const shale=pbr('concrete_floor_02',0x82745d,0,4);
 const grout=new T.MeshStandardMaterial({color:0x4d535b,roughness:.94});
 const cement=new T.MeshStandardMaterial({color:0xa39f98,normalMap:concrete.normalMap,roughness:.86});
 cement.normalScale.set(.25,.25);
@@ -119,7 +137,7 @@ function buildArena(arena){
  }
  for(const q of arena.solids){
    const {x,z,w,d,h,base,style}=q;
-   const mat=style==='deck'||style==='bridge'?deck:style==='court'?cement:style==='shutter'?deck:style==='facade'||style==='parapet'?slab:palette[style]||concrete;
+   const mat=style==='rock'?shale:style==='deck'||style==='bridge'?deck:style==='court'?cement:style==='shutter'?deck:style==='facade'||style==='parapet'?slab:palette[style]||concrete;
    if(style==='fence'){
      const wire=new T.BufferGeometry(),coords=[];
      for(let dx=-w*.5;dx<=w*.5;dx+=.20){
@@ -273,6 +291,7 @@ function arm(side){
  return {bundle,limb,cuff,hand,digits,fabric,side};
 }
 const right=arm(1),left=arm(-1);gunMount.add(right.bundle,left.bundle);
+const healing=createMedAnimation(gunMount);
 const up=new T.Vector3(0,1,0),wristSpot=new T.Vector3(),elbowSpot=new T.Vector3(),axis=new T.Vector3();
 function poseArm(a,goal,elbow,grip,pistol=false){
  a.hand.position.set(...goal);
@@ -316,8 +335,8 @@ const zoom=t=>t*t*(3-2*t);
 function animateGun(now,dt){
  if(!gun||!state)return;
  const w=weapons[held],v=w.variant,sniper=w.family==='sr';
- ads+=(Number(aim)-ads)*(1-Math.exp(-dt*13));
- camera.fov+=(73-(sniper?38:15)*ads-camera.fov)*(1-Math.exp(-dt*13));camera.updateProjectionMatrix();
+ ads+=(Number(aim&&!state.me.reload)-ads)*(1-Math.exp(-dt*13));
+ camera.fov+=(73-(sniper?38:gun.magnified?45:15)*ads-camera.fov)*(1-Math.exp(-dt*13));camera.updateProjectionMatrix();
  $('scope').hidden=!(ads>.85&&sniper&&canFire());
  const t=state.me.reload?limit(1-(state.me.reload-(Date.now()+clockOffset))/(state.me.reloadDuration||w.reload),0,1):0;
  const phase=(time,a,b)=>zoom(limit((time-a)/(b-a),0,1));
@@ -327,8 +346,8 @@ function animateGun(now,dt){
  const draw=1-zoom(Math.min(1,(now-drawnAt)/280)),swing=Math.sin(Math.PI*Math.max(0,t));
  const cycle=now<flashUntil+590?Math.max(0,1-(flashUntil+590-now)/590):0;
  const stride=Math.sin(now*.013)*Math.hypot(movement.x,movement.z)*.006;
- gunMount.position.set(.205*(1-ads),-.232*(1-ads)-gun.opticY*ads-.11*draw+stride,-.50+recoil*.20);
- gunMount.rotation.set(.04*(1-ads)+draw*.57+recoil*.22+swing*.06,recoilSide*.15+(v%3-1)*swing*.11,swing*((v%5-2)*.07+.12));
+ gunMount.position.set(.205*(1-ads),-.232*(1-ads)-gun.opticY*ads-.11*draw+stride,-.50+(gun.magnified?.32*ads:0)+recoil*.20);
+ gunMount.rotation.set(.04*(1-ads)+draw*.57+recoil*.22-swing*.11,recoilSide*.15+(v%3-1)*swing*.17,swing*((v%5-2)*.09+.32));
  gun.flash.visible=now<flashUntil;muzzle.intensity=gun.flash.visible?8:0;
  muzzle.position.set(gunMount.position.x,gunMount.position.y,-.58-w.length);
  gun.bolt.position.z=recoil*(w.family==='hg'?.048:.025);
@@ -344,8 +363,8 @@ function animateGun(now,dt){
  const swap=reloading&&gun.action==='box';
  const reach=swap?phase(t,.05,.18)*(1-phase(t,.77,.84)):0;
  gun.mag.visible=gun.action==='box'&&(!swap||t<.38||t>.49);
- gun.mag.position.set((v%3-1)*.055*release,-(.18+v%4*.025)*release,.035*release);
- gun.mag.rotation.set((v%4-1)*.22*release,0,(v%5-2)*.15*release);
+ gun.mag.position.set(-(.09+v%3*.022)*release,-(.19+v%4*.023)*release,.101*release);
+ gun.mag.rotation.set((v%4-1)*.37*release,-.36*release,-.52*release);
  let leftGoal=gun.pip?[-.017,-.098,-.009]:[-.041,-.050,-(gun.hand?.051:w.length*.58)];
  if(gun.pump){
    const base=-w.length*.34-.067;
@@ -371,6 +390,7 @@ function animateGun(now,dt){
  poseArm(right,gun.pip?[.026,-.083,.021]:[.036,-.11,.01],[.122,-.25,.22],.86,gun.pip);
  poseArm(left,leftGoal,[-.175,-.25,.24],state.me.reload?.54:1.02,gun.pip);
  gun.root.visible=$('scope').hidden;left.bundle.visible=right.bundle.visible=$('scope').hidden;
+ $('crosshair').hidden=!canFire()||!$('scope').hidden||(gun.magnified&&ads>.65);
 }
 const limit=(n,a,b)=>Math.min(b,Math.max(a,n));
 function own(){return state?.players.find(p=>p.id===state.me.id);}
@@ -572,6 +592,12 @@ function updateActors(dt){
      knee.rotation.x=Math.abs(angle(i*6+1))+.07+crouch*1.65+slide*(i===1?.29:1.40)+air*(i===1?1.28:.45);
      ankle.rotation.x=angle(i*6+2)-crouch*.48-slide*.15;
      arm.rotation.x=-.38+angle(i*6+3)*.12;arm.rotation.z=i===0?-.37:.31;elbow.rotation.x=-1.02;
+     if(other.healing){
+       const treatment=Math.sin(performance.now()*.006);
+       arm.rotation.x=i===0?-.81:-.55+treatment*.14;
+       arm.rotation.z=i===0?-.20:.23;
+       elbow.rotation.x=i===0?-1.03:-1.37+treatment*.18;
+     }
    }
    const special=Math.max(crouch,air,slide)>.05;
    actor.model.pose(actor.limbs,{phase:actor.phase,weight,sprint:other.sprint?1:0,grounded:!special});
@@ -734,8 +760,8 @@ document.addEventListener('pointermove',e=>{
 });
 for(const type of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(type,e=>{if(e.pointerId===lookTouch){lookTouch=null;lookPoint=null;}});
 function pad(e){
- const r=stick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,z=e.clientY-r.top-r.height/2,f=Math.max(40,Math.hypot(x,z));
- movement={x:x/f,z:z/f};stick.firstElementChild.style.transform=`translate(${movement.x*33}px,${movement.z*33}px)`;
+ const r=stick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,z=e.clientY-r.top-r.height/2,f=Math.max(r.width*.38,Math.hypot(x,z));
+ movement={x:x/f,z:z/f};stick.firstElementChild.style.transform=`translate(${movement.x*r.width*.30}px,${movement.z*r.width*.30}px)`;
 }
 stick.onpointerdown=e=>{unlockSound();stickTouch=e.pointerId;stick.setPointerCapture(e.pointerId);pad(e);};
 stick.onpointermove=e=>{if(stickTouch===e.pointerId)pad(e);};
@@ -801,8 +827,19 @@ function frame(now){
      camera.fov=73;camera.updateProjectionMatrix();
    }
    for(const barrier of barriers)barrier.visible=state.phase==='buy';
-   gunMount.visible=Boolean(me.hp&&!state.me.heal&&held&&['fight','buy'].includes(state.phase));
-   if(gunMount.visible)animateGun(now,dt);else $('scope').hidden=true;
+   const treating=Boolean(me.hp&&state.me.heal&&state.phase==='fight');
+   gunMount.visible=Boolean(me.hp&&held&&['fight','buy'].includes(state.phase));
+   healing.root.visible=treating;
+   if(treating){
+     gun.root.visible=false;muzzle.intensity=0;$('scope').hidden=true;$('crosshair').hidden=true;
+     camera.fov+=(73-camera.fov)*(1-Math.exp(-dt*13));camera.updateProjectionMatrix();
+     gunMount.position.set(0,0,0);gunMount.rotation.set(0,0,0);
+     left.bundle.visible=right.bundle.visible=true;
+     healing.pose(limit(1-(state.me.heal-Date.now()-clockOffset)/5000,0,1),now,(wrist,hand)=>{
+       poseArm(right,wrist,[.16,-.26,-.29],.35);
+       poseArm(left,hand,[-.19,-.31,-.34],.82);
+     });
+   }else if(gunMount.visible)animateGun(now,dt);else $('scope').hidden=true;
    if(fire&&weapons[held]?.auto)fireNow(now);
    updateActors(dt);
  }

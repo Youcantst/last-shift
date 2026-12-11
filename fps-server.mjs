@@ -1,5 +1,5 @@
 import {randomBytes} from 'node:crypto';
-import {maps,move,slideDuration,slideSpeed,movementSpeed,heightStep,sampleGround,solidAt,spawn,obstacle,direction,rayBox} from './public/fps/arena.mjs';
+import {maps,move,slideDuration,slideSpeed,movementSpeed,heightStep,sampleGround,solidAt,spawn,respawnLocation,obstacle,direction,rayBox} from './public/fps/arena.mjs';
 import {weapons,starter,medPrice} from './public/fps/arsenal.mjs';
 
 const duration=240000,duelDuration=120000,duelRespawn=3000,buyTime=20000,targetScore=7;
@@ -253,7 +253,7 @@ export function attachFps(io){
          const remaining=teams.filter(team=>players.some(p=>p.team===team&&(match.duel?p.socket:active(p))));
          if(remaining.length<2)finish(match,remaining[0]||null,now);
          else for(const p of players)if(p.socket&&p.respawn&&now>=p.respawn){
-           Object.assign(p,spawn(p.team,p.index),{hp:100,shield:100,overShield:maxOverShield,overShieldAt:0,crouch:false,slide:0,respawn:0,inputAt:0});
+           Object.assign(p,respawnLocation(arena,p,players),{hp:100,shield:100,overShield:maxOverShield,overShieldAt:0,crouch:false,slide:0,respawn:0,inputAt:0});
            if(match.duel)for(const weapon of p.slots.filter(Boolean))p.ammo[weapon]=weapons[weapon].magazine;
          }
        }

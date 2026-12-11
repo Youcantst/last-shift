@@ -170,8 +170,8 @@ export function weaponModel(w){
  const railLength=receiverLength*.82;
  box(root,dark,0,railTop-.007,railZ,wBody*.63,.014,railLength);
  let opticY;
- if(scope||!hand&&!pump&&v%3===1){
-   const r=scope?.033+v*.004:.028,d=scope?.19+v*.018:.089;
+ if(scope||w.magnified||!hand&&!pump&&v%3===1){
+   const r=w.magnified?.036:scope?.033+v*.004:.028,d=w.magnified?.178:scope?.19+v*.018:.089;
    const mountHeight=scope?.027:.014;
    opticY=railTop+mountHeight+r;
    for(const z of [railZ-railLength*.26,railZ+railLength*.26]){
@@ -186,6 +186,14 @@ export function weaponModel(w){
    ring(root,steel,0,opticY,railZ+d*.5,r,.005);
    const lens=new T.Mesh(new T.CircleGeometry(r*.91,22),glass);
    lens.rotation.y=Math.PI;lens.position.set(0,opticY,railZ-d*.503);root.add(lens);
+   if(w.magnified){
+     const mark=new T.MeshBasicMaterial({color:0xd74727});
+     const z=railZ-d*.503-.001;
+     box(root,mark,0,opticY,z,.020,.001,.001);
+     box(root,mark,0,opticY,z,.001,.020,.001);
+     box(root,dark,.039,opticY,railZ,.023,.031,.031);
+     box(root,dark,0,opticY+.04,railZ,.031,.025,.031);
+   }
  }else{
    opticY=railTop+(hand?.019:.024);
    const post=hand?.017:.022, rearZ=-.042;
@@ -199,5 +207,5 @@ export function weaponModel(w){
 
  const flash=new T.Mesh(new T.IcosahedronGeometry(.060,1),new T.MeshBasicMaterial({color:0xffbc69,transparent:true,opacity:.91}));
  flash.position.set(0,.012,-barrel-.028);flash.scale.z=2.15;flash.visible=false;root.add(flash);
- return {root,bolt,mag,fore,flash,muzzle,opticY,compact,pump,hand,action,shell};
+ return {root,bolt,mag,fore,flash,muzzle,opticY,magnified:w.magnified,compact,pump,hand,action,shell};
 }
