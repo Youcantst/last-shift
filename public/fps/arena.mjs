@@ -1,4 +1,5 @@
 import {rayBox,direction} from '../build-lab/town.mjs';
+import {buildDistrict} from './arena-districts.mjs';
 import {arenaNames,outerDistrict} from './arena-layouts.mjs';
 export {rayBox,direction};
 
@@ -124,7 +125,8 @@ export const maps=arenaNames.map((name,id)=>{
    block(-7,4,6,.8,2.3,0,'wall');block(9,7,.8,6,2.1,0,'wall');
  }
  outerDistrict(id,{block,platform,ramp,court});
- return {id,name,street,solids,terrain};
+ const zones=buildDistrict(id,{block,platform,ramp});
+ return {id,name,street,solids,terrain,zones};
 });
 const within=(q,x,z,r=0)=>Math.abs(x-q.x)<q.w/2+r&&Math.abs(z-q.z)<q.d/2+r;
 export function sampleGround(arena,x,z,limit){

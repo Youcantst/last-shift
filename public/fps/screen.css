@@ -149,3 +149,33 @@ html,body,body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select
  #ammo{font-size:.98rem}#cash{font-size:.65rem}
  #med{bottom:max(6px,env(safe-area-inset-bottom));right:max(6px,env(safe-area-inset-right));font-size:.62rem;padding:.25rem .40rem;min-height:24px}
 }
+
+#revealCallout{position:absolute;z-index:4;top:clamp(82px,17vh,145px);left:50%;transform:translateX(-50%);background:#301012df;border:1px solid #ff737a;color:#ffe1e0;padding:.35rem .65rem;border-radius:5px;white-space:nowrap;font-size:.78rem;pointer-events:none}
+.player-tag.revealed{background:#802937;color:white;outline:1px solid #ff8d8b}
+#tacticalMap{width:min(570px,90vw,80dvh);max-height:92dvh;border:1px solid #8baac2;background:#111d2af5;color:#eaf5ff;padding:.65rem;border-radius:10px}
+#tacticalMap header{display:flex;justify-content:space-between;align-items:center}
+#tacticalMap canvas{display:block;width:100%;height:auto}
+#tacticalMap::backdrop{background:#040912b8}
+#map{cursor:pointer}
+#roundResult{--result-color:#77f2f0;--result-deep:#11617a;position:absolute;inset:0;z-index:12;display:grid;place-items:center;overflow:hidden;isolation:isolate;pointer-events:none;background:linear-gradient(115deg,#071219db,transparent 48%,#071219dd);animation:result-in .35s ease-out both}
+#roundResult[data-outcome=loss]{--result-color:#ff776d;--result-deep:#8f2534}
+#roundResult[data-outcome=draw]{--result-color:#f7d592;--result-deep:#74511e}
+#roundResult[data-final=true]{background:radial-gradient(ellipse at center,#101c29a9,#050711f5)}
+.result-card{position:relative;text-align:center;padding:clamp(15px,4vw,40px) clamp(26px,12vw,140px);color:#fff;isolation:isolate;min-width:min(90vw,360px)}
+.result-card::before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(120deg,#0a1521f3,var(--result-deep),#0a1521f3);border-block:2px solid var(--result-color);transform:skewX(-13deg);box-shadow:0 0 38px color-mix(in srgb,var(--result-color),transparent 67%);animation:result-sweep .48s cubic-bezier(.2,.8,.2,1) both}
+#resultRound,#resultKills{display:block;color:var(--result-color);font-size:clamp(.75rem,2.5vw,1rem);letter-spacing:.09em}
+#resultTitle{display:block;white-space:nowrap;font-size:clamp(1.85rem,7.5vw,5.4rem);font-weight:950;text-shadow:0 3px 0 #0a1422,0 0 22px var(--result-deep);animation:result-hit .5s .12s cubic-bezier(.15,.75,.25,1) both}
+#roundResult[data-final=true] #resultTitle{font-size:clamp(3.25rem,17vw,10rem)}
+#resultScore{font:900 clamp(1.2rem,4vw,2.2rem) monospace;margin:.16em 0 .3em}
+.result-rays{position:absolute;inset:-50%;z-index:-1;background:repeating-conic-gradient(from 25deg,transparent 0deg 11deg,var(--result-deep) 12deg 13deg,transparent 14deg 27deg);opacity:.25;animation:result-rays 12s linear infinite}
+.result-particles{position:absolute;left:50%;top:50%;z-index:-1}
+.result-particles i{position:absolute;width:5px;height:12px;background:var(--result-color);box-shadow:0 0 12px var(--result-color);opacity:0;animation:result-spark 1.25s var(--delay) ease-out both}
+#roundResult[data-final=true] .result-particles i{width:8px;height:20px;animation-duration:1.8s}
+@keyframes result-in{from{opacity:0}to{opacity:1}}
+@keyframes result-sweep{from{transform:skewX(-13deg) scaleX(.06)}to{transform:skewX(-13deg) scaleX(1)}}
+@keyframes result-hit{from{opacity:0;transform:scale(1.42)}70%{opacity:1;transform:scale(.96)}to{transform:scale(1)}}
+@keyframes result-rays{to{transform:rotate(1turn)}}
+@keyframes result-spark{0%{opacity:0;transform:scale(.2)}15%{opacity:1}100%{opacity:0;transform:translate(var(--x),var(--y)) rotate(var(--spin))}}
+@media(prefers-reduced-motion:reduce){#roundResult,#roundResult *{animation:none!important}.result-card::before{animation:none!important}}
+#roundKills{position:absolute;left:50%;top:30px;transform:translateX(-50%);color:#e1edf6;font-size:10px;text-shadow:0 1px 4px #000}
+@media(max-width:670px){#roundKills{top:24px;font-size:9px}}

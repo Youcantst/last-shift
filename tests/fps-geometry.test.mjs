@@ -56,3 +56,22 @@ test('all five outdoor arenas have safe, varied respawns near teammates when pos
    assert.ok(!solidAt(arena,solo.x,solo.y,solo.z));
  }
 });
+
+test('districts preserve clear staging and traversable north and south routes on every map',()=>{
+ for(const arena of maps){
+   for(const side of ['A','B'])for(let index=0;index<5;index++){
+     const start=spawn(side,index);
+     assert.equal(solidAt(arena,start.x,start.y,start.z),false,arena.name+' '+side+' spawn '+index);
+   }
+   for(const flank of [-1,1]){
+     const reached=new Set(),pending=[[-36,-4]];
+     while(pending.length){
+       const [x,z]=pending.pop(),key=x+':'+z;
+       if(reached.has(key)||Math.abs(x)>=arenaBounds.x||Math.abs(z)>=arenaBounds.z||flank*z< -9||solidAt(arena,x,0,z))continue;
+       reached.add(key);
+       for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]])pending.push([x+dx,z+dz]);
+     }
+     assert.ok(reached.has('36:-4')&&reached.has('0:'+(flank*60)),arena.name+' accessible flank '+flank);
+   }
+ }
+});

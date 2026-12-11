@@ -1,3 +1,4 @@
+import {matchResult} from './match-result.mjs';
 import {createMedAnimation} from './med-animation.mjs';
 import * as T from 'three';
 import {groups,weapons,medPrice} from './arsenal.mjs';
@@ -137,7 +138,7 @@ function buildArena(arena){
  }
  for(const q of arena.solids){
    const {x,z,w,d,h,base,style}=q;
-   const mat=style==='rock'?shale:style==='deck'||style==='bridge'?deck:style==='court'?cement:style==='shutter'?deck:style==='facade'||style==='parapet'?slab:palette[style]||concrete;
+   const mat=style==='district'?slab:style==='penthouse'?palette.cladding:style==='girder'?palette.steel:style==='cratebank'?palette.rail:style==='rock'?shale:style==='deck'||style==='bridge'?deck:style==='court'?cement:style==='shutter'?deck:style==='facade'||style==='parapet'?slab:palette[style]||concrete;
    if(style==='fence'){
      const wire=new T.BufferGeometry(),coords=[];
      for(let dx=-w*.5;dx<=w*.5;dx+=.20){
@@ -158,7 +159,20 @@ function buildArena(arena){
      continue;
    }
    box(arenaRoot,mat,x,base+h/2,z,w,h,d);
-   if(style==='cargo'){
+   if(style==='district'){
+     const side=z>0?-1:1,face=z+side*d*.501;
+     box(arenaRoot,palette.steel,x,base+1.1,face,w,2.15,.075,false);
+     box(arenaRoot,palette.rail,x,base+h*.68,face,w,.14,.12,false);
+     box(arenaRoot,palette.steel,x,base+h-.13,z,w+.26,.25,d+.2,false);
+     for(let dx=-w*.4;dx<w*.45;dx+=2.55){
+       box(arenaRoot,palette.cladding,x+dx,base+h*.50,face,.11,h,.12,false);
+       box(arenaRoot,palette.window,x+dx+.92,base+h*.76,face+side*.04,1.25,.80,.06,false);
+     }
+     yardSign(['LOADING','CONTROL','DEPOT','QUARRY','PROCESS'][arena.id],x,base+2.96,face+side*.08,side<0?Math.PI:0);
+   }else if(style==='cratebank'){
+     for(const dx of [-.39,.39])box(arenaRoot,palette.steel,x+dx*w,base+h*.5,z,w*.06,h+.055,d+.07,false);
+     box(arenaRoot,palette.steel,x,base+h*.86,z,w+.08,.09,d+.08,false);
+   }else if(style==='cargo'){
      for(let shift=-w*.44;shift<w*.49;shift+=.43)for(const side of [-1,1])
        box(arenaRoot,palette.steel,x+shift,base+h*.50,z+side*(d/2+.026),.053,h*.90,.06,false);
      box(arenaRoot,palette.steel,x,base+h-.08,z,w+.09,.13,d+.08,false);
@@ -239,6 +253,7 @@ const keys=new Set(),stick=$('stick'),markersRoot=$('markers');
 const remote=new T.Vector3(),tmp=new T.Vector3(),tagPoint=new T.Vector3(),tagRay=new T.Vector3(),remoteGrips=[new T.Vector3(),new T.Vector3()];
 const audioBuffers=new Map();
 let audio;
+const renderResult=matchResult($('roundResult'),()=>audio);
 function unlockSound(){
  if(!audio)audio=new AudioContext();
  audio.resume().catch(()=>{});
@@ -394,7 +409,7 @@ function animateGun(now,dt){
 }
 const limit=(n,a,b)=>Math.min(b,Math.max(a,n));
 function own(){return state?.players.find(p=>p.id===state.me.id);}
-function canFire(){return state?.phase==='fight'&&me?.hp>0&&!state.me.heal;}
+function canFire(){return state?.phase==='fight'&&me?.hp>0&&!state.me.heal&&!tacticalMap.open;}
 function useMed(){
  if(!state||!me?.hp||state.me.heal)return;
  socket.emit('fpsHeal',message=>{
@@ -476,26 +491,67 @@ for(const {family,label} of [...groups,{family:'med',label:'回復'}]){
  btn.onclick=()=>{shopTab=family;renderShop();for(const b of $('shopTabs').children)b.classList.toggle('selected',b===btn);};
  if(family===shopTab)btn.classList.add('selected');$('shopTabs').append(btn);
 }
-function radar(){
- const c=$('minimap').getContext('2d');
- const scale=Math.min(200/(arenaBounds.x*2),150/(arenaBounds.z*2));
- const x=n=>110+n*scale,z=n=>84+n*scale;
- c.clearRect(0,0,220,168);c.fillStyle='#334653';
- c.fillRect(x(-arenaBounds.x),z(-arenaBounds.z),arenaBounds.x*2*scale,arenaBounds.z*2*scale);
- c.fillStyle='#81949a';
- for(const q of arena.solids)c.fillRect(x(q.x-q.w/2),z(q.z-q.d/2),q.w*scale,q.d*scale);
+const tacticalMap=$('tacticalMap'),mapCache=new Map();
+function revealingEnemy(){
+ return state?.phase==='fight'&&me?.hp>0&&state.me.revealUntil>Date.now()+clockOffset;
+}
+function drawMap(canvas,large){
+ const c=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+ const scale=Math.min(w*.91/(arenaBounds.x*2),h*.90/(arenaBounds.z*2));
+ const x=n=>w/2+n*scale,z=n=>h/2+n*scale;
+ const key=arena.id+':'+large;
+ if(!mapCache.has(key)){
+   const background=document.createElement('canvas');background.width=w;background.height=h;
+   const base=background.getContext('2d');
+   base.fillStyle='#182c3a';base.fillRect(0,0,w,h);
+   base.fillStyle='#64859a';base.fillRect(x(-arenaBounds.x),z(-arenaBounds.z),arenaBounds.x*2*scale,arenaBounds.z*2*scale);
+   base.fillStyle='#1e3348';
+   for(const q of arena.solids){
+     if(q.base>2||q.h<.65)continue;
+     base.fillRect(x(q.x-q.w/2),z(q.z-q.d/2),q.w*scale,q.d*scale);
+   }
+   base.strokeStyle='#a6c9db';base.lineWidth=large?2:.75;
+   for(const q of arena.terrain.filter(q=>q.y>1.5&&!q.axis))
+     base.strokeRect(x(q.x-q.w/2),z(q.z-q.d/2),q.w*scale,q.d*scale);
+   if(large){
+     base.font='700 16px system-ui';base.textAlign='center';base.textBaseline='middle';
+     for(const [name,px,pz] of arena.zones){
+       const size=base.measureText(name).width;
+       base.fillStyle='#162735ed';base.fillRect(x(px)-size/2-6,z(pz)-12,size+12,24);
+       base.fillStyle='#f2f9ff';base.fillText(name,x(px),z(pz));
+     }
+   }
+   mapCache.set(key,background);
+ }
+ c.drawImage(mapCache.get(key),0,0);
  c.strokeStyle='#e8c37e';c.setLineDash([2,3]);
  if(state.phase==='buy'){c.beginPath();for(const offset of [-arenaBounds.staging,arenaBounds.staging]){c.moveTo(x(offset),z(-arenaBounds.z));c.lineTo(x(offset),z(arenaBounds.z));}c.stroke();}c.setLineDash([]);
- for(const p of state.players.filter(p=>p.team===me.team&&p.hp>0)){
-   c.fillStyle=p.id===me.id?'#fff5cb':'#7cd3ee';c.beginPath();c.arc(x(p.x),z(p.z),p.id===me.id?3.5:2.4,0,Math.PI*2);c.fill();
+ const reveal=revealingEnemy();
+ for(const p of state.players){
+   if(!p.hp||p.team!==me.team&&!reveal)continue;
+   c.fillStyle=p.id===me.id?'#fff5cb':p.team===me.team?'#7cd3ee':'#ff787e';
+   c.beginPath();c.arc(x(p.x),z(p.z),(large?2:1)*(p.id===me.id?3.5:2.4),0,Math.PI*2);c.fill();
  }
 }
+function radar(){
+ drawMap($('minimap'),false);
+ if(tacticalMap.open){$('tacticalName').textContent=arena.name;drawMap($('tacticalCanvas'),true);}
+}
+function toggleMap(){
+ if(tacticalMap.open){tacticalMap.close();return;}
+ if(!arena||!state||!$('shop').hidden||state.phase==='result')return;
+ aim=fire=false;keys.clear();document.exitPointerLock?.();
+ tacticalMap.showModal();radar();
+}
+$('map').onclick=toggleMap;$('closeMap').onclick=toggleMap;
+
 function hud(){
  if(!state||!me)return;
  const now=Date.now()+clockOffset,remaining=timer(state.until-now);
  $('clock').textContent=remaining;
- $('scoreA').textContent=(state.duel?state.kills.A:state.score.A);
- $('scoreB').textContent=(state.duel?state.kills.B:state.score.B);
+ $('scoreA').textContent=state.score.A;
+ $('scoreB').textContent=state.score.B;
+ $('roundKills').textContent=state.round?'キル '+state.kills.A+' – '+state.kills.B:'';
  const board=state.players.map(p=>({...p,revive:!p.hp&&p.respawn?Math.max(0,Math.ceil((p.respawn-now)/1000)):0}));
  const boardKey=JSON.stringify(board.map(p=>[p.id,p.name,p.team,p.suit,Boolean(p.hp),p.revive]));
  if(boardKey!==displayKey){
@@ -519,7 +575,7 @@ function hud(){
    }));
  }
  $('mapName').textContent=arena.name;
- $('status').textContent=state.phase==='connect'?'メンバーの接続を待っています':state.phase==='buy'?'購入時間 · '+remaining:state.phase==='result'?(state.winner?state.winner+'チーム勝利':'引き分け'):!me.hp?'復活まで '+timer(me.respawn-now):'';
+ $('status').textContent=state.phase==='connect'?'メンバーの接続を待っています':state.phase==='buy'?'購入時間 · '+remaining:state.phase==='result'?'':!me.hp?'復活まで '+timer(me.respawn-now):'';
  $('overShield').textContent=me.overShield;$('overShieldBar').value=me.overShield;
  $('hp').textContent=me.hp;$('hpBar').value=me.hp;$('shield').textContent=me.shield;$('shieldBar').value=me.shield;$('cash').textContent=state.me.cash+' C';
  $('med').textContent=state.me.heal?'回復中 '+Math.max(0,(state.me.heal-now)/1000).toFixed(1)+'秒':performance.now()<healNoticeUntil?healNotice:'E　回復 ×'+state.me.meds;
@@ -619,14 +675,17 @@ function updateActors(dt){
 function positionNameTags(){
  if(!state||!arena)return;
  const origin=camera.position.toArray();
- const playing=['buy','fight'].includes(state.phase);
+ const playing=['buy','fight'].includes(state.phase),reveal=revealingEnemy();
+ $('revealCallout').hidden=!reveal;
+ if(reveal)$('revealCallout').textContent='敵の位置　'+Math.max(0,(state.me.revealUntil-Date.now()-clockOffset)/1000).toFixed(1)+'秒';
  for(const actor of actors.values()){
    if(actor.model.head)actor.model.head.getWorldPosition(tagPoint);
    else tagPoint.copy(actor.root.position).setY(actor.root.position.y+actor.model.frame.position.y+1.61);
    tagPoint.y+=.30;
    tagRay.subVectors(tagPoint,camera.position);
    const distance=tagRay.length();
-   if(!playing||(!actor.friendly&&(!me.hp||distance>4||distance<.01||
+   const tracked=reveal&&!actor.friendly;actor.tag.classList.toggle('revealed',tracked);
+   if(!playing||(!actor.friendly&&!tracked&&(!me.hp||distance>4||distance<.01||
      obstacle(arena,origin,tagRay.divideScalar(distance).toArray())<distance-.08))){
      actor.tag.hidden=true;continue;
    }
@@ -663,6 +722,7 @@ socket.on('connect',()=>{
 socket.on('fpsEnd',finish);
 socket.on('fpsState',next=>{
  state=next;me=own();if(!me)return;
+ renderResult(state);
  if(state.me.heal){
    aim=false;fire=false;
    document.querySelector('[data-action="aim"]').setAttribute('aria-pressed','false');
@@ -677,7 +737,7 @@ socket.on('fpsState',next=>{
  lastHealth=me.hp;
  setWeapon(state.me.slots[state.me.slot]);
  if(state.me.reload&&state.me.reload!==reloadStarted){reloadStarted=state.me.reload;reloadSoundStage=0;if(gun?.pump)sound('rack',.16);}
- if(state.phase!==lastRound){lastRound=state.phase;$('shopError').textContent='';if(state.phase==='result')document.exitPointerLock?.();}
+ if(state.phase!==lastRound){lastRound=state.phase;$('shopError').textContent='';if(state.phase==='result'){document.exitPointerLock?.();if(tacticalMap.open)tacticalMap.close();}}
  if(performance.now()>hudAt){hudAt=performance.now()+90;hud();}
 });
 socket.on('fpsShot',event=>{
@@ -714,6 +774,8 @@ socket.on('fpsHit',({point,damage})=>{
  markers.push({el,point,start:performance.now()});
 });
 document.addEventListener('keydown',e=>{
+ if(e.code==='KeyM'&&!e.repeat){toggleMap();return;}
+ if(tacticalMap.open)return;
  if(e.target instanceof HTMLSelectElement)return;
  keys.add(e.code);if(e.repeat)return;
  if(e.code==='Space'){e.preventDefault();socket.emit('fpsJump');if(view&&canFire()&&Math.abs(view.y-me.y)<.15&&!view.vy)view.vy=5.9;}

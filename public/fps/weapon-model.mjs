@@ -1,8 +1,25 @@
 import * as T from 'three';
 
-const metal=c=>new T.MeshStandardMaterial({color:c,roughness:.39,metalness:.77});
+// Shared material textures. Fine variation avoids uniform flat highlights.
+function surfaceMap(finish){
+ const size=128,pixels=new Uint8Array(size*size*4);
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+   const noise=((x*1973+y*9277+x*y*13)^((x+57)*(y+19)*59))&255;
+   const toolLines=Math.sin(y*.9+.09*Math.sin(x*.07))*9;
+   const height=finish==='polymer'?95+noise*.38:118+noise*.15+toolLines;
+   const i=(y*size+x)*4;
+   pixels.set([height,height,height,255],i);
+ }
+ const texture=new T.DataTexture(pixels,size,size);
+ texture.wrapS=texture.wrapT=T.RepeatWrapping;
+ texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinear;
+ texture.generateMipmaps=true;texture.needsUpdate=true;
+ return texture;
+}
+const machined=surfaceMap('metal'),stippled=surfaceMap('polymer');
+const metal=c=>new T.MeshStandardMaterial({color:c,roughness:.57,metalness:.67,roughnessMap:machined,bumpMap:machined,bumpScale:.0018});
 const steel=metal(0x545c66),dark=metal(0x252a30),trim=metal(0x928d7e);
-const grip=new T.MeshStandardMaterial({color:0x24282a,roughness:.91});
+const grip=new T.MeshStandardMaterial({color:0x24282a,roughness:.91,bumpMap:stippled,bumpScale:.004});
 const grainPixels=new Uint8Array(64*64*4);
 for(let y=0;y<64;y++)for(let x=0;x<64;x++){
  const line=Math.sin(x*.84+1.5*Math.sin(y*.13+x*.31))*.15+Math.sin(x*2.9+y*.11)*.07;
@@ -13,7 +30,7 @@ const grain=new T.DataTexture(grainPixels,64,64);
 grain.colorSpace=T.SRGBColorSpace;grain.magFilter=T.LinearFilter;grain.needsUpdate=true;
 const wood=new T.MeshStandardMaterial({color:0xe6c5a8,map:grain,roughness:.63});
 const brass=metal(0xa48045);
-const polymer=new T.MeshStandardMaterial({color:0x60594d,roughness:.83});
+const polymer=new T.MeshStandardMaterial({color:0x60594d,roughness:.83,bumpMap:stippled,bumpScale:.003});
 const glass=new T.MeshStandardMaterial({color:0x67b2bc,roughness:.12,metalness:.18,transparent:true,opacity:.24,depthWrite:false});
 function box(parent,material,x,y,z,w,h,d){
  const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),material);
@@ -40,8 +57,8 @@ function receiver(parent,material,w,h,length,shape){
 // Pip has its own proportions and a full moving slide. Local forward is -Z.
 function pipModel(){
  const root=new T.Group(),bolt=new T.Group(),mag=new T.Group(),fore=new T.Group(),shell=new T.Group();
- const slideMetal=new T.MeshStandardMaterial({color:0xaeb8be,metalness:.47,roughness:.35});
- const frame=new T.MeshStandardMaterial({color:0x434747,roughness:.65});
+ const slideMetal=new T.MeshStandardMaterial({color:0x848e96,metalness:.55,roughness:.47,roughnessMap:machined,bumpMap:machined,bumpScale:.0014});
+ const frame=new T.MeshStandardMaterial({color:0x3d4143,roughness:.76,bumpMap:stippled,bumpScale:.002});
  function profile(parent,material,points,width,bevel=.003){
    const shape=new T.Shape();
    for(const [i,[z,y]] of points.entries())shape[i?'lineTo':'moveTo'](-z,y);
@@ -62,10 +79,14 @@ function pipModel(){
    for(let row=0;row<4;row++)for(let col=0;col<3;col++){
      box(root,frame,side*.026,-.064-row*.014,.022-col*.009,.003,.004,.004);
    }
-   box(bolt,steel,side*.023,.037,-.121,.003,.015,.042);
+   box(bolt,dark,side*.024,.029,-.106,.003,.018,.052);
+   box(bolt,steel,side*.026,.028,-.104,.003,.008,.034);
+   box(root,steel,side*.025,-.020,-.048,.004,.009,.029);
+   box(root,dark,side*.026,-.036,-.030,.004,.012,.008);
  }
  const muzzle=tube(root,dark,0,.026,-.216,.010,.038,.010,true);
  ring(bolt,steel,0,.026,-.234,.012,.0026);
+ ring(bolt,dark,0,.015,-.234,.006,.0013);
  ring(root,dark,0,-.053,-.073,.030,.004).rotation.y=Math.PI/2;
  box(root,steel,0,-.041,-.068,.007,.022,.009).rotation.x=-.26;
  box(mag,steel,.003,-.092,.014,.028,.065,.033);
@@ -97,6 +118,14 @@ export function weaponModel(w){
      const pin=tube(root,steel,side*wBody*.535,.011,z,.0055,.004);
      pin.rotation.set(0,0,Math.PI/2);
    }
+ }
+ if(!pump){
+   const portZ=-receiverLength*.42;
+   box(root,dark,wBody*.5+.004,hBody*.16,portZ,.004,hBody*.35,receiverLength*.36);
+   box(bolt,steel,wBody*.5+.006,hBody*.16,portZ-.004,.005,hBody*.17,receiverLength*.19);
+   box(root,dark,-wBody*.5-.004,-hBody*.20,-.052,.007,.012,.024);
+   const control=tube(root,steel,-wBody*.55,-hBody*.15,-.078,.009,.006);
+   control.rotation.set(0,0,Math.PI/2);
  }
  const triggerGuard=ring(root,finish,0,-.059,-.081,.034,.004);
  triggerGuard.rotation.y=Math.PI/2;triggerGuard.scale.y=.71;
@@ -158,8 +187,13 @@ export function weaponModel(w){
  }else if(!hand){
    const length=(barrel-receiverLength)*.73;
    box(fore,finish,0,.005,-receiverLength-length*.48,wBody*.93,hBody*.68,length);
-   for(const side of [-1,1])for(let j=0;j<3+v;j++)
-     box(fore,dark,side*wBody*.48,.008,-receiverLength-((j+1)/(5+v))*length,.005,.012,.025);
+   for(const side of [-1,1])for(let j=0;j<3+v;j++){
+     const z=-receiverLength-((j+1)/(5+v))*length;
+     box(fore,dark,side*wBody*.48,.008,z,.005,.012,.025);
+     box(fore,steel,side*wBody*.489,.015,z,.005,.002,.025);
+   }
+   for(let z=-receiverLength;z>-receiverLength-length*.87;z-=.022)
+     box(fore,finish,0,hBody*.38,z,wBody*.51,.008,.011);
  }
  box(bolt,steel,wBody*.47,.014,-receiverLength*.29,.015,.017,receiverLength*.32);
  box(bolt,grip,wBody*.63,.014,-receiverLength*.43,.031,.017,.032);

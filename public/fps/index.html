@@ -7,11 +7,19 @@
 </head>
 <body>
 <div id="world"></div>
-<header id="score"><div id="teamA" class="team" aria-label="Aチーム"></div><div class="round"><strong id="scoreA">0</strong><strong id="clock">--:--</strong><strong id="scoreB">0</strong></div><div id="teamB" class="team" aria-label="Bチーム"></div></header>
-<div id="map"><canvas id="minimap" width="220" height="168"></canvas><span id="mapName"></span></div>
+<header id="score"><div id="teamA" class="team" aria-label="Aチーム"></div><div class="round"><strong id="scoreA">0</strong><strong id="clock">--:--</strong><strong id="scoreB">0</strong></div><div id="teamB" class="team" aria-label="Bチーム"></div><small id="roundKills"></small></header>
+<div id="map" title="M：全体マップ"><canvas id="minimap" width="220" height="168"></canvas><span id="mapName"></span></div>
+<dialog id="tacticalMap"><header><strong id="tacticalName"></strong><button id="closeMap" type="button">閉じる</button></header><canvas id="tacticalCanvas" width="840" height="800"></canvas></dialog>
 <label id="qualityControl">画質 <select id="quality" aria-label="画質"><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select></label>
 <button id="exit" type="button">退出</button>
-<div id="crosshair" hidden></div><div id="scope" hidden></div><div id="impact"></div><div id="markers"></div><div id="nameTags"></div><div id="eliminations" role="status" aria-live="polite"></div>
+<div id="crosshair" hidden></div><div id="scope" hidden></div><div id="impact"></div><div id="markers"></div><div id="nameTags"></div><div id="revealCallout" hidden></div>
+<section id="roundResult" role="status" aria-live="polite" hidden>
+ <div class="result-rays" aria-hidden="true"></div><div class="result-particles" aria-hidden="true"></div>
+ <div class="result-card">
+  <span id="resultRound"></span><strong id="resultTitle"></strong>
+  <div id="resultScore"></div><span id="resultKills"></span>
+ </div>
+</section><div id="eliminations" role="status" aria-live="polite"></div>
 <p id="status" role="status">対戦に接続中…</p>
 <div id="health">
  <div class="overshield" title="オーバーシールド"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 1.5 17 4.8v5.1c0 4-3 6.7-7 8.7-4-2-7-4.7-7-8.7V4.8z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 5v7m-3-3.5h6" stroke="currentColor" stroke-width="1.3"/></svg><strong id="overShield" aria-label="オーバーシールド">90</strong><meter id="overShieldBar" aria-label="オーバーシールド" min="0" max="90" value="90"></meter></div>
