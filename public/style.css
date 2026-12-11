@@ -135,3 +135,6 @@ body.party-lobby #front{top:auto;bottom:clamp(14px,4vh,45px);transform:none}
 #suitPreview:active { cursor:grabbing; }
 
 #returnMapVote { position:fixed; z-index:7; top:1rem; left:50%; transform:translateX(-50%); }
+
+.party-roster { margin:.4rem 0 1rem; padding-inline-start:1.25rem; }
+.party-roster li { padding-block:.2rem; }

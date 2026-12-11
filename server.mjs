@@ -85,15 +85,17 @@ function openGateIfComplete(g,now){
  for(const p of players(g))p.challenge=null;
  emit(g);return true;
 }
-function finish(g,winner,why){g.phase='end';g.end={winner,why,roles:crew.map(p=>({name:p.name,role:p.role}))};stop(g);presence.publish();}
+function finish(g,winner,why){g.phase='end';g.end={winner,why,roles:players(g).map(p=>({name:p.name,role:p.role}))};stop(g);presence.publish();}
 function leaveBody(p){
  p.bodyLocation={x:p.x,z:p.z,angle:p.angle};
  p.alive=false;p.body=true;p.input={x:0,z:0};p.challenge=null;p.ventTrip=null;
 }
 function wins(g){
  const alive=players(g).filter(p=>p.alive);
- if(!alive.some(p=>p.role==='impostor'))finish(g,'エージェント','インポスターを全員排除');
- else if(!alive.some(p=>p.role!=='impostor'))finish(g,'インポスター','エージェント陣営が全滅');
+ const impostors=alive.filter(p=>p.role==='impostor').length,agents=alive.length-impostors;
+ if(!impostors)finish(g,'エージェント','インポスターを全員排除');
+ else if(!agents)finish(g,'インポスター','エージェント陣営が全滅');
+ else if(impostors===1&&agents===1)finish(g,'インポスター','最後の生存者が1対1になりました');
 }
 function changePhase(g,phase,now,duration){
  g.phase=phase;g.phaseAt=now;g.until=now+duration;stop(g);
@@ -163,7 +165,11 @@ function depart(game,player){
 io.on('connection',socket=>{
  attachAdminAccess(socket);
  let g,p;
- socket.data.clearRoom=()=>{g=null;p=null;};
+ socket.data.returnToSolo=()=>{
+   const previous=p;g=null;p=null;
+   if(!previous)return;
+   return createParty(previous.name,previous.suit);
+ };
 
  const attach=(game,player)=>{
    g=game;p=player;p.debug=null;p.online=true;p.socket=socket.id;p.offline=0;
@@ -196,30 +202,38 @@ io.on('connection',socket=>{
    const game={code,title:name+'のパーティー',impostors:impostors===2?2:1,phase:'lobby',players:new Map(),tasks:[],meeting:0};
    games.set(code,game);return enterParty(game,name,suit,false);
  }
- let profile={name:'',suit:0};
- socket.on('partyProfile',value=>{
-   const next=typeof value==='object'?value:null;
-   const name=clean(next?.name??value,16);
-   if(name)profile={name,suit:suitIndex(next?.suit)};
- });
+ function registerProfile(name,suit){
+   if(!g)return createParty(name,suit);
+   if(g.phase!=='lobby')return null;
+   if(p.name!==name&&party(g).some(q=>q!==p&&q.name.toLowerCase()===name.toLowerCase()))return 'その名前は使用中です';
+   const changed=p.name!==name||p.suit!==suitIndex(suit);
+   if(changed){
+     if(p.name!==name&&g.players.size===1)g.title=name+'のパーティー';
+     p.name=name;p.suit=suitIndex(suit);emit(g);
+   }
+   return null;
+ }
  presence.attach(socket,()=>({
    party:g?.code,member:p?.id,host:g?.host===p?.id&&!!p,
    status:!g||g.phase==='lobby'||p?.spectator&&!p.watching?'ロビー':launchPhases.includes(g.phase)?'試合の待機場所':'試合中'
- }),code=>enterParty(games.get(code),p?.name||profile.name,p?.suit??profile.suit,true),
- ()=>createParty(profile.name,profile.suit));
+ }),code=>enterParty(games.get(code),p?.name,p?.suit,true),registerProfile);
 
  socket.on('enter',(req,cb)=>{
    if(!req||typeof req!=='object')return;
-   if(g)return respond(cb,'すでに入室しています');
    const name=clean(req.name,16);
    if(req.mode==='resume'){
      const game=games.get(req.code), q=typeof req.token==='string'&&game&&members(game).find(candidate=>candidate.token===req.token);
      if(!q)return respond(cb,'再接続できる部屋がありません');
-     const previous=q.online?io.sockets.sockets.get(q.socket):null;
+     if(g){
+       if(g!==game||p!==q)return respond(cb,'すでに入室しています');
+       socket.emit('joined',{code:g.code,token:p.token});emit(g);return respond(cb,null);
+     }
+     const previous=q.online&&q.socket!==socket.id?io.sockets.sockets.get(q.socket):null;
      q.moveSeq=0;q.moveAck=0;q.challenge=null;q.input={x:0,z:0};
      attach(game,q);previous?.disconnect(true);
      return respond(cb,null);
    }
+   if(g)return respond(cb,'すでに入室しています');
    if(!name)return respond(cb,'名前を入力してください');
    if(req.mode==='create')return respond(cb,createParty(name,req.suit,req.impostors));
    respond(cb,enterParty(games.get(clean(req.code,6).toUpperCase()),name,req.suit,true));
@@ -259,10 +273,13 @@ io.on('connection',socket=>{
    const game=session?.token?games.get(session.code):g;
    const player=session?.token?(game&&members(game).find(q=>q.token===session.token)):p;
    if(!game||!player||(player.online&&player.socket!==socket.id))return respond(cb,null);
-   if(player===p){g=null;p=null;}
+   if(game===g&&g.phase==='lobby'&&g.players.size===1)return respond(cb,null);
+   const current=player===p;
    depart(game,player);
    for(const member of party(game))tell(member,'partyNotice',player.name+'がパーティーから離脱しました');
-   emit(game);list();respond(cb,null);
+   emit(game);
+   const error=current?socket.data.returnToSolo():null;
+   list();respond(cb,error);
  });
  socket.on('shiftAdmin',settings=>{
    if(!socket.data.gameAdmin||!g||!p||p.socket!==socket.id)return;
@@ -318,8 +335,7 @@ io.on('connection',socket=>{
      if(!target||target===p||!target.online)return fail('対象のプレイヤーが見つかりません');
      const targetSocket=io.sockets.sockets.get(target.socket);
      targetSocket?.emit('kicked',{code:g.code});
-     targetSocket?.data.clearRoom?.();
-     depart(g,target);emit(g);list();return respond(cb,null);
+     depart(g,target);emit(g);targetSocket?.data.returnToSolo();list();return respond(cb,null);
    }
    if(req.type==='spectate'&&p.spectator&&g.phase!=='lobby'){
      if(!p.watching){p.watching=true;spawn(p,p.slot,g.stage);emit(g);presence.publish();}

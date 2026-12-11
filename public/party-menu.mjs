@@ -28,7 +28,13 @@ export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick})
    }
    $('frontError').textContent='';
    try{localStorage.setItem('shift-name',name);}catch{}
-   if(socket.connected)socket.emit('partyProfile',{name,suit:selectedSuit()});
+   if(socket.connected)socket.timeout(5000).emit('partyProfile',{name,suit:selectedSuit()},(err,message)=>{
+     if(err||message){
+       const text=message||'接続がタイムアウトしました';
+       $('frontError').textContent=text;notice(text);
+     }
+   });
+   else if(requireName)$('frontError').textContent='サーバーに接続中です';
    return true;
  }
  function changePage(next){
@@ -40,7 +46,7 @@ export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick})
    if(open===next)return;
    open=next;drawer.inert=!open;drawer.classList.toggle('open',next);
    $('onlineOpen').setAttribute('aria-expanded',String(open));
-   if(open){profile(false);document.exitPointerLock?.();changePage(0);drawDirectory();}
+   if(open){document.exitPointerLock?.();changePage(0);drawDirectory();}
    else if(drawer.contains(document.activeElement)&&!$('onlineOpen').hidden)$('onlineOpen').focus({preventScroll:true});
  }
  const close=()=>setOpen(false);
@@ -65,7 +71,7 @@ export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick})
    });
    $('onlineRows').replaceChildren(...rows);
    if(!peers.length)$('onlineRows').textContent='オンラインのプレイヤーはいません';
-   $('partyLeave').hidden=!getState()||getState().code===undefined;
+   updateLeave();
    drawInvites();
  }
  function drawProfile(){
@@ -74,6 +80,18 @@ export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick})
    const name=document.createElement('h2'),status=document.createElement('p');
    name.textContent=target.name;status.textContent=target.status;
    pane.append(name,status);
+   const members=directory.filter(player=>target.party&&player.party===target.party)
+     .sort((a,b)=>Number(b.host)-Number(a.host)||a.name.localeCompare(b.name,'ja'));
+   if(members.length){
+     const heading=document.createElement('h3'),list=document.createElement('ul');
+     heading.textContent=`パーティーメンバー（${members.length}人）`;list.className='party-roster';
+     for(const member of members){
+       const item=document.createElement('li');
+       item.textContent=member.name+(member.host?' · ホスト':'')+(member.id===socket.id?' · 自分':'');
+       list.append(item);
+     }
+     pane.append(heading,list);
+   }
    const state=getState(),same=!!state?.code&&target.party===state.code;
    const invite=button('招待',()=>{if(profile())request('partyInvite',target.id,()=>notice(target.name+'に招待を送信しました'));});
    invite.disabled=same;
@@ -105,8 +123,6 @@ export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick})
  $('profileBack').onclick=()=>{drawDirectory();changePage(0);};
  $('directBack').onclick=()=>{drawProfile();changePage(1);};
  $('partyLeave').onclick=()=>{leave();changePage(0);drawDirectory();};
- $('nameSave').onclick=()=>{if(profile())notice('プレイヤー名を保存しました');};
- field.addEventListener('change',()=>profile(false));
  $('directForm').onsubmit=e=>{
    e.preventDefault();
    const input=$('directText'),text=input.value.trim();
@@ -118,6 +134,7 @@ export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick})
    if(target){
      const fresh=directory.find(p=>p.id===target.id);
      if(fresh){target=fresh;if(page===1)drawProfile();}
+     else if(page===1){target=null;changePage(0);}
    }
  });
  socket.on('partyNotice',notice);
@@ -130,8 +147,10 @@ export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick})
    else if(incoming){unread.add(id);drawDirectory();notice(message.name+'からメッセージが届きました');}
  });
  socket.on('disconnect',()=>{directory=[];target=null;invites.clear();threads.clear();unread.clear();if(open)changePage(0);drawDirectory();});
+ function updateLeave(){
+   const state=getState();
+   $('partyLeave').hidden=!state?.code||state.partyPhase==='lobby'&&state.players.length<=1;
+ }
  drawDirectory();
- return {get open(){return open;},close,toggle,profile,notify:notice,update(){
-   $('partyLeave').hidden=!getState()?.code;
- }};
+ return {get open(){return open;},close,toggle,profile,notify:notice,update:updateLeave};
 }

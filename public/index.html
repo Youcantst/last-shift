@@ -11,9 +11,8 @@
 <main id="front" class="party-left">
  <form id="create" class="party-setup">
   <label class="field">プレイヤー名<input id="name" maxlength="16" placeholder="名前を入力" autocomplete="nickname"></label>
-  <button id="nameSave" type="button" class="secondary">名前を保存</button>
+  <button id="nameSave" type="submit" class="primary wide">ログイン</button>
   <button id="skinOpen" type="button" class="secondary">スキン選択</button>
-  <button class="primary wide">パーティーを作成</button>
  </form>
  <div class="practice-controls"><label class="field">フリーモードのステージ<select id="practiceStage"></select></label>
  <button id="freeStart" class="secondary wide" type="button">フリーモード</button></div>
@@ -27,6 +26,7 @@
  <form method="dialog"><button class="secondary">戻る</button></form>
 </dialog>
 <aside id="waitingBar" class="party-left" hidden>
+ <button id="lobbyPractice" type="button" class="secondary">フリーモード</button>
  <button id="lobbySkin" type="button" class="secondary">スキン選択</button>
  <div id="hostSettings" class="panel"><strong>ルール設定</strong><label>インポスター <select id="hostImp"><option>1</option><option>2</option></select></label></div>
  <button id="lobbyReady" class="primary wide">準備OK</button>

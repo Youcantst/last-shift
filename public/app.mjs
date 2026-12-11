@@ -105,7 +105,11 @@ function resetPractice(role='agent',stage=Number($('practiceStage').value)){
 for(const stage of stages)option($('practiceStage'),stage.id,stage.name);
 try{$('practiceStage').value=String(stageAt(Number(localStorage.getItem('shift-practice-stage'))).id);}catch{}
 $('practiceStage').onchange=()=>{try{localStorage.setItem('shift-practice-stage',$('practiceStage').value);}catch{}};
-$('freeStart').onclick=()=>{if(state)return;free=true;$('toast').hidden=true;keys.clear();resetPractice();render();};
+function startPractice(){
+ if(state&&state.phase!=='lobby')return;
+ free=true;partyMenu.close();$('toast').hidden=true;keys.clear();resetPractice();render();
+}
+$('freeStart').onclick=$('lobbyPractice').onclick=startPractice;
 function practice(type,data){
  const me=point(),now=clock(),target=state.players.find(p=>p.id===data.target);
  if(type==='vent'&&map.vents[data.choice]&&!state.me.ventTrip){
@@ -171,7 +175,7 @@ function practice(type,data){
  render();
 }
 
-const requested=new URLSearchParams(location.search).get('room');
+let requested=new URLSearchParams(location.search).get('room');
 
 try{credentials=JSON.parse(sessionStorage.getItem('shift-session'));field.value=localStorage.getItem('shift-name')||'';}catch{}
 function node(tag,txt,cls){const el=document.createElement(tag);if(txt!==undefined)el.textContent=txt;if(cls)el.className=cls;return el;}
@@ -240,16 +244,17 @@ chatInput.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();toggleNearbyCha
 $('closeNearbyChat').onclick=()=>toggleNearbyChat(false);
 
 try{restoreSuit();}catch{}
-suitField.onchange=()=>{markSuit();try{localStorage.setItem('shift-suit',String(selectedSuit()));}catch{}partyMenu.profile(false);if(state?.phase==='lobby')act('suit',{suit:selectedSuit()});};
+suitField.onchange=()=>{markSuit();try{localStorage.setItem('shift-suit',String(selectedSuit()));}catch{}if(state?.phase==='lobby'&&!free)partyMenu.profile(false);};
 function notify(text){
  clearTimeout(toastTimer);$('toast').textContent=text;$('toast').hidden=false;
  toastTimer=setTimeout(()=>$('toast').hidden=true,3400);
 }
-function enter(data){
+function enter(data,done){
  $('frontError').textContent='';
  if(!socket.connected){$('frontError').textContent='サーバーに接続中です';return;}
  socket.timeout(5000).emit('enter',{name:field.value,suit:selectedSuit(),...data},(err,msg)=>{
    if(err||msg)$('frontError').textContent=msg||'接続がタイムアウトしました';
+   done?.(err||msg);
  });
 }
 function act(type,data={}){
@@ -265,10 +270,15 @@ function act(type,data={}){
 socket.on('connect',()=>{
  resetMovementPrediction();
  $('connection').textContent='オンライン';$('connection').parentElement.classList.remove('off');
- partyMenu.profile(false);
- if(!free&&credentials&&(!requested||requested.toUpperCase()===credentials.code)){
-   socket.timeout(5000).emit('enter',{mode:'resume',...credentials},(err,msg)=>{if(err||msg){forget();state=null;render();}});
- }
+ if(free)return;
+ if(credentials&&(!requested||requested.toUpperCase()===credentials.code)){
+   enter({mode:'resume',...credentials},error=>{
+     if(error){forget();state=null;render();}
+     partyMenu.profile(false);
+   });
+ }else if(requested&&field.value.trim()){
+   enter({mode:'join',code:requested},error=>{if(!error){requested=null;partyMenu.profile(false);}});
+ }else partyMenu.profile(false);
 });
 socket.on('disconnect',()=>{
  voice.sync(null);
@@ -284,7 +294,7 @@ let nextHudPaint=0,needsHudPaint=false;
 socket.on('state',value=>{
  if(free||!credentials||credentials.code!==value.code)return;
  const oldPhase=state?.phase;
- const changed=value.phase!==oldPhase,previousSelf=point();
+ const changed=value.phase!==oldPhase||state?.code!==value.code,previousSelf=point();
  state=value;partyMenu.update();admin.setRoles(value.admin?.roles||[],value.admin?.nextImpostor===true);offset=value.now-Date.now();voice.sync(state);
  if(value.phase==='play'||value.phase==='lobby')setStage(value.stage);
  const currentSelf=point();
@@ -342,9 +352,15 @@ socket.on('killcut',value=>{
 });
 function forget(){credentials=null;try{sessionStorage.removeItem('shift-session');}catch{}}
 function leave(){
- if(free){free=false;state=null;challenge=null;modal='';keys.clear();clearPad();setTouchSprint(false);render();return;}
- const session=credentials;
- socket.emit('leave',session);returnToTitle();
+ if(free){
+   free=false;state=null;challenge=null;modal='';keys.clear();clearPad();setTouchSprint(false);render();
+   if(socket.connected&&credentials)enter({mode:'resume',...credentials},error=>{if(error){forget();partyMenu.profile(false);}});
+   return;
+ }
+ if(!socket.connected){notify('再接続中です');return;}
+ socket.timeout(5000).emit('leave',credentials,(err,msg)=>{
+   if(err||msg)notify(msg||'退出がタイムアウトしました');
+ });
 }
 function returnToTitle(){
  voice.sync(null);voice.mute();
@@ -367,8 +383,9 @@ const partyMenu=createPartyMenu(socket,{
 });
 $('create').onsubmit=e=>{
  e.preventDefault();
- if(!partyMenu.profile())return;
- enter(requested?{mode:'join',code:requested}:{mode:'create'});
+ if(requested&&field.value.trim()){
+   enter({mode:'join',code:requested},error=>{if(!error){requested=null;partyMenu.profile(false);}});
+ }else partyMenu.profile();
 };
 $('hostImp').onchange=()=>act('settings',{impostors:Number($('hostImp').value)});
 $('skinOpen').onclick=$('lobbySkin').onclick=()=>{

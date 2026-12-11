@@ -8,30 +8,33 @@ export function partyPresence(io,clean,now){
    for(const pending of invites.values())pending.delete(socket.id);
    publish();
  }
- return {publish,attach(socket,info,join,create){
+ return {publish,attach(socket,info,join,register){
    const reply=(callback,result)=>{if(typeof callback==='function')callback(result);};
    const find=id=>typeof id==='string'?online.get(id):null;
-   socket.on('partyProfile',value=>{
+   socket.on('partyProfile',(value,callback)=>{
      const name=clean(value?.name??value,16);
-     if(!name)return;
-     if(online.get(socket.id)?.name===name)return;
-     online.set(socket.id,{socket,name,info});publish();
+     if(!name)return reply(callback,'プレイヤー名を入力してください');
+     const previous=online.get(socket.id),party=info().party;
+     const error=register(name,value?.suit);
+     if(error)return reply(callback,error);
+     if(previous?.name!==name||party!==info().party){
+       online.set(socket.id,{socket,name,info});publish();
+     }
+     reply(callback,null);
    });
    socket.emit('partyOnline',[...online.values()].map(({socket:peer,name,info:status})=>({id:peer.id,name,...status()})));
    socket.on('partyJoin',(targetId,callback)=>{
      const target=find(targetId),self=find(socket.id);
      if(!target||!self||target===self)return reply(callback,'プレイヤーが見つかりません');
      const party=target.info().party;
-     if(!party)return reply(callback,'相手はまだパーティーを作っていません');
+     if(!party)return reply(callback,'相手のパーティーに接続できません');
      reply(callback,join(party));
    });
    socket.on('partyInvite',(targetId,callback)=>{
      const self=find(socket.id),target=find(targetId);
      if(!self||!target||target===self)return reply(callback,'招待できるプレイヤーがいません');
-     if(!self.info().party){
-       const error=create();if(error)return reply(callback,error);
-     }
      const party=self.info().party;
+     if(!party)return reply(callback,'パーティーに接続できません');
      if(target.info().party===party)return reply(callback,'すでに同じパーティーです');
      const pending=invites.get(targetId)||new Map();
      if((pending.get(socket.id)?.until||0)>now())return reply(callback,'このプレイヤーには招待を送信済みです');
