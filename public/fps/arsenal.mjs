@@ -6,10 +6,11 @@ const families=[
  ['smg','SMG',[['Wren',200,18,90,25,.42,1.42],['Hush',220,17,83,29,.38,1.51],['Vine',240,20,102,24,.46,1.47],['Pulse',260,16,73,33,.40,1.69],['Rush',285,21,109,26,.49,1.61],['Latch',310,19,85,31,.44,1.8],['Midge',330,22,116,25,.52,1.56],['Switchback',350,20,89,32,.48,1.71]]]
 ];
 export const starter='Pip',medPrice=100;
+const recoilBase={hg:.71,smg:.54,ar:.95,sg:1.69,sr:1.51};
 export const groups=families.map(([family,label])=>({family,label}));
 export const weapons=Object.fromEntries(families.flatMap(([family,,rows])=>rows.map(([id,price,damage,interval,magazine,length,reload],variant)=>{
  const handgun=family==='hg',shotgun=family==='sg',sniper=family==='sr';
- return [id,{id,price,damage,interval,magazine,length,reload:reload*1000,family,variant,pellets:shotgun?9:1,
+ return [id,{id,price,damage,interval,magazine,length,reload:reload*1000,family,variant,recoil:recoilBase[family]*(.82+damage/170+interval/4300),pellets:shotgun?9:1,
    range:shotgun?30:handgun?70:sniper?160:95,speed:shotgun?82:sniper?205:handgun?94:family==='smg'?106:144,
    spread:shotgun?.082:sniper?.004:family==='smg'?.024:.012,auto:id===starter||family==='ar'||family==='smg'||shotgun&&variant===4}];
 })));

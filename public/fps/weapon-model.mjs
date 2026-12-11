@@ -165,20 +165,38 @@ export function weaponModel(w){
  box(bolt,grip,wBody*.63,.014,-receiverLength*.43,.031,.017,.032);
  for(let j=0;j<(hand?2:6+v);j++)
    box(root,steel,0,hBody*.52,-.028-j*receiverLength/(8+v),wBody*.76,.011,.014);
- const opticY=hand?.045:hBody*.55+.033+(v%3)*.008;
+ const railTop=hBody*.52+.011/2;
+ const railZ=-receiverLength*.54;
+ const railLength=receiverLength*.82;
+ box(root,dark,0,railTop-.007,railZ,wBody*.63,.014,railLength);
+ let opticY;
  if(scope||!hand&&!pump&&v%3===1){
    const r=scope?.033+v*.004:.028,d=scope?.19+v*.018:.089;
-   box(root,dark,0,opticY-.017,-receiverLength*.52,.044,.038,.10);
-   tube(root,dark,0,opticY,-receiverLength*.54,r,d,r,true);
-   ring(root,steel,0,opticY,-receiverLength*.54-d*.5,r,.005);
-   ring(root,steel,0,opticY,-receiverLength*.54+d*.5,r,.005);
-   const lens=new T.Mesh(new T.CircleGeometry(r*.91,22),glass);lens.rotation.y=Math.PI;lens.position.set(0,opticY,-receiverLength*.54-d*.503);root.add(lens);
+   const mountHeight=scope?.027:.014;
+   opticY=railTop+mountHeight+r;
+   for(const z of [railZ-railLength*.26,railZ+railLength*.26]){
+     box(root,dark,0,railTop+mountHeight*.5,z,r*1.50,mountHeight+.008,.022);
+     ring(root,steel,0,opticY,z,r,.004);
+     for(const side of [-1,1]){
+       box(root,steel,side*r*.71,railTop+.009,z,.007,.007,.017);
+     }
+   }
+   tube(root,dark,0,opticY,railZ,r,d,r,true);
+   ring(root,steel,0,opticY,railZ-d*.5,r,.005);
+   ring(root,steel,0,opticY,railZ+d*.5,r,.005);
+   const lens=new T.Mesh(new T.CircleGeometry(r*.91,22),glass);
+   lens.rotation.y=Math.PI;lens.position.set(0,opticY,railZ-d*.503);root.add(lens);
  }else{
-   const post=hand?.021:.031;
-   for(const s of [-1,1])box(root,finish,s*post,opticY,-.049,.008,.033,.017);
-   box(root,trim,0,opticY-.013,-barrel+.038,.008,.026,.015);
-   if(!hand&&v%2)ring(root,finish,0,opticY+.005,-barrel+.052,.020,.003);
+   opticY=railTop+(hand?.019:.024);
+   const post=hand?.017:.022, rearZ=-.042;
+   box(root,dark,0,railTop+.003,rearZ,post*2+.014,.010,.033);
+   for(const side of [-1,1])box(root,finish,side*post,(opticY+railTop)*.5,rearZ,.009,opticY-railTop+.014,.022);
+   const frontZ=-barrel+.043,barrelTop=.012+(hand?.014:.023);
+   const rampHeight=Math.max(.01,opticY-barrelTop-.010);
+   box(root,finish,0,barrelTop+rampHeight*.5,frontZ,hand?.021:.029,rampHeight+.006,.045);
+   box(root,trim,0,opticY-.007,frontZ,.007,.020,.013);
  }
+
  const flash=new T.Mesh(new T.IcosahedronGeometry(.060,1),new T.MeshBasicMaterial({color:0xffbc69,transparent:true,opacity:.91}));
  flash.position.set(0,.012,-barrel-.028);flash.scale.z=2.15;flash.visible=false;root.add(flash);
  return {root,bolt,mag,fore,flash,muzzle,opticY,compact,pump,hand,action,shell};

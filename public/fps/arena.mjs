@@ -1,6 +1,8 @@
 import {rayBox,direction} from '../build-lab/town.mjs';
 export {rayBox,direction};
 
+export const arenaBounds={x:47,z:44,staging:31};
+
 export const maps=[{name:'貨物ヤード',street:true},{name:'水処理プラント',street:false}].map(({name,street},id)=>{
  const solids=[],terrain=[];
  function block(x,z,w,d,h,base=0,style='wall'){solids.push({x,z,w,d,h,base,style});}
@@ -16,8 +18,8 @@ export const maps=[{name:'貨物ヤード',street:true},{name:'水処理プラ�
    block(x,z,w,d,y,0,'court');
  }
  for(const side of [-1,1]){
-   block(0,side*31,81,1,4);
-   block(side*41,0,1,63,4);
+   block(0,side*(arenaBounds.z+1),arenaBounds.x*2+2,1,4);
+   block(side*(arenaBounds.x+1),0,1,arenaBounds.z*2+3,4);
    block(side*36,-12,10,.7,3.8);block(side*36,12,10,.7,3.8);
    block(side*30,-25,6,1,2.9);block(side*30,23,5,1,2.9);
  }
@@ -98,6 +100,27 @@ export const maps=[{name:'貨物ヤード',street:true},{name:'水処理プラ�
    for(const x of [-12,13])block(x,22,.55,5,2.34);
    for(const [x,z,w,d] of [[-22,5,5,2],[21,6,5,2],[-24,24,4,.8],[24,24,4,.8],[-7,27,4,1],[8,27,4,1]])block(x,z,w,d,1.38,0,'steel');
  }
+ if(street){
+   // Stagger the cargo rows so players can cross only through offset gaps.
+   for(const [x,z,w,d,h] of [
+     [-29,-37,14,4,3.4],[-10,-31,12,4,4.6],[7,-38,13,4,3.4],[26,-32,15,4,4.7],
+     [-29,32,10,4,4.3],[-11,39,15,4,3.6],[9,32,15,4,4.6],[31,38,12,4,3.6]
+   ])block(x,z,w,d,h,0,'cargo');
+   block(-10,-36,1,7,2.5,0,'steel');block(21,36,.8,8,2.6,0,'steel');
+   block(-42,17,.8,11,3.5,0,'facade');block(42,-15,.8,13,3.5,0,'facade');
+   block(-8,4,.75,5.4,2,0,'steel');block(10,1,6,.68,2,1.3,'steel');
+ }else{
+   // Separate the open-air settling basins with short cross walls and doglegs.
+   for(const [x,z,w,d,h] of [
+     [-23,-34,17,1.2,4.5],[-10,-38,1.2,9,4],[3,-37,13,1.2,4],
+     [15,-33,1.2,10,4.3],[29,-38,14,1.2,4.8],
+     [-23,37,16,1.2,4.3],[-13,32,1.2,9,3.5],[-2,35,11,1.2,3.4],
+     [11,39,1.2,8,4.5],[26,34,15,1.2,4.1]
+   ])block(x,z,w,d,h,0,'facade');
+   for(const [x,z] of [[-6,-31],[22,-36],[-26,31],[5,40],[39,6],[-41,-6]])
+     block(x,z,3.6,3.4,2.1,0,'steel');
+   block(-7,4,6,.8,2.3,0,'wall');block(9,7,.8,6,2.1,0,'wall');
+ }
  return {id,name,street,solids,terrain};
 });
 const within=(q,x,z,r=0)=>Math.abs(x-q.x)<q.w/2+r&&Math.abs(z-q.z)<q.d/2+r;
@@ -116,7 +139,8 @@ export function solidAt(arena,x,y,z,crouched=false){
 export function move(arena,p,dx,dz,buy=false){
  for(const [x,z] of [[p.x+dx,p.z],[null,p.z+dz]]){
    const nx=x??p.x;
-   if(Math.abs(nx)>40||Math.abs(z)>30||buy&&(p.team==='A'?nx>-31:nx<31))continue;
+   if(Math.abs(nx)>arenaBounds.x||Math.abs(z)>arenaBounds.z||buy&&
+      (p.team==='A'?nx>-arenaBounds.staging:nx<arenaBounds.staging))continue;
    const floor=sampleGround(arena,nx,z,p.y+.48),y=Math.max(p.y,floor);
    if(!solidAt(arena,nx,y,z,p.crouch||p.slide))Object.assign(p,{x:nx,z,y});
  }
