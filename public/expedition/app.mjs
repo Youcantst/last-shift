@@ -100,6 +100,7 @@ async function startOnline(kind,code){
 function receive(next){
  if(mode!=='online'||!next?.me||state&&next.now<state.now)return;
  const before=state?.me;state=next;
+ if(before?.status==='dead'&&next.me.status==='human'){yaw=next.me.yaw;pitch=0;position={x:next.me.x,z:next.me.z,level:next.me.level};notify('復活 · '+worldAt(next.me.level).name,2400);}
  if(!before||before.level!==next.me.level||dist(position,next.me)>5){
    if(before?.level!==next.me.level)notify(worldAt(next.me.level).name,3000);
    position={x:next.me.x,z:next.me.z,level:next.me.level};
@@ -254,7 +255,7 @@ function renderHUD(force=false){
  $('entityTimer').hidden=me.status!=='entity';$('timer').textContent=Math.ceil(Math.max(0,me.entitySeconds))+'秒';
  $('infection').style.opacity=me.status==='entity'?.52:Math.max(0,(me.infection-26)/108);
  $('status').hidden=!['dead','escaped'].includes(me.status);
- $('status').textContent=me.status==='dead'?'観戦中':'脱出成功';
+ $('status').textContent=me.status==='dead'?`復活まで ${Math.max(0,Math.ceil(((me.respawnAt||state.now)-state.now)/1000))}秒`:'脱出成功';
  $('hint').textContent=expeditionHint(state);
  const value=JSON.stringify([me.selected,me.status,me.items.slice(0,slots)]);
  if(force||value!==barKey){
@@ -393,7 +394,8 @@ function frame(ts){
    // Solo pauses with the menu open. The same simulation is used online.
    command(run,solo,move,now);
    if(!dialog.open)step(run,now,dt);
-   if(state.me.level!==solo.level){notify(worldAt(solo.level).name,2400);state=view(run,solo,now);simulatedAt=now;}
+   if(state.me.status==='dead'&&solo.status==='human'){yaw=solo.yaw;pitch=0;notify('復活 · '+worldAt(solo.level).name,2400);state=view(run,solo,now);simulatedAt=now;}
+   else if(state.me.level!==solo.level){notify(worldAt(solo.level).name,2400);state=view(run,solo,now);simulatedAt=now;}
    else if(now-simulatedAt>72){state=view(run,solo,now);simulatedAt=now;}
    position={x:solo.x,z:solo.z,level:solo.level};
  }else{

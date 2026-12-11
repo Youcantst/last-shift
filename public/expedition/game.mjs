@@ -3,6 +3,7 @@ import {clamp,dist,expeditionLevels,lootItems,worldAt} from './world.mjs';
 
 export const slots=5,bagSlots=5,ammoStacks=15;
 const maxLevel=expeditionLevels.length-1;
+const respawnDelay=3500;
 const bounded=(value,min,max,fallback)=>Number.isFinite(value)?clamp(value,min,max):fallback;
 const characterStates=['human','entity','dead','escaped'];
 const statusNames={human:'探索中',entity:'変異中',dead:'観戦中',escaped:'脱出成功'};
@@ -25,8 +26,8 @@ function readInventory(data){
 }
 
 export function checkpoint(p){
- const {level,x,z,yaw,items,ammo,health,hunger,thirst,infection,status,selected,entitySeconds,tour,charge,reserve}=p;
- return {version:1,level,x,z,yaw,items:items.map(item=>item&&{...item}),ammo,health,hunger,thirst,infection,status,selected,entitySeconds,tour,charge,reserve:{...reserve}};
+ const {level,x,z,yaw,items,ammo,health,hunger,thirst,infection,status,selected,entitySeconds,tour,charge,reserve,respawnAt}=p;
+ return {version:1,level,x,z,yaw,items:items.map(item=>item&&{...item}),ammo,health,hunger,thirst,infection,status,selected,entitySeconds,tour,charge,respawnAt,reserve:{...reserve}};
 }
 
 export function newPlayer(id,name,save,spawn){
@@ -46,12 +47,13 @@ export function newPlayer(id,name,save,spawn){
    entitySeconds:bounded(input.entitySeconds,0,86400,status==='entity'?40:0),
    tour:typeof input.tour==='string'?input.tour.slice(0,45):undefined,
    charge:bounded(input.charge,0,100,100),
+   respawnAt:status==='dead'?bounded(input.respawnAt,0,Date.now()+respawnDelay,0):undefined,
    nextUse:0,nextHit:0,input:{x:0,z:0},lastInput:0,reloadAt:0,light:true,noticed:0
  };
 }
 
 export function newRun(code){
- return {code,players:new Map(),claimed:new Set(),corpses:new Map(),marks:new Map(),entities:new Map(),switches:new Set(),splashes:new Map(),updated:Date.now()};
+ return {code,players:new Map(),claimed:new Set(),corpses:new Map(),marks:new Map(),entities:new Map(),switches:new Set(),splashes:new Map(),deaths:0,updated:Date.now()};
 }
 export function arrival(run){
  const buddy=[...run.players.values()].find(player=>player.status==='human');
@@ -67,13 +69,29 @@ export function arrival(run){
  return {x:buddy.x,z:buddy.z,level:buddy.level};
 }
 
-function bodyAt(run,p){
- const id='p:'+p.id;
- run.corpses.set(id,{id,level:p.level,x:p.x,z:p.z,name:p.name,yaw:p.yaw,pose:0,items:p.items.filter(item=>item&&item.type!=='teleporter').map(item=>item.type).concat(p.ammo?'shell':[])});
+function die(run,p,now){
+ const id='p:'+(++run.deaths)+':'+p.id;
+ run.corpses.set(id,{id,level:p.level,x:p.x,z:p.z,name:p.name,yaw:p.yaw,pose:0,items:['shell']});
+ Object.assign(p,{status:'dead',health:0,entitySeconds:0,reloadAt:0,gesture:null,
+   consuming:null,pendingBite:null,gate:null,respawnAt:now+respawnDelay});
 }
-function die(run,p){
- if(p.status!=='entity')bodyAt(run,p);
- p.status='dead';p.health=0;p.entitySeconds=0;p.reloadAt=0;p.gesture=null;p.consuming=null;p.pendingBite=null;
+
+function respawn(run,p){
+ const level=Math.floor(Math.random()*expeditionLevels.length),world=worldAt(level);
+ const threats=[...run.entities.values(),...run.players.values()].filter(q=>q.level===level&&(q.health>0&&q.kind==='npc'||q.status==='entity'));
+ const excluded=[...world.features,world.floorBreach,world.wallBreach,...world.hazards,...world.bodies,...world.nests,...run.corpses.values()].filter(q=>q.level===undefined||q.level===level);
+ let point=world.entry;
+ for(let attempt=0;attempt<90;attempt++){
+   const {size,tile}=world;
+   const candidate={x:Math.random()*size*tile,z:Math.random()*size*tile};
+   if(!world.safe(candidate.x,candidate.z,.65)||dist(candidate,world.exit)<4||
+      excluded.some(q=>dist(candidate,q)<5)||threats.some(q=>dist(candidate,q)<14))continue;
+   point=candidate;break;
+ }
+ Object.assign(p,{level,...point,yaw:Math.random()*Math.PI*2-Math.PI,pitch:0,status:'human',
+   health:100,hunger:100,thirst:100,infection:0,entitySeconds:0,nextUse:0,
+   input:{x:0,z:0},lastInput:0,grab:null,caughtAt:0,fedAt:0,hitAt:0,
+   soiledAt:0,slideDeath:null,ride:null,respawnAt:undefined});
 }
 const emptySlot=p=>p.items.indexOf(null);
 
@@ -127,7 +145,7 @@ function activate(run,p,feature,now){
  }
  if(kind==='hazard'){
    if(off)return '停止中';
-   p.health-=value;p.hitAt=now;if(p.health<=0)die(run,p);
+   p.health-=value;p.hitAt=now;if(p.health<=0)die(run,p,now);
    return feature.name+'から離れてください';
  }
  if(kind==='refuge'){
@@ -241,7 +259,7 @@ export function command(run,p,data,now=Date.now()){
        if(target.kind==='npc'){
          target.deadUntil=now+50000;target.fallAt=now;
          run.splashes.set(target.id,{id:target.id,level:target.level,x:target.x,z:target.z,at:now,until:now+1150,hit:new Set()});
-       }else die(run,target);
+       }else die(run,target,now);
      }
    }
    if(weapon.ammo)for(const e of run.entities.values())if(e.level===p.level&&dist(e,p)<34)e.alert={x:p.x,z:p.z,until:now+4500};
@@ -292,22 +310,23 @@ export function step(run,now,dt){
  for(const [id,spill] of run.splashes)if(now-spill.at>5300)run.splashes.delete(id);
  const humans=[...run.players.values()].filter(p=>p.status==='human');
  for(const p of run.players.values()){
+   if(p.status==='dead'&&now>=(p.respawnAt??0)){respawn(run,p);continue;}
    const world=worldAt(p.level);
    if(p.status==='entity'){
      if(p.pendingBite&&now>=p.pendingBite.at){
        const target=run.players.get(p.pendingBite.id);
        if(target?.status==='human'&&target.level===p.level&&target.grab?.by===p.id&&dist(target,p)<3.35){
-         target.caughtAt=now;die(run,target);p.entitySeconds+=35;p.fedAt=now;
+         target.caughtAt=now;die(run,target,now);p.entitySeconds+=35;p.fedAt=now;
        }
        p.pendingBite=null;
      }
      p.entitySeconds-=dt;
-     if(p.entitySeconds<=0){die(run,p);continue;}
+     if(p.entitySeconds<=0){die(run,p,now);continue;}
    }
    if(p.status==='escaped')continue;
    if(p.ride){
      if(now<p.ride.until)continue;
-     if(p.ride.safe)transfer(p,p.ride.level);else{p.caughtAt=now;p.slideDeath={...p.ride,at:now};p.z+=4.68;die(run,p);}
+     if(p.ride.safe)transfer(p,p.ride.level);else{p.caughtAt=now;p.slideDeath={...p.ride,at:now};p.z+=4.68;die(run,p,now);}
      p.ride=null;continue;
    }
    if(p.gate){
@@ -365,7 +384,7 @@ export function step(run,now,dt){
    }
    p.hunger=Math.max(0,p.hunger-dt*.045);
    p.thirst=Math.max(0,p.thirst-dt*(p.input.sprint?.13:.075));
-   if(p.hunger===0||p.thirst===0){p.health-=dt*.76;if(p.health<=0){die(run,p);continue;}}
+   if(p.hunger===0||p.thirst===0){p.health-=dt*.76;if(p.health<=0){die(run,p,now);continue;}}
    const hostile=[...run.players.values(),...run.entities.values()].some(q=>q.level===p.level&&(q.kind==='npc'?q.health>0:q.status==='entity')&&dist(q,p)<9&&world.visible(q,p));
    const corpses=world.bodies.some(body=>dist(body,p)<4.2)||[...run.corpses.values()].some(body=>body.level===p.level&&dist(body,p)<4.2);
    const area=world.hazards.some(zone=>dist(zone,p)<4.8)||p.level===6||p.level===8;
@@ -424,7 +443,7 @@ export function step(run,now,dt){
      const victim=run.players.get(e.attack.target);
      if(victim?.status==='human'&&victim.level===e.level&&dist(e,victim)<2.5&&world.visible(e,victim)){
        victim.health-=e.variant===1?28:22;victim.infection=Math.min(100,victim.infection+7);victim.hitAt=now;
-       if(victim.health<=0){victim.caughtAt=now;die(run,victim);}
+       if(victim.health<=0){victim.caughtAt=now;die(run,victim,now);}
      }
      e.attack=null;
    }
