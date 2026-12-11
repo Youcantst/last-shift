@@ -31,10 +31,10 @@ export function matchResult(container,audioContext){
    const key=state.id+':'+state.round;
    if(key===shown){container.hidden=false;return;}
    shown=key;
-   const outcome=!state.winner?'draw':state.winner===state.me.team?'win':'loss';
+   const outcome=!state.winner?'draw':state.me.spectator||state.winner===state.me.team?'win':'loss';
    container.dataset.outcome=outcome;container.dataset.final=String(state.finished);
    part('resultRound').textContent=state.finished?'試合終了':'ラウンド '+state.round;
-   part('resultTitle').textContent=titles[outcome][Number(state.finished)];
+   part('resultTitle').textContent=state.me.spectator&&state.winner?state.winner+'チーム勝利':titles[outcome][Number(state.finished)];
    part('resultScore').textContent=state.score.A+' – '+state.score.B;
    part('resultKills').textContent=(state.forfeit?'相手チームが退出':'キル数　'+state.kills.A+' – '+state.kills.B);
    container.hidden=false;stinger(outcome,state.finished);

@@ -390,9 +390,29 @@ $('skinOpen').onclick=$('lobbySkin').onclick=()=>{
  previewLoad??=import('./suit-preview.mjs').then(({suitPreview})=>{preview=suitPreview($('suitPreview'));updatePreview();}).catch(()=>{$('suitPreview').hidden=true;});
  updatePreview();
 };
+const fpsTeamPicker=$('fpsTeamPicker');
+function requestFpsSeat(team){
+ socket.timeout(4000).emit('act',{type:'fpsLate',team},(error,message)=>{
+   if(error||message){$('fpsLateError').textContent=message||'参加できませんでした';refreshFpsOptions(false);}
+   else if(fpsTeamPicker.open)fpsTeamPicker.close();
+ });
+}
+function refreshFpsOptions(auto=true){
+ socket.timeout(4000).emit('act',{type:'fpsOptions'},(error,counts)=>{
+   if(error||!counts||typeof counts!=='object'){$('lobbyError').textContent='対戦の空き状況を確認できません';return;}
+   if(counts.A>=5&&counts.B>=5&&auto){requestFpsSeat('watch');return;}
+   for(const team of ['A','B']){
+     const btn=$('fpsLate'+team);btn.disabled=counts[team]>=5;
+     btn.textContent=team+'チーム　'+counts[team]+'/5';
+     btn.onclick=()=>requestFpsSeat(team);
+   }
+   if(!fpsTeamPicker.open)fpsTeamPicker.showModal();
+ });
+}
 function readyOrStart(){
  if(state?.phase!=='lobby')return;
  $('lobbyError').textContent='';
+ if(state.mode==='fps'&&state.fpsActive){$('fpsLateError').textContent='';refreshFpsOptions();return;}
  act(state.spectator?'spectate':state.mode==='fps'?'ready':state.host===state.me.id?'start':'ready');
 }
 const fpsFrame=$('fpsFrame');
@@ -433,7 +453,7 @@ function renderLobby(){
  $('hostImp').disabled=!host||state.spectator;
  $('hostSettings').classList.toggle('read-only',!host||state.spectator);
  $('hostImp').value=state.impostors;
- $('lobbyReady').textContent=state.spectator?'観戦':me?.ready?'準備を取り消す':'準備OK';
+ $('lobbyReady').textContent=state.mode==='fps'&&state.fpsActive?'対戦に参加／観戦':state.spectator?'観戦':me?.ready?'準備を取り消す':'準備OK';
  $('waitingName').textContent='パーティー　'+state.players.length+'/'+maxPlayers;
 }
 function point(){

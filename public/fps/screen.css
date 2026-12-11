@@ -193,3 +193,31 @@ html,body,body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select
 #relocatePrompt button{padding:.28rem .43rem;font-size:.73rem}
 @media(pointer:coarse){#relocatePrompt kbd{display:none}}
 .player-tag.revealed:not(.enemy){background:#164e61;outline-color:#82dcfa}
+
+#shopPrice,.item-price{display:block;color:#ffe099;font:900 clamp(1.25rem,3.8vw,2.15rem) ui-monospace,monospace;line-height:1.05;letter-spacing:-.04em}
+#shopPrice{font-size:clamp(1.65rem,4.6vw,3rem)}
+#shopList button{padding:.7rem .78rem}
+#shopList button span{font-size:.79rem;color:#deecf9}
+#bagOpen{position:absolute;left:max(14px,env(safe-area-inset-left));bottom:70px;font-size:.78rem;padding:.38rem .55rem}
+#backpack{width:min(460px,94vw);max-height:min(480px,88dvh);overflow:auto;border:1px solid #6a8aa1;border-radius:9px;color:#e8f5ff;background:#142233;padding:.7rem}
+#backpack::backdrop{background:#040813ac}
+#backpack header,#backpack label{display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.65rem}
+#bagWeapons{display:grid;gap:.35rem;grid-template-columns:repeat(2,minmax(0,1fr))}
+#bagWeapons button{text-align:left;font-size:.8rem}
+#bagError{margin:.4rem 0 0;font-size:.78rem;color:#b7d8ef}
+#spectatorControls{position:absolute;z-index:5;bottom:9%;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:.45rem;border-radius:6px;background:#101b2bd9;padding:.32rem .44rem;white-space:nowrap}
+#spectatorControls strong{font-size:.76rem}
+#spectatorControls button{padding:.20rem .65rem}
+@media(pointer:coarse){
+ #bagOpen{bottom:max(5px,env(safe-area-inset-bottom));left:max(6px,env(safe-area-inset-left));font-size:.63rem;padding:.22rem .36rem}
+ .item-price{font-size:1.25rem}
+ #shopPrice{font-size:1.65rem}
+ #shopList button{padding:.38rem .45rem}
+}
+.shop-title-row{display:flex;align-items:center;justify-content:space-between;gap:.55rem}
+#shopList button[aria-pressed=true]{border-color:#ffdf9c;background:#293b4b}
+#shopDetails #shopBuy{position:sticky;bottom:0;z-index:1}
+
+.hit{display:flex;gap:.23em;white-space:nowrap;}
+.hit .hit-shield{color:#66bfff}
+.hit .hit-health{color:#fff}

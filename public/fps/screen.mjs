@@ -414,10 +414,14 @@ function animateGun(now,dt){
  $('crosshair').hidden=!canFire()||!$('scope').hidden||(gun.magnified&&ads>.65);
 }
 const limit=(n,a,b)=>Math.min(b,Math.max(a,n));
-function own(){return state?.players.find(p=>p.id===state.me.id);}
-function canFire(){return state?.phase==='fight'&&me?.hp>0&&!state.me.heal&&!tacticalMap.open;}
+function own(){
+ if(!state)return null;
+ if(state.me.spectator)return {id:state.me.id,team:null,hp:0,shield:0,overShield:0,x:0,y:0,z:0,yaw:0,suit:0};
+ return state.players.find(p=>p.id===state.me.id);
+}
+function canFire(){return state?.phase==='fight'&&me?.hp>0&&!state.me.heal&&!tacticalMap.open&&!backpack.open;}
 function useMed(){
- if(!state||!me?.hp||state.me.heal)return;
+ if(!state||!me?.hp||state.me.heal||backpack.open)return;
  socket.emit('fpsHeal',message=>{
    if(!message)return;
    healNotice=message;healNoticeUntil=performance.now()+1800;hud();
@@ -430,11 +434,14 @@ function timer(ms){const secs=Math.max(0,Math.ceil(ms/1000));return Math.floor(s
 let inspected=null,modelPreview=null;
 function inspectWeapon(id){
  inspected=id;
- const w=weapons[id],owned=state.me.slots.includes(id),isMed=id==='med';
+ const w=weapons[id],owned=state.me.inventory.includes(id),isMed=id==='med';
+ $('shopPrice').textContent=(isMed?medPrice:w.price)+' C';
+ for(const item of $('shopList').children)item.setAttribute('aria-pressed',String(item.dataset.weapon===id));
  $('shopName').textContent=isMed?'回復 ×1':id;
  $('shopStats').textContent=isMed
-   ?'100 C · 体力・シールド 最大70回復 · 使用に5秒'
-   :[w.price+' C',w.damage+(w.pellets>1?' × '+w.pellets:'')+' ダメージ',w.magazine+'発',Math.round(60000/w.interval)+' 発/分',(w.reload/1000).toFixed(2)+'秒 装填',w.speed+' m/s 弾速',w.range+' m 射程'].join('　·　');
+   ?'体力・シールド 最大70回復 · 使用に5秒'
+   :[w.damage+(w.pellets>1?' × '+w.pellets:'')+' ダメージ',w.magazine+'発',Math.round(60000/w.interval)+' 発/分',(w.reload/1000).toFixed(2)+'秒 装填',w.speed+' m/s 弾速',w.range+' m 射程'].join('　·　');
+ $('shopBuy').textContent=owned?'購入済み':isMed?'回復を購入':'購入してバッグへ';
  $('shopBuy').disabled=isMed?state.me.meds>=3||state.me.cash<medPrice:owned||state.me.cash<w.price;
  renderPreview(w);
 }
@@ -467,7 +474,7 @@ function renderPreview(w){
 }
 $('shopBuy').onclick=()=>{
  if(!inspected)return;
- socket.emit('fpsBuy',{weapon:inspected,slot:Number($('buySlot').value)},error=>{$('shopError').textContent=error||'';});
+ socket.emit('fpsBuy',{weapon:inspected},error=>{$('shopError').textContent=error||'';});
 };
 let previewPointer=null;
 $('shopPreview').onpointerdown=e=>{
@@ -481,14 +488,15 @@ $('shopPreview').onpointermove=e=>{
 };
 for(const type of ['pointerup','pointercancel','lostpointercapture'])$('shopPreview').addEventListener(type,()=>{previewPointer=null;});
 function renderShop(){
- const key=JSON.stringify([shopTab,state.me.cash,state.me.meds,state.me.slots]);
+ const key=JSON.stringify([shopTab,state.me.cash,state.me.meds,state.me.inventory]);
  if(key===shopKey)return;
  shopKey=key;const items=shopTab==='med'?[{id:'med',price:medPrice}]:Object.values(weapons).filter(w=>w.family===shopTab);
  $('shopList').replaceChildren(...items.map(w=>{
-   const el=document.createElement('button'),title=document.createElement('strong'),detail=document.createElement('small');
+   const el=document.createElement('button'),title=document.createElement('span'),price=document.createElement('strong');
+   el.dataset.weapon=w.id;
    title.textContent=w.id==='med'?'回復 ×1':w.id;
-   detail.textContent=w.id==='med'?'+70 HP / シールド · '+medPrice+' C':w.price+' C · '+w.magazine+'発';
-   el.append(title,detail);el.onclick=()=>inspectWeapon(w.id);return el;
+   price.className='item-price';price.textContent=w.price+' C';
+   el.append(title,price);el.onclick=()=>inspectWeapon(w.id);return el;
  }));
  inspectWeapon(items.some(w=>w.id===inspected)?inspected:items[0].id);
 }
@@ -497,7 +505,73 @@ for(const {family,label} of [...groups,{family:'med',label:'回復'}]){
  btn.onclick=()=>{shopTab=family;renderShop();for(const b of $('shopTabs').children)b.classList.toggle('selected',b===btn);};
  if(family===shopTab)btn.classList.add('selected');$('shopTabs').append(btn);
 }
-const tacticalMap=$('tacticalMap'),mapCache=new Map();
+const tacticalMap=$('tacticalMap'),mapCache=new Map(),backpack=$('backpack');
+let bagKey='';
+function renderBackpack(){
+ if(!state||!backpack.open)return;
+ const {slots,inventory}=state.me;
+ const key=JSON.stringify([slots,inventory]);
+ if(key===bagKey)return;
+ bagKey=key;
+ const equip=$('equipSlot'),index=equip.options.length?Number(equip.value):0;
+ equip.replaceChildren(...slots.map((id,i)=>new Option(['メイン','サブ','予備'][i]+'　'+(id||'空き'),String(i))));
+ equip.value=String(index);
+ $('bagWeapons').replaceChildren(...inventory.map(id=>{
+   const button=document.createElement('button');button.textContent=id;
+   const worn=slots.indexOf(id);
+   if(worn>=0)button.append('　'+['メイン装備中','サブ装備中','予備装備中'][worn]);
+   button.onclick=()=>socket.emit('fpsEquip',{weapon:id,slot:Number(equip.value)},error=>{
+     $('bagError').textContent=error||id+' を装備しました';
+   });
+   return button;
+ }));
+}
+function toggleBag(){
+ if(backpack.open){backpack.close();return;}
+ if(!me?.hp||state.me.spectator||state.phase==='result')return;
+ aim=fire=false;keys.clear();document.exitPointerLock?.();bagKey='';$('equipSlot').replaceChildren();
+ $('bagError').textContent='';backpack.showModal();renderBackpack();
+}
+$('bagOpen').onclick=toggleBag;$('bagClose').onclick=toggleBag;$('shopBag').onclick=toggleBag;
+
+let watchedId=null,watchModel=null,watchWeapon=null;
+const watchedMount=new T.Group();camera.add(watchedMount);
+function watchable(){
+ const living=state?.players.filter(p=>p.id!==me.id&&p.hp)||[];
+ const allies=living.filter(p=>p.team===me.team);
+ return state?.me.spectator?living:allies.length?allies:state?.duel?living:[];
+}
+function cycleWatch(step){
+ const pool=watchable();
+ if(!pool.length)return;
+ const index=pool.findIndex(p=>p.id===watchedId);
+ watchedId=pool[((index<0?0:index)+step+pool.length)%pool.length].id;
+}
+$('watchPrev').onclick=()=>cycleWatch(-1);$('watchNext').onclick=()=>cycleWatch(1);
+function spectatorView(){
+ const pool=watchable(),target=pool.find(p=>p.id===watchedId)||pool[0];
+ const show=state.phase==='fight'||state.me.spectator;
+ $('spectatorControls').hidden=!show;
+ $('watchName').textContent=target?'観戦中　'+target.name:'観戦できるプレイヤーを待っています';
+ $('watchPrev').disabled=$('watchNext').disabled=pool.length<2;
+ if(!target){watchedMount.visible=false;return;}
+ watchedId=target.id;
+ const actor=actors.get(target.id);
+ const tracking=actor?.root.position||target;
+ camera.position.set(tracking.x,tracking.y+(target.crouch||target.slide?1.04:1.59),tracking.z);
+ camera.rotation.set(target.pitch||0,target.yaw,0,'YXZ');
+ const weapon=weapons[target.weapon];
+ if(weapon?.id!==watchWeapon){
+   watchModel?.root.traverse(node=>node.geometry?.dispose());
+   watchModel?.root.removeFromParent();
+   watchWeapon=weapon?.id;watchModel=weapon?weaponModel(weapon):null;
+   if(watchModel){watchModel.flash.visible=false;watchedMount.add(watchModel.root);}
+ }
+ watchedMount.visible=Boolean(weapon&&!target.healing);
+ const aiming=target.aim&&watchedMount.visible;
+ if(watchModel)watchedMount.position.set(aiming?0:.205,aiming?-watchModel.opticY:-.232,aiming&&watchModel.magnified?-.18:-.50);
+ camera.fov=aiming?(weapon.magnified?28:58):73;camera.updateProjectionMatrix();
+}
 function revealingEnemy(){
  return state?.phase==='fight'&&me?.hp>0&&state.me.revealUntil>Date.now()+clockOffset;
 }
@@ -594,10 +668,10 @@ function hud(){
    }));
  }
  $('mapName').textContent=arena.name;
- $('status').textContent=state.phase==='connect'?'メンバーの接続を待っています':state.phase==='buy'?'購入時間 · '+remaining:['result','warmup'].includes(state.phase)?'':!me.hp?'復活まで '+timer(me.respawn-now):'';
+ $('status').textContent=state.phase==='connect'?'メンバーの接続を待っています':state.phase==='buy'?'購入時間 · '+remaining:(['result','warmup'].includes(state.phase)||state.me.spectator)?'':!me.hp?'復活まで '+timer(me.respawn-now):'';
  $('overShield').textContent=me.overShield;$('overShieldBar').value=me.overShield;
  $('hp').textContent=me.hp;$('hpBar').value=me.hp;$('shield').textContent=me.shield;$('shieldBar').value=me.shield;$('cash').textContent=state.me.cash+' C';
- $('med').textContent=state.me.heal?'回復中 '+Math.max(0,(state.me.heal-now)/1000).toFixed(1)+'秒':performance.now()<healNoticeUntil?healNotice:'E　回復 ×'+state.me.meds;
+ $('med').textContent=state.me.heal?'回復中 '+Math.max(0,(state.me.heal-now)/1000).toFixed(1)+'秒':performance.now()<healNoticeUntil?healNotice:'H　回復 ×'+state.me.meds;
  $('med').disabled=!me.hp||state.phase!=='fight'||Boolean(state.me.heal);
  $('ammo').textContent=state.me.reload?'装填中':(state.me.ammo[held]??0)+' / ∞';
  const slots=JSON.stringify([state.me.slots,state.me.slot,Boolean(state.me.heal)]);
@@ -607,7 +681,13 @@ function hud(){
      btn.classList.toggle('selected',i===state.me.slot);btn.onclick=()=>weaponAction('fpsSwitch',i);return btn;
    }));
  }
- const show=state.phase==='buy'&&!state.me.shopClosed;
+ const show=state.phase==='buy'&&me.hp>0&&!state.me.spectator&&!state.me.shopClosed;
+ $('bagOpen').hidden=$('med').hidden=state.me.spectator;
+ $('bagOpen').disabled=!me.hp||show;
+ $('health').hidden=$('loadout').hidden=state.me.spectator;
+ $('mobile').hidden=!matchMedia('(pointer:coarse)').matches||state.me.spectator;
+ if(backpack.open&&(!me.hp||state.phase==='result'))backpack.close();
+ renderBackpack();
  if(show&&$('shop').hidden)document.exitPointerLock?.();
  $('shop').hidden=!show;$('shopClock').textContent=remaining+'  ·  '+state.me.cash+' C';
  $('crosshair').hidden=!canFire()||!$('scope').hidden;
@@ -638,6 +718,7 @@ function updateActors(dt){
    }
    if(actor.tag.textContent!==other.name)actor.tag.textContent=other.name;
    actor.friendly=other.team===me.team;
+   actor.root.visible=!(other.id===watchedId&&!me.hp);
    actor.spawnTagUntil=other.spawnTagUntil;
    actor.tag.classList.toggle('enemy',!actor.friendly);
    const dx=other.x-actor.root.position.x,dz=other.z-actor.root.position.z;
@@ -705,7 +786,7 @@ function positionNameTags(){
    tagRay.subVectors(tagPoint,camera.position);
    const distance=tagRay.length();
    const tracked=actor.spawnTagUntil>now||reveal&&!actor.friendly;actor.tag.classList.toggle('revealed',tracked);
-   if(!playing||(!actor.friendly&&!tracked&&(!me.hp||distance>4||distance<.01||
+   if(!actor.root.visible||!playing||(!actor.friendly&&!tracked&&(!me.hp||distance>4||distance<.01||
      obstacle(arena,origin,tagRay.divideScalar(distance).toArray())<distance-.08))){
      actor.tag.hidden=true;continue;
    }
@@ -795,11 +876,20 @@ socket.on('fpsElimination',({player,defeated})=>{
  feed.append(notice);
  setTimeout(()=>notice.remove(),4200);
 });
-socket.on('fpsHit',({point,damage})=>{
- const el=document.createElement('span');el.className='hit';el.textContent=damage;markersRoot.append(el);
- markers.push({el,point,start:performance.now()});
+socket.on('fpsHit',({point,damage,shieldDamage=0,healthDamage=damage})=>{
+ const el=document.createElement('span');el.className='hit';
+ for(const [value,kind] of [[shieldDamage,'shield'],[healthDamage,'health']]){
+   if(!value)continue;
+   const amount=document.createElement('span');amount.className='hit-'+kind;amount.textContent=value;el.append(amount);
+ }
+ if(!el.childElementCount)return;
+ markersRoot.append(el);markers.push({el,point,start:performance.now()});
 });
 document.addEventListener('keydown',e=>{
+ if(e.code==='KeyE'&&!e.repeat){toggleBag();return;}
+ if(backpack.open)return;
+ if(!me?.hp&&e.code==='ArrowLeft'){cycleWatch(-1);return;}
+ if(!me?.hp&&e.code==='ArrowRight'){cycleWatch(1);return;}
  if(e.code==='KeyP'&&!e.repeat){confirmRelocation();return;}
  if(e.code==='KeyM'&&!e.repeat){toggleMap();return;}
  if(tacticalMap.open)return;
@@ -808,7 +898,7 @@ document.addEventListener('keydown',e=>{
  if(e.code==='Space'){e.preventDefault();socket.emit('fpsJump');if(view&&canFire()&&Math.abs(view.y-me.y)<.15&&!view.vy)view.vy=5.9;}
  if(e.code==='KeyF')changeStance();
  if(e.code==='KeyR')weaponAction('fpsReload');
- if(e.code==='KeyE')useMed();
+ if(e.code==='KeyH')useMed();
  if(/^Digit[123]$/.test(e.code))weaponAction('fpsSwitch',Number(e.code.at(-1))-1);
 });
 document.addEventListener('keyup',e=>keys.delete(e.code));
@@ -895,6 +985,7 @@ function frame(now){
    mouseVector={x,z};
    const sprint=(keys.has('ShiftLeft')||keys.has('ShiftRight')||touchSprint)&&along<-.08;
    if(me.hp>0&&['warmup','buy','fight'].includes(state.phase)){
+     $('spectatorControls').hidden=true;watchedMount.visible=false;watchedId=null;
      if(now>nextInput){nextInput=now+33;socket.volatile.emit('fpsInput',{...mouseVector,yaw:yaw+recoilSide*.105,pitch:pitch+recoil*.098,aim,sprint});}
      const sliding=me.slide>Date.now()+clockOffset;
      view.crouch=me.crouch;view.slide=sliding;
@@ -912,10 +1003,7 @@ function frame(now){
      view.height=T.MathUtils.lerp(view.height,height,1-Math.exp(-dt*15));
      camera.position.set(view.x,view.y+view.height,view.z);camera.rotation.set(pitch+recoil*.098,yaw+recoilSide*.105,-recoilSide*.06,'YXZ');
    }else{
-     const buddy=state.players.find(q=>q.id!==me.id&&q.team===me.team&&q.hp);
-     if(buddy){camera.position.set(buddy.x,buddy.y+1.65,buddy.z);camera.rotation.set(0,buddy.yaw,0,'YXZ');}
-     else{camera.position.set(-25,18,24);camera.lookAt(0,0,0);}
-     camera.fov=73;camera.updateProjectionMatrix();
+     spectatorView();
    }
    for(const barrier of barriers)barrier.visible=['warmup','buy'].includes(state.phase);
    const treating=Boolean(me.hp&&state.me.heal&&state.phase==='fight');

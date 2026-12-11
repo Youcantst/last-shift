@@ -5,6 +5,10 @@
 <meta name="apple-mobile-web-app-title" content="LAST SHIFT">
 <meta name="apple-mobile-web-app-capable" content="yes"><script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script></head>
 <body><div id="world" aria-hidden="true"></div><div id="stunShade" hidden></div><div id="blackout" hidden></div><div id="shiftAssistCircle" hidden></div><div id="effects" aria-hidden="true"></div>
+<dialog id="fpsTeamPicker" class="panel dialog">
+ <h2>FPSに途中参加</h2><div class="inline"><button class="primary" id="fpsLateA" type="button"></button><button class="primary" id="fpsLateB" type="button"></button></div>
+ <p id="fpsLateError" role="status"></p><form method="dialog"><button class="secondary">戻る</button></form>
+</dialog>
 <iframe id="fpsFrame" title="FPSチーム戦" allow="autoplay; fullscreen" hidden></iframe>
 <header id="top"><div class="brand"><span class="logo">◈</span> LAST SHIFT</div><div class="top-actions"><button id="modeSwitch" class="secondary" type="button">その他のモード</button><button class="secondary" id="touchToggle" type="button" aria-pressed="false">スマホ操作</button><span class="live"><i></i><span id="connection">接続中</span></span></div></header>
 <dialog id="modeList" class="panel dialog"><h2>モード選択</h2><form method="dialog"><button class="secondary">LAST SHIFT</button> <button id="fpsMenu" type="button" class="secondary">FPS · チーム戦</button><p><button disabled>GILLA</button> <small>ゲームデータ未接続</small></p></form></dialog>

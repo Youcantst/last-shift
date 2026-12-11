@@ -160,6 +160,7 @@ function remove(g,p){
  if(!g.players.size)games.delete(g.code);
 }
 function depart(game,player){
+ if(player.fpsSeat)fps.release(player.fpsSeat);
  if(player.spectator||game.phase==='lobby'||game.phase==='end'){remove(game,player);return;}
  player.token=null;player.online=false;player.offline=time();player.input={x:0,z:0};player.challenge=null;
  if(player.alive){dropTask(game,player);leaveBody(player);}
@@ -349,8 +350,19 @@ io.on('connection',socket=>{
      if(!p.watching){p.watching=true;spawn(p,p.slot,g.stage);emit(g);presence.publish();}
      return respond(cb,null);
    }
+   if(req.type==='fpsOptions'){
+     return respond(cb,fps.availability(g.fpsMatch));
+   }
+   if(req.type==='fpsLate'&&g.fpsActive){
+     const counts=fps.availability(g.fpsMatch);
+     if(!counts)return fail('対戦は終了しました');
+     if(p.fpsSeat)return fail('すでに対戦に参加しています');
+     const seat=fps.joinLate(g.fpsMatch,p,req.team);
+     if(!seat)return fail('チームが満員です。空いている方を選んでください');
+     p.fpsSeat=seat;tell(p,'fpsLaunch',seat);emit(g);list();return respond(cb,null);
+   }
    if(req.type==='fpsReturn'&&p.fpsSeat){
-     p.fpsSeat=null;p.ready=false;emit(g);list();return respond(cb,null);
+     fps.release(p.fpsSeat);p.fpsSeat=null;p.ready=false;emit(g);list();return respond(cb,null);
    }
    if(req.type==='suit'&&g.phase==='lobby'){
      p.suit=suitIndex(req.suit);emit(g);return respond(cb,null);
@@ -413,12 +425,12 @@ io.on('connection',socket=>{
          if(squad.length<2||squad.length>10){p.ready=false;return fail('FPSは2〜10人で開始できます');}
          const currentGame=g;
          const seats=fps.register(squad,g.fpsMap??0,()=>{
-           currentGame.fpsActive=false;
+           currentGame.fpsActive=false;currentGame.fpsMatch=null;
            for(const q of members(currentGame)){q.fpsSeat=null;q.ready=false;}
            emit(currentGame);list();
          });
          if(!seats)return fail('対戦の開始に失敗しました');
-         g.fpsActive=true;
+         g.fpsActive=true;g.fpsMatch=seats[0].match;
          for(const seat of seats){
            const q=g.players.get(seat.id);q.fpsSeat=seat;tell(q,'fpsLaunch',seat);
          }
