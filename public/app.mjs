@@ -369,7 +369,7 @@ function returnToTitle(){
 }
 socket.on('kicked',({code})=>{
  if(credentials?.code!==code)return;
- expeditionFrame.hidden=true;expeditionFrame.removeAttribute('src');
+ fpsFrame.hidden=true;fpsFrame.removeAttribute('src');
  returnToTitle();partyMenu.notify('パーティーから退出しました');
 });
 function chooseKick(player){
@@ -397,31 +397,32 @@ $('skinOpen').onclick=$('lobbySkin').onclick=()=>{
 function readyOrStart(){
  if(state?.phase!=='lobby')return;
  $('lobbyError').textContent='';
- let resume;
- if(state.mode==='expedition'&&state.players.length===1){
-   try{resume=JSON.parse(localStorage.getItem('shift-expedition-online-v1'))?.player?.tour;}catch{}
- }
- act(state.spectator?'spectate':state.host===state.me.id?'start':'ready',{resume});
+ act(state.spectator?'spectate':state.mode==='fps'?'ready':state.host===state.me.id?'start':'ready');
 }
-const expeditionFrame=$('expeditionFrame');
-let expeditionRequested=new URLSearchParams(location.search).get('mode')==='expedition';
-socket.on('expeditionLaunch',({code,name})=>{
+const fpsFrame=$('fpsFrame');
+let fpsRequested=new URLSearchParams(location.search).get('mode')==='fps';
+socket.on('fpsLaunch',({match,access})=>{
  partyMenu.close();keys.clear();clearPad();document.exitPointerLock?.();
- if(!expeditionFrame.hidden)return;
- voice.mute();expeditionFrame.hidden=false;
- expeditionFrame.src='/expedition/?'+new URLSearchParams({code,name,party:'1'});
+ if(!fpsFrame.hidden)return;
+ voice.mute();fpsFrame.hidden=false;
+ fpsFrame.src='/fps/#'+new URLSearchParams({match,access});
 });
 addEventListener('message',event=>{
- if(event.origin!==location.origin||event.source!==expeditionFrame.contentWindow||event.data?.type!=='expedition-return')return;
- expeditionFrame.hidden=true;expeditionFrame.removeAttribute('src');act('expeditionReturn');
+ if(event.origin!==location.origin||event.source!==fpsFrame.contentWindow||event.data?.type!=='fps-return')return;
+ fpsFrame.hidden=true;fpsFrame.removeAttribute('src');act('fpsReturn');
 });
 $('lobbyMode').onchange=()=>act('mode',{mode:$('lobbyMode').value});
+$('fpsMap').onchange=()=>act('fpsMap',{map:Number($('fpsMap').value)});
+$('fpsMenu').onclick=()=>{fpsRequested=true;if(state?.phase==='lobby')renderLobby();};
 function renderLobby(){
  const host=state.host===state.me.id,me=state.players.find(p=>p.id===state.me.id);
- if(expeditionRequested&&host){expeditionRequested=false;act('mode',{mode:'expedition'});}
+ if(fpsRequested&&host){fpsRequested=false;act('mode',{mode:'fps'});}
  $('lobbyMode').value=state.mode||'shift';
  $('lobbyMode').disabled=!host||state.spectator;
- $('hostSettings').hidden=state.mode==='expedition';
+ $('hostSettings').hidden=state.mode==='fps';
+ $('fpsMapField').hidden=state.mode!=='fps';
+ $('fpsMap').disabled=!host||state.fpsActive;
+ $('fpsMap').value=String(state.fpsMap);
  $('hostImp').disabled=!host||state.spectator;
  $('hostSettings').classList.toggle('read-only',!host||state.spectator);
  $('hostImp').value=state.impostors;
@@ -1123,7 +1124,7 @@ function frame(ts){
    state.phase='end';state.end={winner:'エージェント',why:state.escapeBy.name+' が脱出に成功',roles:[{name:state.escapeBy.name,role:state.me.role}]};render();
  }
  if(free&&state?.phase==='talk' &&clock()>=state.until){state.phase='play';render();}
- if(!document.hidden&&expeditionFrame.hidden){
+ if(!document.hidden&&fpsFrame.hidden){
    playEjectionSound();
    const speaking=voice.spatial(free?null:state,map,ts);
    const dt=Math.min(.05,(ts-prev)/1000);

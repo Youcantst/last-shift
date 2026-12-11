@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>STREETLINE · FPS</title><link rel="stylesheet" href="./screen.css">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+</head>
+<body>
+<div id="world"></div>
+<header id="score"><div id="teamA" class="team"></div><strong id="clock">--:--</strong><div id="teamB" class="team"></div></header>
+<div id="map"><canvas id="minimap" width="220" height="168"></canvas><span id="mapName"></span></div>
+<button id="exit" type="button">退出</button>
+<div id="crosshair" hidden></div><div id="scope" hidden></div><div id="impact"></div><div id="markers"></div>
+<p id="status" role="status">対戦に接続中…</p>
+<div id="health"><strong id="hp">100</strong><meter id="hpBar" min="0" max="100" value="100"></meter></div>
+<button id="med" type="button">E　回復 ×0</button>
+<div id="loadout"><div id="ammo"></div><div id="slots"></div><span id="cash"></span></div>
+<div id="mobile" hidden><div id="stick" aria-label="移動"><i></i></div><div id="touchActions">
+<button data-action="aim">照準</button><button data-action="shoot">発射</button><button data-action="stance">滑る / しゃがむ</button><button data-action="jump">ジャンプ</button><button data-action="reload">装填</button>
+</div></div>
+<section id="shop" hidden aria-label="ショップ">
+  <header><h1>ラウンド間ショップ</h1><strong id="shopClock"></strong></header>
+  <div id="shopTabs"></div><div id="shopList"></div>
+  <footer><label>購入先<select id="buySlot"><option value="0">武器1</option><option value="1" selected>武器2</option><option value="2">武器3</option></select></label><span id="shopError" role="status"></span><button id="shopClose">ショップを閉じる</button></footer>
+</section>
+<script src="/socket.io/socket.io.js"></script><script type="module" src="./screen.mjs"></script>
+</body></html>

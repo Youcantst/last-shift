@@ -1,0 +1,195 @@
+import {randomBytes} from 'node:crypto';
+import {maps,move,heightStep,sampleGround,solidAt,spawn,obstacle,direction,rayBox} from './public/fps/arena.mjs';
+import {weapons,starter,medPrice} from './public/fps/arsenal.mjs';
+
+const duration=240000,buyTime=20000,targetScore=7;
+const teams=['A','B'];
+const roster=match=>[...match.seats.values()];
+const active=p=>p.socket&&p.hp>0;
+const eye=p=>p.y+(p.crouch||p.slide?1.04:1.59);
+const token=()=>randomBytes(24).toString('hex');
+const limit=(n,a,b)=>Math.max(a,Math.min(b,n));
+
+export function attachFps(io){
+ const matches=new Map();
+ function buyPhase(match,now,first=false){
+   match.phase=first?'fight':'buy';match.until=now+(first?duration:buyTime);match.started=first?now:0;
+   match.bullets.length=0;match.kills={A:0,B:0};match.winner=null;
+   for(const p of roster(match)){
+     Object.assign(p,spawn(p.team,p.index),{hp:100,respawn:0,lastShot:0,reload:0,heal:0,shopClosed:first,crouch:false,slide:0,slideAfter:0,input:{x:0,z:0},inputAt:0});
+     for(const weapon of p.slots.filter(Boolean))p.ammo[weapon]=weapons[weapon].magazine;
+   }
+ }
+ function finish(match,winner,now){
+   match.phase='result';match.winner=winner;match.bullets.length=0;
+   if(winner){
+     match.score[winner]++;
+     for(const p of roster(match))if(p.team===winner)p.cash+=250;
+   }
+   match.finished=Boolean(winner&&match.score[winner]>=targetScore);
+   match.until=now+(match.finished?5500:3200);
+ }
+ function stepBullets(match,arena,now,dt){
+   match.bullets=match.bullets.filter(b=>{
+     const through=Math.min(b.speed*dt,b.left),[x,y,z]=b.origin;
+     let depth=Math.min(through,obstacle(arena,b.origin,b.vector)),hit=null;
+     for(const enemy of roster(match)){
+       if(!active(enemy)||enemy.team===b.team)continue;
+       const distance=rayBox(b.origin,b.vector,[enemy.x-.33,enemy.y,enemy.z-.33],[enemy.x+.33,eye(enemy)+.18,enemy.z+.33]);
+       if(distance<depth){depth=distance;hit=enemy;}
+     }
+     const end=[x+b.vector[0]*depth,y+b.vector[1]*depth,z+b.vector[2]*depth];
+     b.left-=depth;b.travel+=depth;b.origin=end;
+     if(hit){
+       const critical=end[1]>eye(hit)-.12;
+       const damage=Math.max(1,Math.round(b.damage*(critical?1.35:1)*(b.pellets>1?Math.max(.35,1-b.travel*.024):1)));
+       hit.hp=Math.max(0,hit.hp-damage);
+       if(hit.heal)hit.heal=now+5000;
+       hit.socket.emit('fpsImpact');
+       b.owner.socket?.emit('fpsHit',{point:end,damage});
+       if(!hit.hp){
+         b.owner.cash+=150;match.kills[b.team]++;
+         hit.heal=hit.reload=0;
+         hit.respawn=now+Math.round(4000+11000*limit((now-match.started)/duration,0,1));
+       }
+     }
+     return !hit&&b.left>0&&depth>=through-.0001;
+   });
+ }
+ function state(match,p,now){
+   return {id:match.id,map:match.map,phase:match.phase,now,until:match.until,score:match.score,kills:match.kills,winner:match.winner,finished:match.finished,
+     players:roster(match).filter(q=>q.socket).map(q=>({id:q.id,name:q.name,team:q.team,x:q.x,y:q.y,z:q.z,yaw:q.yaw,hp:q.hp,respawn:q.respawn,slide:q.slide,crouch:q.crouch})),
+     me:{id:p.id,team:p.team,slots:p.slots,slot:p.slot,cash:p.cash,ammo:p.ammo,meds:p.meds,heal:p.heal,reload:p.reload,shopClosed:p.shopClosed}};
+ }
+ function close(match){
+   matches.delete(match.id);
+   for(const p of roster(match))p.socket?.emit('fpsEnd');
+   match.onFinish();
+ }
+ function register(members,map,onFinish){
+   if(members.length<2||members.length>10)return null;
+   const match={id:token(),map:maps[map]?map:0,onFinish,seats:new Map(),phase:'connect',until:Date.now()+30000,score:{A:0,B:0},kills:{A:0,B:0},bullets:[]};
+   members.forEach(({id,name},i)=>{
+     const access=token(),team=teams[i%2],index=Math.floor(i/2);
+     match.seats.set(access,{id,name,team,index,socket:null,...spawn(team,index),hp:0,respawn:0,slide:0,crouch:false,cash:0,meds:0,slots:[starter,null,null],slot:0,ammo:{[starter]:weapons[starter].magazine},input:{x:0,z:0},inputAt:0});
+   });
+   matches.set(match.id,match);
+   return roster(match).map(p=>({id:p.id,match:match.id,access:[...match.seats].find(([,seat])=>seat===p)[0]}));
+ }
+ io.on('connection',socket=>{
+   let match,p;
+   socket.on('fpsJoin',(req,reply)=>{
+     if(typeof reply!=='function'||p)return;
+     const next=matches.get(req?.match),seat=next?.seats.get(req?.access);
+     if(!seat||seat.socket)return reply('対戦に参加できません');
+     match=next;p=seat;p.socket=socket;socket.join(match.id);reply(null);
+   });
+   socket.on('disconnect',()=>{
+     if(!p||p.socket!==socket)return;
+     p.socket=null;p.hp=0;p.respawn=0;
+   });
+   const live=()=>p&&match.phase==='fight'&&active(p);
+   socket.on('fpsInput',data=>{
+     if(!p||!active(p)||!['buy','fight'].includes(match.phase))return;
+     const {x,z,yaw,pitch}=data||{};
+     if(![x,z,yaw,pitch].every(Number.isFinite)||Math.hypot(x,z)>1.01)return;
+     Object.assign(p,{input:{x,z},yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch:limit(pitch,-1.5,1.5),aim:data.aim===true,inputAt:Date.now()});
+   });
+   socket.on('fpsJump',()=>{
+     if(live()&&p.y<=sampleGround(maps[match.map],p.x,p.z,p.y+.06)+.04&&!p.slide)p.vy=6.1;
+   });
+   socket.on('fpsStance',()=>{
+     if(!live())return;
+     const now=Date.now(),speed=Math.hypot(p.input.x,p.input.z);
+     if(now-p.inputAt<210&&speed>.22){
+       if(now<p.slideAfter||p.vy)return;
+       p.slide=now+590;p.slideAfter=now+1400;p.slideDirection={x:p.input.x/speed,z:p.input.z/speed};
+     }else if(p.crouch){
+       if(!solidAt(maps[match.map],p.x,p.y,p.z))p.crouch=false;
+     }else p.crouch=true;
+   });
+   socket.on('fpsSwitch',slot=>{
+     if(p&&Number.isInteger(slot)&&p.slots[slot]){p.slot=slot;p.reload=0;}
+   });
+   socket.on('fpsHeal',()=>{
+     if(live()&&p.meds&&p.hp<100&&!p.heal){p.heal=Date.now()+5000;p.reload=0;}
+   });
+   socket.on('fpsShopClose',()=>{if(p&&match.phase==='buy')p.shopClosed=true;});
+   socket.on('fpsBuy',(req,reply)=>{
+     if(typeof reply!=='function')return;
+     if(!p||match.phase!=='buy'||p.shopClosed)return reply('ショップは閉じています');
+     if(req?.weapon==='med'){
+       if(p.meds>=3||p.cash<medPrice)return reply('購入できません');
+       p.cash-=medPrice;p.meds++;return reply(null);
+     }
+     if(!Object.hasOwn(weapons,req?.weapon)||![0,1,2].includes(req.slot))return reply('武器とスロットを選択してください');
+     const weapon=weapons[req.weapon];
+     if(p.cash<weapon.price||p.slots.includes(weapon.id))return reply('購入できません');
+     p.cash-=weapon.price;p.slots[req.slot]=weapon.id;p.ammo[weapon.id]=weapon.magazine;reply(null);
+   });
+   socket.on('fpsReload',()=>{
+     if(!live()||p.reload||p.heal)return;
+     const w=weapons[p.slots[p.slot]];
+     if(p.ammo[w.id]<w.magazine)p.reload=Date.now()+w.reload;
+   });
+   socket.on('fpsFire',()=>{
+     if(!live()||p.reload||p.heal)return;
+     const now=Date.now(),w=weapons[p.slots[p.slot]];
+     if(!p.ammo[w.id]||now-p.lastShot<w.interval)return;
+     p.lastShot=now;p.ammo[w.id]--;
+     const origin=[p.x,eye(p),p.z],arena=maps[match.map],traces=[];
+     for(let i=0;i<w.pellets;i++){
+       const r=Math.sqrt(Math.random())*w.spread*(p.aim?.5:1)*(p.slide?1.5:1),angle=Math.random()*Math.PI*2;
+       const vector=direction(p.yaw+Math.cos(angle)*r,p.pitch+Math.sin(angle)*r);
+       match.bullets.push({origin,vector,left:w.range,speed:w.speed,damage:w.damage,pellets:w.pellets,owner:p,team:p.team,travel:0});
+       if(i<4)traces.push({vector,length:Math.min(w.range,obstacle(arena,origin,vector))});
+     }
+     io.to(match.id).emit('fpsShot',{id:p.id,weapon:w.id,origin,traces});
+   });
+ });
+ let then=Date.now(),publish=0;
+ setInterval(()=>{
+   const now=Date.now(),dt=Math.min(.05,(now-then)/1000);then=now;
+   for(const match of matches.values()){
+     const players=roster(match),arena=maps[match.map];
+     if(match.phase==='connect'){
+       if(players.every(p=>p.socket))buyPhase(match,now,true);
+       else if(now>=match.until){close(match);continue;}
+     }
+     if(!players.some(p=>p.socket)&&match.phase!=='connect'){close(match);continue;}
+     if(match.phase==='result'&&now>=match.until){
+       if(match.finished){close(match);continue;}
+       buyPhase(match,now);
+     }
+     if(match.phase==='buy'&&now>=match.until){
+       match.phase='fight';match.started=now;match.until=now+duration;
+     }
+     if(['buy','fight'].includes(match.phase)){
+       for(const p of players){
+         if(!active(p))continue;
+         if(p.slide&&now>=p.slide){
+           p.slide=0;
+           if(solidAt(arena,p.x,p.y,p.z))p.crouch=true;
+         }
+         const sliding=p.slide>now,vector=sliding?p.slideDirection:now-p.inputAt<190?p.input:{x:0,z:0};
+         const speed=sliding?4+7*(p.slide-now)/590:p.heal?2.7:p.crouch?2.35:5;
+         move(arena,p,vector.x*speed*dt,vector.z*speed*dt,match.phase==='buy');heightStep(arena,p,dt);
+         if(p.heal&&now>=p.heal){p.meds--;p.hp=Math.min(100,p.hp+70);p.heal=0;}
+         if(p.reload&&now>=p.reload){const w=p.slots[p.slot];p.ammo[w]=weapons[w].magazine;p.reload=0;}
+       }
+     }
+     if(match.phase==='fight'){
+       stepBullets(match,arena,now,dt);
+       const alive=teams.filter(team=>players.some(p=>p.team===team&&active(p)));
+       if(alive.length<2)finish(match,alive[0]||null,now);
+       else if(now>=match.until)finish(match,match.kills.A===match.kills.B?null:match.kills.A>match.kills.B?'A':'B',now);
+       else for(const p of players)if(p.socket&&p.respawn&&now>=p.respawn){
+         Object.assign(p,spawn(p.team,p.index),{hp:100,crouch:false,slide:0,respawn:0,inputAt:0});
+       }
+     }
+     if(now>=publish)for(const p of players)p.socket?.volatile.emit('fpsState',state(match,p,now));
+   }
+   if(now>=publish)publish=now+50;
+ },25).unref();
+ return {register};
+}

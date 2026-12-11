@@ -1,4 +1,4 @@
-import {attachExpedition} from './expedition-server.mjs';
+import {attachFps} from './fps-server.mjs';
 import {cloakDuration,cloakCooldown,cloakWarning,mapVoteDuration,waitingPhase,loungeMove,movementSpeed,movementTick} from './public/shift-upgrade.mjs';
 import {partyPresence} from './party-presence.mjs';
 import {counterDuration,counterHitAt} from './public/counter.mjs';
@@ -8,7 +8,6 @@ import {jumpDuration} from './public/jump.mjs';
 import {attachAdminAccess} from './admin-access.mjs';
 import {existsSync} from 'node:fs';
 import {importedSuits} from './public/avatar-library.mjs';
-import {attachDuels} from './duel-server.mjs';
 import {suitIndex} from './public/rules.mjs';
 import {hallSpawn,roomSeat,stageAt,stages} from './public/deck.mjs';
 import express from 'express';
@@ -22,9 +21,10 @@ app.get('/physics/rapier.mjs',(_req,res)=>res.sendFile('node_modules/@dimforge/r
 app.use('/vendor',express.static('node_modules/three/build'));
 app.use('/avatar-assets',express.static('local-avatars'));
 app.get('/avatar-options',(_req,res)=>res.json(importedSuits.flatMap(({asset,id})=>existsSync('local-avatars/'+asset+'.glb')?[id]:[])));
+app.get(['/expedition','/expedition/','/expedition/index.html'],(_req,res)=>res.redirect('/'));
+app.get(['/build-lab','/build-lab/','/build-lab/index.html'],(_req,res)=>res.redirect('/?mode=fps'));
 app.use(express.static('public'));
-attachDuels(io.of('/duel'));
-const expedition=attachExpedition(io.of('/expedition'));
+const fps=attachFps(io.of('/fps'));
 const games=new Map();
 const time=()=>Date.now();
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -53,7 +53,7 @@ function view(g,p,online,crew,now,mapTally) {
  const phase=p.spectator&&!p.watching&&g.phase!=='end'?'lobby':g.phase;
  const lobby=phase==='lobby';
  const hidden=q=>q!==p&&running(g)&&q.alive&&q.cloakUntil-now>cloakWarning;
- return {code:g.code,title:g.title,public:g.public,impostors:g.impostors,host:g.host,mode:g.mode||'shift',expeditionActive:online.some(q=>q.inExpedition),phase,partyPhase:g.phase,spectator:p.spectator===true,end:g.end,introUntil:p.spectator?0:g.introUntil,
+ return {code:g.code,title:g.title,public:g.public,impostors:g.impostors,host:g.host,mode:g.mode||'shift',fpsActive:Boolean(g.fpsActive),fpsMap:g.fpsMap||0,phase,partyPhase:g.phase,spectator:p.spectator===true,end:g.end,introUntil:p.spectator?0:g.introUntil,
    blackout:g.blackout,banana:g.banana,meeting:g.meeting,meetingLockedUntil:g.meetingLockedUntil,until:g.until,eligible:g.eligible?.length,
    stage:g.stage??0,mapChoices:g.phase==='mapVote'?g.mapChoices:undefined,mapVote:g.mapVotes?.get(p.id),mapTally,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now,vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,meetingShot:meetingPhase(g)?g.meetingShot:undefined,
    tasks:g.tasks,gateOpen:g.gateOpen===true,escapeBy:g.escapeBy,
@@ -177,7 +177,7 @@ io.on('connection',socket=>{
  const attach=(game,player)=>{
    g=game;p=player;p.debug=null;p.online=true;p.socket=socket.id;p.offline=0;
    socket.emit('joined',{code:g.code,token:p.token});emit(g);list();
-   if(p.inExpedition&&g.expeditionCode)socket.emit('expeditionLaunch',{code:g.expeditionCode,name:p.name});
+   if(p.fpsSeat)socket.emit('fpsLaunch',p.fpsSeat);
  };
  const respond=(cb,result)=>{if(typeof cb==='function')cb(result)};
  function enterParty(game,name,suit,transfer){
@@ -219,7 +219,7 @@ io.on('connection',socket=>{
  }
  presence.attach(socket,()=>({
    party:g?.code,member:p?.id,host:g?.host===p?.id&&!!p,
-   status:p?.inExpedition?'探索中':!g||g.phase==='lobby'||p?.spectator&&!p.watching?'ロビー':launchPhases.includes(g.phase)?'試合の待機場所':'試合中'
+   status:p?.fpsSeat?'FPS対戦中':!g||g.phase==='lobby'||p?.spectator&&!p.watching?'ロビー':launchPhases.includes(g.phase)?'試合の待機場所':'試合中'
  }),code=>enterParty(games.get(code),p?.name,p?.suit,true),registerProfile);
 
  socket.on('enter',(req,cb)=>{
@@ -345,8 +345,8 @@ io.on('connection',socket=>{
      if(!p.watching){p.watching=true;spawn(p,p.slot,g.stage);emit(g);presence.publish();}
      return respond(cb,null);
    }
-   if(req.type==='expeditionReturn'&&p.inExpedition){
-     p.inExpedition=false;p.ready=false;emit(g);list();return respond(cb,null);
+   if(req.type==='fpsReturn'&&p.fpsSeat){
+     p.fpsSeat=null;p.ready=false;emit(g);list();return respond(cb,null);
    }
    if(req.type==='suit'&&g.phase==='lobby'){
      p.suit=suitIndex(req.suit);emit(g);return respond(cb,null);
@@ -394,17 +394,33 @@ io.on('connection',socket=>{
    } else if(g.phase==='lobby'){
      if(req.type==='mode'){
        if(p.id!==g.host)return fail('ホストのみ操作できます');
-       if(!['shift','expedition'].includes(req.mode))return fail('モードを選んでください');
-       if(party(g).some(q=>q.inExpedition))return fail('探索中のメンバーがいます');
+       if(!['shift','fps'].includes(req.mode))return fail('モードを選んでください');
+       if(g.fpsActive)return fail('FPS対戦中です');
        if((g.mode||'shift')!==req.mode){g.mode=req.mode;for(const q of members(g))q.ready=false;}
      }
-     if(g.mode==='expedition'&&req.type==='ready'&&p.id!==g.host&&g.expeditionCode&&party(g).some(q=>q.inExpedition)&&!p.inExpedition){
-       g.expeditionCode=expedition.launch(g.expeditionCode);
-       if(!g.expeditionCode)return fail('探索サーバーが混み合っています');
-       p.inExpedition=true;p.ready=true;tell(p,'expeditionLaunch',{code:g.expeditionCode,name:p.name});list();
-       emit(g);return respond(cb,null);
+     if(req.type==='fpsMap'&&p.id===g.host&&g.mode==='fps'&&!g.fpsActive&&[0,1].includes(req.map)){
+       g.fpsMap=req.map;for(const q of members(g))q.ready=false;
      }
-     if(req.type==='ready')p.ready=!p.ready;
+     if(req.type==='ready'){
+       if(g.fpsActive)return fail('FPS対戦中です');
+       p.ready=!p.ready;
+       const squad=connected(g);
+       if(g.mode==='fps'&&squad.every(q=>q.ready)){
+         if(squad.length<2||squad.length>10){p.ready=false;return fail('FPSは2〜10人で開始できます');}
+         const currentGame=g;
+         const seats=fps.register(squad,g.fpsMap??0,()=>{
+           currentGame.fpsActive=false;
+           for(const q of members(currentGame)){q.fpsSeat=null;q.ready=false;}
+           emit(currentGame);list();
+         });
+         if(!seats)return fail('対戦の開始に失敗しました');
+         g.fpsActive=true;
+         for(const seat of seats){
+           const q=g.players.get(seat.id);q.fpsSeat=seat;tell(q,'fpsLaunch',seat);
+         }
+         list();
+       }
+     }
      if(req.type==='rename'){
        const name=clean(req.name,16);
        if(!name||players(g).some(q=>q!==p&&q.name.toLowerCase()===name.toLowerCase()))return fail('この名前は使用できません');
@@ -413,17 +429,7 @@ io.on('connection',socket=>{
      if(req.type==='settings'&&p.id===g.host){g.impostors=req.impostors===2?2:1;list();}
      if(req.type==='start'&&p.id===g.host){
        const squad=connected(g);
-       if(g.mode==='expedition'){
-         if(squad.length>8)return fail('バックルーム探索は最大8人です');
-         if(!squad.some(q=>q.inExpedition)&&squad.some(q=>q!==p&&!q.ready))return fail('全員の準備OKを待っています');
-         const resume=squad.length===1&&typeof req.resume==='string'&&/^[A-F0-9]{8}$/.test(req.resume)?req.resume:null;
-         g.expeditionCode=expedition.launch(g.expeditionCode||resume);
-         if(!g.expeditionCode)return fail('探索サーバーが混み合っています');
-         for(const q of squad.filter(q=>!q.inExpedition)){
-           q.inExpedition=true;q.ready=true;tell(q,'expeditionLaunch',{code:g.expeditionCode,name:q.name});
-         }
-         emit(g);list();return respond(cb,null);
-       }
+       if(g.mode==='fps')return fail('FPSは全員が準備OKすると開始します');
        if(squad.length<(g.impostors===2?6:4))return fail(g.impostors===2?'6人以上必要です':'4人以上必要です');
        for(const q of players(g).filter(q=>!q.online))remove(g,q);
        g.mapChoices=shuffled(stages.map(stage=>stage.id)).slice(0,3);g.mapVotes=new Map();
