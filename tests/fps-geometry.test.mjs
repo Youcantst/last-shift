@@ -75,3 +75,24 @@ test('districts preserve clear staging and traversable north and south routes on
    }
  }
 });
+
+test('fast movement cannot tunnel through thin walls and overlap recovery clears the collider',()=>{
+ const arena={terrain:[],solids:[{x:0,z:0,w:.1,d:5,h:3,base:0}]};
+ const p={x:-1,z:0,y:0,vy:0};
+ move(arena,p,3,0);
+ assert.ok(p.x<-.3);
+ p.x=0;
+ move(arena,p,0,0);
+ assert.ok(!solidAt(arena,p.x,p.y,p.z));
+});
+
+test('fast vertical movement lands on a solid deck and cannot tunnel upward through a ceiling',()=>{
+ const arena={terrain:[],solids:[{x:0,z:0,w:5,d:5,h:.2,base:3}]};
+ const falling={x:0,z:0,y:4,vy:-25};
+ heightStep(arena,falling,.09);
+ assert.equal(falling.y,3.2);
+ const jumping={x:0,z:0,y:0,vy:25};
+ heightStep(arena,jumping,.1);
+ assert.ok(jumping.y<1.301);
+ assert.ok(!solidAt(arena,jumping.x,jumping.y,jumping.z));
+});

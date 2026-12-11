@@ -7,6 +7,13 @@
 </head>
 <body>
 <div id="world"></div>
+<section id="loadingScreen" aria-live="polite">
+ <div><span>STREETLINE</span><strong id="loadingMap">対戦に接続中</strong>
+ <canvas id="loadingPlan" width="420" height="400" aria-hidden="true"></canvas>
+ <p id="loadingStatus">サーバーへ接続しています</p></div>
+</section>
+<div id="warmupClock" role="status" hidden><span>交戦開始まで</span><strong id="warmupSeconds">10</strong></div>
+<aside id="relocatePrompt" hidden><span>リスポーンしますか？</span><div><button id="relocateYes" type="button">リスポーン <kbd>P</kbd></button><button id="relocateNo" type="button">閉じる</button></div></aside>
 <header id="score"><div id="teamA" class="team" aria-label="Aチーム"></div><div class="round"><strong id="scoreA">0</strong><strong id="clock">--:--</strong><strong id="scoreB">0</strong></div><div id="teamB" class="team" aria-label="Bチーム"></div><small id="roundKills"></small></header>
 <div id="map" title="M：全体マップ"><canvas id="minimap" width="220" height="168"></canvas><span id="mapName"></span></div>
 <dialog id="tacticalMap"><header><strong id="tacticalName"></strong><button id="closeMap" type="button">閉じる</button></header><canvas id="tacticalCanvas" width="840" height="800"></canvas></dialog>

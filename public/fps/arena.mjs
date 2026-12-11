@@ -141,19 +141,46 @@ export function sampleGround(arena,x,z,limit){
 export function solidAt(arena,x,y,z,crouched=false){
  return arena.solids.some(q=>within(q,x,z,.28)&&y+.04<q.base+q.h&&y+(crouched?1.15:1.7)>q.base);
 }
-export function move(arena,p,dx,dz,buy=false){
- for(const [x,z] of [[p.x+dx,p.z],[null,p.z+dz]]){
-   const nx=x??p.x;
-   if(Math.abs(nx)>arenaBounds.x||Math.abs(z)>arenaBounds.z||buy&&
-      (p.team==='A'?nx>-arenaBounds.staging:nx<arenaBounds.staging))continue;
-   const floor=sampleGround(arena,nx,z,p.y+.48),y=Math.max(p.y,floor);
-   if(!solidAt(arena,nx,y,z,p.crouch||p.slide))Object.assign(p,{x:nx,z,y});
+function inBounds(p,x,z,staging){
+ return Math.abs(x)<=arenaBounds.x&&Math.abs(z)<=arenaBounds.z&&
+   (!staging||(p.team==='A'?x<=-arenaBounds.staging:x>=arenaBounds.staging));
+}
+export function unstuck(arena,p,staging=false){
+ const low=p.crouch||p.slide;
+ if(!solidAt(arena,p.x,p.y,p.z,low))return true;
+ for(let radius=.24;radius<=3.2;radius+=.24)for(let side=0;side<16;side++){
+   const angle=side*Math.PI/8,x=p.x+Math.cos(angle)*radius,z=p.z+Math.sin(angle)*radius;
+   if(!inBounds(p,x,z,staging))continue;
+   const y=Math.max(sampleGround(arena,x,z,p.y+.48),p.y);
+   if(!solidAt(arena,x,y,z,low)){Object.assign(p,{x,y,z,vy:0});return true;}
+ }
+ return false;
+}
+export function move(arena,p,dx,dz,staging=false){
+ if(!unstuck(arena,p,staging))return;
+ const steps=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dz))/.14));
+ const low=p.crouch||p.slide;
+ for(let i=0;i<steps;i++)for(const [dxStep,dzStep] of [[dx/steps,0],[0,dz/steps]]){
+   if(!dxStep&&!dzStep)continue;
+   const x=p.x+dxStep,z=p.z+dzStep;
+   if(!inBounds(p,x,z,staging))continue;
+   const y=Math.max(p.y,sampleGround(arena,x,z,p.y+.48));
+   if(!solidAt(arena,x,y,z,low))Object.assign(p,{x,z,y});
  }
 }
 export function heightStep(arena,p,dt){
- const floor=sampleGround(arena,p.x,p.z,p.y+.06),next=p.y+p.vy*dt;
- if(p.vy>0&&solidAt(arena,p.x,next,p.z,p.crouch)){p.vy=0;return;}
- p.y=Math.max(floor,next);p.vy=p.y<=floor+.002?0:p.vy-18*dt;
+ const height=p.crouch||p.slide?1.15:1.7,dy=p.vy*dt;
+ let floor=sampleGround(arena,p.x,p.z,p.y+.06),ceiling=Infinity;
+ for(const q of arena.solids){
+   if(!within(q,p.x,p.z,.28))continue;
+   const top=q.base+q.h;
+   if(top<=p.y+.001&&top>floor)floor=top;
+   if(q.base>=p.y+height-.001)ceiling=Math.min(ceiling,q.base-height);
+ }
+ const next=p.y+dy;
+ if(dy>0&&next>=ceiling){p.y=Math.max(p.y,ceiling-.001);p.vy=0;return;}
+ p.y=Math.max(floor,next);
+ p.vy=p.y<=floor+.002?0:p.vy-18*dt;
 }
 export const slideDuration=740;
 export const slideSpeed=remaining=>5+10*Math.max(0,Math.min(1,remaining/slideDuration));
