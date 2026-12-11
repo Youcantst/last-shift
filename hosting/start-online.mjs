@@ -67,15 +67,22 @@ function launch(command, args, options) {
   return {child, result};
 }
 
-async function publicLink(tunnel, pattern, local, server, timeoutMs = 35000) {
+async function publicLink(tunnel, pattern, local, server, {timeoutMs = 45000, keepRegistered = false} = {}) {
   let buffered = '';
+  let reportedUrl = '';
+  let registered = false;
+  let lastStatus;
   let candidate;
   const announced = new Promise(resolve => { candidate = resolve; });
   function log(chunk) {
     process.stdout.write(chunk);
     buffered = (buffered + chunk.toString()).slice(-8192);
     const match = buffered.match(pattern);
-    if (match) candidate(match[0]);
+    if (!reportedUrl && match) {
+      reportedUrl = match[0];
+      candidate(reportedUrl);
+    }
+    registered ||= buffered.includes('Registered tunnel connection');
   }
   tunnel.child.stdout.on('data', log);
   tunnel.child.stderr.on('data', log);
@@ -97,6 +104,7 @@ async function publicLink(tunnel, pattern, local, server, timeoutMs = 35000) {
           headers:{Accept:'text/plain'},
           redirect:'error'
         });
+        lastStatus = response.status;
         if (response.ok) {
           if (/^0\{"sid":/.test(await response.text())) return {url};
         } else {
@@ -110,8 +118,13 @@ async function publicLink(tunnel, pattern, local, server, timeoutMs = 35000) {
     return {error:'Could not reach the game through the public URL. Local game: ' + local};
   });
   const result = await Promise.race([verified, exited, timeout]);
+  const stillRunning = tunnel.child.exitCode === null && tunnel.child.signalCode === null
+    && server.child.exitCode === null && server.child.signalCode === null;
   validation.abort();
   if (!result.url) {
+    if (keepRegistered && !stopping && stillRunning && registered && reportedUrl) {
+      return {pendingUrl:reportedUrl, lastStatus, exited};
+    }
     tunnel.child.kill();
     if (/429\b/.test(buffered)) return {error:'Cloudflare returned HTTP 429.'};
   }
@@ -146,12 +159,12 @@ try {
     const executable = await cloudflared();
     result = await publicLink(
       launch(executable, ['tunnel', '--url', local, '--no-autoupdate'], options),
-      /https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/i, local, server
+      /https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/i, local, server, {keepRegistered:true}
     );
   } catch (error) {
     result = {error:error.message};
   }
-  if (!result.url && !stopping) {
+  if (!result.url && !result.pendingUrl && !stopping) {
     console.log(result.error + ' Switching to Pinggy.');
     console.log('If Pinggy asks for a password, press Enter without typing anything.');
     const ssh = launch('ssh', [
@@ -161,14 +174,19 @@ try {
       '-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=3',
       '-R', '0:' + loopback + ':' + port, 'free.pinggy.io'
     ], {windowsHide:false, stdio:['inherit', 'pipe', 'pipe']});
-    result = await publicLink(ssh, /https:\/\/[a-z0-9-]+\.(?:[a-z0-9-]+\.)*pinggy\.(?:link|io)\b/i, local, server, 120000);
+    result = await publicLink(ssh, /https:\/\/[a-z0-9-]+\.(?:[a-z0-9-]+\.)*pinggy\.(?:link|io)\b/i, local, server, {timeoutMs:120000});
     if (result.url) console.log('Pinggy free links expire after 60 minutes.');
   }
   if (stopping) process.exitCode = 0;
-  else if (result.url) {
-    console.log('\nShare this link with your friends: ' + result.url + '\n');
-    await result.exited;
-    if (!stopping) throw new Error('The game or public tunnel stopped. Restart to get a new public link.');
+  else if (result.url || result.pendingUrl) {
+    if (result.url) console.log('\nShare this link with your friends: ' + result.url + '\n');
+    else {
+      const status = result.lastStatus ? ' (last HTTP status ' + result.lastStatus + ')' : '';
+      console.log('\nPublic URL (automatic check did not pass' + status + '): ' + result.pendingUrl);
+      console.log('The Cloudflare tunnel is still running. Open the link on mobile data and check that the lobby loads before sharing.');
+    }
+    const disconnected = await result.exited;
+    if (!stopping) throw new Error(disconnected.error + '. Restart to get a new public link.');
   } else {
     console.error('No working public link: ' + result.error);
     console.log('The local game is still running. Press Ctrl+C to stop.');
