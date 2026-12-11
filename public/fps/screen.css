@@ -41,3 +41,31 @@ button:disabled{opacity:.44}
  #score{gap:.35rem}#clock{font-size:.95rem}.team{gap:.15rem}.team span{width:.9rem;height:1rem;font-size:.65rem}
  #exit{font-size:.7rem}#map{top:62px;right:9px}#shop{inset:8px}#shop footer{flex-wrap:wrap}
 }
+
+#health{min-width:216px;padding:.72rem .90rem;gap:.28rem}
+#health span{display:flex;align-items:baseline;justify-content:space-between;gap:1rem}
+#hp,#shield{font:750 1.55rem monospace}
+#health meter{width:100%;height:.63rem}
+.shield{color:#7fd2ff}
+#shieldBar::-webkit-meter-optimum-value{background:#59b9f3}
+#shopBody{min-height:0;display:grid;grid-template-columns:1.05fr .95fr;gap:1rem}
+#shopDetails{display:grid;align-content:start;gap:.5rem;border-left:1px solid #809eb24c;padding-left:1rem;overflow:auto;touch-action:pan-y}
+#shopDetails p{margin:0;line-height:1.7;color:#c7dbe8}
+#shopPreview{background:radial-gradient(ellipse,#4e6677,#202c38 70%);border-radius:7px;cursor:grab}
+#shopPreview canvas{width:100%;height:auto;display:block;touch-action:none}
+#shopBuy{justify-self:start}
+@media(pointer:fine){
+ #score{gap:1.2rem;padding:.74rem 1rem}#clock{font-size:1.7rem}
+ .team span{width:2rem;height:2rem}
+ #loadout,#med{font-size:1.04rem;padding:.69rem .84rem}
+ #ammo{font-size:2rem}#slots button{min-width:4rem}
+}
+@media(pointer:coarse){
+ #touchActions button{min-height:48px;min-width:58px}
+ #touchActions{z-index:3;bottom:max(18px,env(safe-area-inset-bottom));right:max(12px,env(safe-area-inset-right));gap:.45rem}
+ #stick{z-index:3;bottom:max(18px,env(safe-area-inset-bottom));left:max(12px,env(safe-area-inset-left))}
+ #shop{z-index:4}
+ #health{min-width:105px;padding:.4rem;gap:.1rem}
+ #health span{font-size:.68rem;gap:.3rem}#hp,#shield{font-size:.92rem}
+ #health meter{height:.38rem}
+}

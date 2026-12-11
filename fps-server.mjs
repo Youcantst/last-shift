@@ -1,5 +1,5 @@
 import {randomBytes} from 'node:crypto';
-import {maps,move,heightStep,sampleGround,solidAt,spawn,obstacle,direction,rayBox} from './public/fps/arena.mjs';
+import {maps,move,slideDuration,slideSpeed,heightStep,sampleGround,solidAt,spawn,obstacle,direction,rayBox} from './public/fps/arena.mjs';
 import {weapons,starter,medPrice} from './public/fps/arsenal.mjs';
 
 const duration=240000,buyTime=20000,targetScore=7;
@@ -16,7 +16,7 @@ export function attachFps(io){
    match.phase=first?'fight':'buy';match.until=now+(first?duration:buyTime);match.started=first?now:0;
    match.bullets.length=0;match.kills={A:0,B:0};match.winner=null;
    for(const p of roster(match)){
-     Object.assign(p,spawn(p.team,p.index),{hp:100,respawn:0,lastShot:0,reload:0,heal:0,shopClosed:first,crouch:false,slide:0,slideAfter:0,input:{x:0,z:0},inputAt:0});
+     Object.assign(p,spawn(p.team,p.index),{hp:100,shield:100,respawn:0,lastShot:0,reload:0,heal:0,shopClosed:first,crouch:false,slide:0,slideAfter:0,input:{x:0,z:0},inputAt:0});
      for(const weapon of p.slots.filter(Boolean))p.ammo[weapon]=weapons[weapon].magazine;
    }
  }
@@ -43,7 +43,8 @@ export function attachFps(io){
      if(hit){
        const critical=end[1]>eye(hit)-.12;
        const damage=Math.max(1,Math.round(b.damage*(critical?1.35:1)*(b.pellets>1?Math.max(.35,1-b.travel*.024):1)));
-       hit.hp=Math.max(0,hit.hp-damage);
+       const absorbed=Math.min(hit.shield,damage);
+       hit.shield-=absorbed;hit.hp=Math.max(0,hit.hp-(damage-absorbed));
        if(hit.heal)hit.heal=now+5000;
        hit.socket.emit('fpsImpact');
        b.owner.socket?.emit('fpsHit',{point:end,damage});
@@ -58,8 +59,8 @@ export function attachFps(io){
  }
  function state(match,p,now){
    return {id:match.id,map:match.map,phase:match.phase,now,until:match.until,score:match.score,kills:match.kills,winner:match.winner,finished:match.finished,
-     players:roster(match).filter(q=>q.socket).map(q=>({id:q.id,name:q.name,team:q.team,x:q.x,y:q.y,z:q.z,yaw:q.yaw,hp:q.hp,respawn:q.respawn,slide:q.slide,crouch:q.crouch})),
-     me:{id:p.id,team:p.team,slots:p.slots,slot:p.slot,cash:p.cash,ammo:p.ammo,meds:p.meds,heal:p.heal,reload:p.reload,shopClosed:p.shopClosed}};
+     players:roster(match).filter(q=>q.socket).map(q=>({id:q.id,name:q.name,team:q.team,x:q.x,y:q.y,z:q.z,yaw:q.yaw,hp:q.hp,shield:q.shield,suit:q.suit,respawn:q.respawn,slide:q.slide,slideDirection:q.slide?q.slideDirection:null,crouch:q.crouch})),
+     me:{id:p.id,team:p.team,slots:p.slots,slot:p.slot,cash:p.cash,ammo:p.ammo,meds:p.meds,heal:p.heal,reload:p.reload,reloadDuration:p.reloadDuration,shopClosed:p.shopClosed}};
  }
  function close(match){
    matches.delete(match.id);
@@ -69,9 +70,9 @@ export function attachFps(io){
  function register(members,map,onFinish){
    if(members.length<2||members.length>10)return null;
    const match={id:token(),map:maps[map]?map:0,onFinish,seats:new Map(),phase:'connect',until:Date.now()+30000,score:{A:0,B:0},kills:{A:0,B:0},bullets:[]};
-   members.forEach(({id,name},i)=>{
+   members.forEach(({id,name,suit},i)=>{
      const access=token(),team=teams[i%2],index=Math.floor(i/2);
-     match.seats.set(access,{id,name,team,index,socket:null,...spawn(team,index),hp:0,respawn:0,slide:0,crouch:false,cash:0,meds:0,slots:[starter,null,null],slot:0,ammo:{[starter]:weapons[starter].magazine},input:{x:0,z:0},inputAt:0});
+     match.seats.set(access,{id,name,suit,team,index,socket:null,...spawn(team,index),hp:0,shield:0,respawn:0,slide:0,crouch:false,cash:0,meds:0,slots:[starter,null,null],slot:0,ammo:{[starter]:weapons[starter].magazine},input:{x:0,z:0},inputAt:0});
    });
    matches.set(match.id,match);
    return roster(match).map(p=>({id:p.id,match:match.id,access:[...match.seats].find(([,seat])=>seat===p)[0]}));
@@ -103,7 +104,7 @@ export function attachFps(io){
      const now=Date.now(),speed=Math.hypot(p.input.x,p.input.z);
      if(now-p.inputAt<210&&speed>.22){
        if(now<p.slideAfter||p.vy)return;
-       p.slide=now+590;p.slideAfter=now+1400;p.slideDirection={x:p.input.x/speed,z:p.input.z/speed};
+       p.slide=now+slideDuration;p.slideAfter=now+1370;p.crouch=false;p.slideDirection={x:p.input.x/speed,z:p.input.z/speed};
      }else if(p.crouch){
        if(!solidAt(maps[match.map],p.x,p.y,p.z))p.crouch=false;
      }else p.crouch=true;
@@ -130,13 +131,17 @@ export function attachFps(io){
    socket.on('fpsReload',()=>{
      if(!live()||p.reload||p.heal)return;
      const w=weapons[p.slots[p.slot]];
-     if(p.ammo[w.id]<w.magazine)p.reload=Date.now()+w.reload;
+     if(p.ammo[w.id]<w.magazine){
+       p.reloadDuration=w.family==='sg'?(w.magazine-p.ammo[w.id])*w.reload/5:w.reload;
+       p.reload=Date.now()+p.reloadDuration;
+     }
    });
-   socket.on('fpsFire',()=>{
+   socket.on('fpsFire',aiming=>{
      if(!live()||p.reload||p.heal)return;
      const now=Date.now(),w=weapons[p.slots[p.slot]];
      if(!p.ammo[w.id]||now-p.lastShot<w.interval)return;
      p.lastShot=now;p.ammo[w.id]--;
+     if(typeof aiming==='boolean')p.aim=aiming;
      const origin=[p.x,eye(p),p.z],arena=maps[match.map],traces=[];
      for(let i=0;i<w.pellets;i++){
        const r=Math.sqrt(Math.random())*w.spread*(p.aim?.5:1)*(p.slide?1.5:1),angle=Math.random()*Math.PI*2;
@@ -172,7 +177,7 @@ export function attachFps(io){
            if(solidAt(arena,p.x,p.y,p.z))p.crouch=true;
          }
          const sliding=p.slide>now,vector=sliding?p.slideDirection:now-p.inputAt<190?p.input:{x:0,z:0};
-         const speed=sliding?4+7*(p.slide-now)/590:p.heal?2.7:p.crouch?2.35:5;
+         const speed=sliding?slideSpeed(p.slide-now):p.heal?2.7:p.crouch?2.35:5;
          move(arena,p,vector.x*speed*dt,vector.z*speed*dt,match.phase==='buy');heightStep(arena,p,dt);
          if(p.heal&&now>=p.heal){p.meds--;p.hp=Math.min(100,p.hp+70);p.heal=0;}
          if(p.reload&&now>=p.reload){const w=p.slots[p.slot];p.ammo[w]=weapons[w].magazine;p.reload=0;}
@@ -184,7 +189,7 @@ export function attachFps(io){
        if(alive.length<2)finish(match,alive[0]||null,now);
        else if(now>=match.until)finish(match,match.kills.A===match.kills.B?null:match.kills.A>match.kills.B?'A':'B',now);
        else for(const p of players)if(p.socket&&p.respawn&&now>=p.respawn){
-         Object.assign(p,spawn(p.team,p.index),{hp:100,crouch:false,slide:0,respawn:0,inputAt:0});
+         Object.assign(p,spawn(p.team,p.index),{hp:100,shield:100,crouch:false,slide:0,respawn:0,inputAt:0});
        }
      }
      if(now>=publish)for(const p of players)p.socket?.volatile.emit('fpsState',state(match,p,now));

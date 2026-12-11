@@ -4,13 +4,15 @@ const metal=c=>new T.MeshStandardMaterial({color:c,roughness:.39,metalness:.66})
 const steel=metal(0x545c66),dark=metal(0x252a30),trim=metal(0x928d7e);
 const grip=new T.MeshStandardMaterial({color:0x24282a,roughness:.91});
 const wood=new T.MeshStandardMaterial({color:0x795039,roughness:.63});
+const brass=metal(0xa48045);
+const polymer=new T.MeshStandardMaterial({color:0x60594d,roughness:.83});
 const glass=new T.MeshStandardMaterial({color:0x67b2bc,roughness:.12,metalness:.18,transparent:true,opacity:.24,depthWrite:false});
 function box(parent,material,x,y,z,w,h,d){
  const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),material);
  mesh.position.set(x,y,z);parent.add(mesh);return mesh;
 }
-function tube(parent,material,x,y,z,r,length,outer=r){
- const mesh=new T.Mesh(new T.CylinderGeometry(r,outer,length,16),material);
+function tube(parent,material,x,y,z,r,length,outer=r,open=false){
+ const mesh=new T.Mesh(new T.CylinderGeometry(r,outer,length,24,1,open),material);
  mesh.rotation.x=Math.PI/2;mesh.position.set(x,y,z);parent.add(mesh);return mesh;
 }
 function ring(parent,material,x,y,z,r,w){
@@ -24,7 +26,7 @@ function receiver(parent,material,w,h,length,shape){
  p.lineTo(w/2,h/2-bevel);p.lineTo(w/2-bevel,h/2);
  p.lineTo(-w/2+bevel,h/2);p.lineTo(-w/2,h/2-bevel);
  p.lineTo(-w/2,-h/2+bevel);p.closePath();
- const mesh=new T.Mesh(new T.ExtrudeGeometry(p,{depth:length,bevelEnabled:false}),material);
+ const mesh=new T.Mesh(new T.ExtrudeGeometry(p,{depth:length,bevelEnabled:true,bevelSegments:2,bevelSize:.003,bevelThickness:.002}),material);
  mesh.position.z=-length;parent.add(mesh);
 }
 export function weaponModel(w){
@@ -32,11 +34,23 @@ export function weaponModel(w){
  const v=w.variant,hand=w.family==='hg',pump=w.family==='sg',scope=w.family==='sr',compact=w.family==='smg';
  const wBody=(hand?.051:.072)+(v%4)*.006,hBody=(pump?.080:hand?.061:.097)+(v%3)*.009;
  const receiverLength=w.length*(hand?.68:pump?.34:scope?.40:.51),barrel=w.length;
- const finish=v%4===1?steel:dark,handle=pump&&v%3===0?wood:grip;
+ const finish=[dark,steel,dark,trim][v%4],handle=pump&&v%3===0?wood:v%4===3?polymer:grip;
+ const action=pump?'tube':scope?'bolt':hand&&v===6?'cylinder':'box';
  root.add(bolt,mag,fore,stock);
  receiver(root,finish,wBody,hBody,receiverLength,v);
  box(root,steel,0,-.044,-receiverLength*.44,wBody*.78,.035,receiverLength*.82);
- const muzzle=tube(root,dark,0,.012,-barrel+.032,hand?.013:.021,.06,hand?.017:.026);
+ const muzzle=tube(root,dark,0,.012,-barrel+.032,hand?.013:.021,.06,hand?.017:.026,true);
+ for(const side of [-1,1]){
+   box(root,trim,side*wBody*.51,-hBody*.30,-receiverLength*.40,.003,.008,receiverLength*.70);
+   for(let j=0;j<3+v%5;j++)box(root,dark,side*wBody*.53,hBody*.23,-.022-j*.011,.005,.022,.0035).rotation.x=.27;
+   for(const z of [-.026,-receiverLength*.64]){
+     const pin=tube(root,steel,side*wBody*.535,.011,z,.0055,.004);
+     pin.rotation.set(0,0,Math.PI/2);
+   }
+ }
+ const triggerGuard=ring(root,finish,0,-.059,-.081,.034,.004);
+ triggerGuard.rotation.y=Math.PI/2;triggerGuard.scale.y=.71;
+ box(root,trim,0,-.043,-.071,.006,.029,.013).rotation.x=.25;
  tube(root,steel,0,.012,-(receiverLength+barrel)*.5,hand?.011:.015,barrel-receiverLength);
  ring(root,trim,0,.012,-barrel-.003,hand?.012:.017,.003);
  if(v%3===1){
@@ -49,12 +63,34 @@ export function weaponModel(w){
  handleMesh.rotation.x=-.22-v%4*.04;
  if(!hand){
    const depth=.115+(v%5)*.014;
-   box(stock,finish,0,-.018,depth*.68,.059,.07,depth);
-   if(v%2)for(const x of [-1,1])box(stock,trim,x*.026,.026,depth*.62,.009,.018,depth*.81);
-   box(stock,grip,0,-.022,depth*1.22,.075,.104,.024+(v%3)*.008);
+   if(v%3===1){
+     for(const x of [-1,1])box(stock,trim,x*.024,-.021,depth*.65,.013,.019,depth);
+     box(stock,handle,0,.015,depth*.91,.055,.016,depth*.57);
+   }else if(v%3===2){
+     box(stock,finish,0,.021,depth*.62,.049,.029,depth*1.12);
+     box(stock,finish,0,-.038,depth*.68,.04,.024,depth*.8).rotation.x=-.28;
+     box(stock,handle,0,-.004,depth*.99,.044,.079,.026);
+   }else receiver(stock,handle,.064,.068,depth*.92,v);
+   stock.position.z=v%3===0?depth:0;
+   box(stock,grip,0,-.023,v%3===0?depth*.12:depth*1.22,.075,.104,.024+(v%3)*.008);
  }
  const magazine=box(mag,finish,0,-.085,-receiverLength*(hand?.16:.71),hand?.039:.051,hand?.09:.114+(v%5)*.011,.052+(v%3)*.014);
  magazine.rotation.x=(v%5-2)*.11;
+ for(let j=0;j<4;j++)for(const side of [-1,1])
+   box(mag,steel,side*(hand?.020:.026),-.054-j*.014,magazine.position.z,.003,.009,.034);
+ box(mag,grip,0,-.125-(v%5)*.005,magazine.position.z,hand?.049:.063,.014,.069);
+ if(action==='cylinder'){
+   mag.visible=false;
+   const cylinder=tube(bolt,steel,0,.006,-.093,.033,.074);
+   cylinder.scale.x=1.13;
+   for(let j=0;j<6;j++){
+     const a=j*Math.PI/3;
+     tube(bolt,dark,.024*Math.cos(a),.006+.024*Math.sin(a),-.055,.0045,.003);
+   }
+ }
+ const shell=new T.Group();shell.visible=false;root.add(shell);
+ tube(shell,brass,0,0,.020,.008,.016);
+ tube(shell,handle,0,0,-.003,.008,.035);
  if(pump){
    mag.visible=false;
    const start=-receiverLength-.067;
@@ -76,17 +112,17 @@ export function weaponModel(w){
  if(scope||!hand&&!pump&&v%3===1){
    const r=scope?.033+v*.004:.028,d=scope?.19+v*.018:.089;
    box(root,dark,0,opticY-.017,-receiverLength*.52,.044,.038,.10);
-   tube(root,dark,0,opticY,-receiverLength*.54,r,d);
+   tube(root,dark,0,opticY,-receiverLength*.54,r,d,r,true);
    ring(root,steel,0,opticY,-receiverLength*.54-d*.5,r,.005);
    ring(root,steel,0,opticY,-receiverLength*.54+d*.5,r,.005);
    const lens=new T.Mesh(new T.CircleGeometry(r*.91,22),glass);lens.rotation.y=Math.PI;lens.position.set(0,opticY,-receiverLength*.54-d*.503);root.add(lens);
  }else{
    const post=hand?.021:.031;
    for(const s of [-1,1])box(root,finish,s*post,opticY,-.049,.008,.033,.017);
-   box(root,trim,0,opticY-.001,-barrel+.038,.008,.024,.015);
+   box(root,trim,0,opticY-.013,-barrel+.038,.008,.026,.015);
    if(!hand&&v%2)ring(root,finish,0,opticY+.005,-barrel+.052,.020,.003);
  }
  const flash=new T.Mesh(new T.IcosahedronGeometry(.060,1),new T.MeshBasicMaterial({color:0xffbc69,transparent:true,opacity:.91}));
  flash.position.set(0,.012,-barrel-.028);flash.scale.z=2.15;flash.visible=false;root.add(flash);
- return {root,bolt,mag,fore,flash,muzzle,opticY,compact,pump,hand};
+ return {root,bolt,mag,fore,flash,muzzle,opticY,compact,pump,hand,action,shell};
 }

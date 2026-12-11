@@ -24,3 +24,12 @@ for(const arena of maps){
    assert.ok(wait.x>-31);
  });
 }
+
+test('cargo approach climbs the loading court and reaches the crosswalk',()=>{
+ const arena=maps[0],p={x:-18.5,z:-5.3,y:0,vy:0,team:'A'};
+ for(let i=0;i<85;i++){move(arena,p,.1,0);heightStep(arena,p,.02);}
+ assert.ok(p.y>=1.3&&p.y<2);
+ for(let i=0;i<105;i++){move(arena,p,.1,0);heightStep(arena,p,.02);}
+ assert.ok(p.x>0&&p.y===5.35);
+ assert.equal(solidAt(arena,2,1.3,-4.3),false);
+});

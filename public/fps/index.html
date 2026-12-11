@@ -12,7 +12,7 @@
 <button id="exit" type="button">退出</button>
 <div id="crosshair" hidden></div><div id="scope" hidden></div><div id="impact"></div><div id="markers"></div>
 <p id="status" role="status">対戦に接続中…</p>
-<div id="health"><strong id="hp">100</strong><meter id="hpBar" min="0" max="100" value="100"></meter></div>
+<div id="health"><span>体力 <strong id="hp">100</strong></span><meter id="hpBar" min="0" max="100" value="100"></meter><span class="shield">シールド <strong id="shield">100</strong></span><meter id="shieldBar" min="0" max="100" value="100"></meter></div>
 <button id="med" type="button">E　回復 ×0</button>
 <div id="loadout"><div id="ammo"></div><div id="slots"></div><span id="cash"></span></div>
 <div id="mobile" hidden><div id="stick" aria-label="移動"><i></i></div><div id="touchActions">
@@ -20,7 +20,7 @@
 </div></div>
 <section id="shop" hidden aria-label="ショップ">
   <header><h1>ラウンド間ショップ</h1><strong id="shopClock"></strong></header>
-  <div id="shopTabs"></div><div id="shopList"></div>
+  <div id="shopTabs"></div><div id="shopBody"><div id="shopList"></div><aside id="shopDetails"><div id="shopPreview" aria-label="武器の3Dプレビュー"></div><strong id="shopName"></strong><p id="shopStats"></p><button id="shopBuy" type="button">選択した装備を購入</button></aside></div>
   <footer><label>購入先<select id="buySlot"><option value="0">武器1</option><option value="1" selected>武器2</option><option value="2">武器3</option></select></label><span id="shopError" role="status"></span><button id="shopClose">ショップを閉じる</button></footer>
 </section>
 <script src="/socket.io/socket.io.js"></script><script type="module" src="./screen.mjs"></script>

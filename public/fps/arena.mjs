@@ -8,8 +8,12 @@ export const maps=[{name:'貨物ヤード',street:true},{name:'水処理プラ�
    terrain.push({x,z,w,d,y,style});
    block(x,z,w,d,.28,y-.28,style);
  }
- function ramp(x,z,w,d,from,to,axis='x'){
-   terrain.push({x,z,w,d,y:from,to,axis,style:'ramp'});
+ function ramp(x,z,w,d,from,to,axis='x',style='ramp'){
+   terrain.push({x,z,w,d,y:from,to,axis,style});
+ }
+ function court(x,z,w,d,y){
+   terrain.push({x,z,w,d,y,style:'court'});
+   block(x,z,w,d,y,0,'court');
  }
  for(const side of [-1,1]){
    block(0,side*31,81,1,4);
@@ -18,23 +22,52 @@ export const maps=[{name:'貨物ヤード',street:true},{name:'水処理プラ�
    block(side*30,-25,6,1,2.9);block(side*30,23,5,1,2.9);
  }
  if(street){
-   // Warehouse walls enclose traversable ground-floor bays.
-   for(const side of [-1,1]){
-     block(side*20,-25,22,.75,6.2);
-     block(side*30,-18,.75,13,6.2);
-     block(side*24,-11,8,.78,6.2);
-     block(side*12,-11,2,.72,6.2);
-     platform(side*20,-19,18,11,3.4);
-     ramp(side*16,-5,3.1,13,side<0?3.4:0,side<0?0:3.4,'z');
+   // Ground approach opens into a raised loading court, sheltered dock and overpass.
+   block(-16,-10,25,.72,5.4,0,'facade');
+   block(-19,-24,19,.78,6.4,0,'facade');
+   block(-28,-18,.68,11,6.4,0,'facade');
+   platform(-19,-17,17,12,3.55);
+   ramp(-19,-28,4.6,6,0,3.55,'z','stairs');
+   block(-19,-9.4,8,.82,3.15,0,'facade');
+   block(-18,8,14,.85,5.7,0,'facade');
+   block(-24,8.4,.72,3.25,5.7,0,'facade');
+   block(-24,19.1,.72,4.4,5.7,0,'facade');
+   platform(-15,13,8,10,3.7);
+   block(-19,17,8,.7,6,0,'facade');
+   // Main court is solid below its paving; two stairs and a ramp reach the court.
+   court(1,-3,22,17,1.3);
+   ramp(-14,-6.8,8,4.5,0,1.3,'x','stairs');
+   ramp(16,-4,8,5,1.3,0,'x','stairs');
+   ramp(7,9,5,7,1.3,0,'z');
+   block(1,-11.25,20,.26,.61,1.3,'parapet');
+   block(4,5.3,8,.31,.68,1.3,'fence');
+   block(8,-3.7,1.8,.65,2.1,1.3,'steel');
+   platform(1.1,-3,4.3,19,5.35,'bridge');
+   ramp(-5.8,-5.3,9.5,3.1,1.3,5.35,'x','stairs');
+   ramp(7.45,-.3,8.35,3.15,5.35,1.3,'x','stairs');
+   for(const z of [-12,5.65])block(1.1,z,.62,.62,4.7,z< -11.5?0:1.3,'steel');
+   for(const [x,gap] of [[-.99,-5.3],[3.19,-.3]]){
+     for(const [start,end] of [[-12.5,gap-1.72],[gap+1.72,6.5]])block(x,(start+end)/2,.14,end-start,.79,5.35,'rail');
    }
-   // Freight deck ramps connect to an elevated route with a traversable underside.
+   block(22,-16,14,.8,6.7,0,'facade');
+   block(29,-10,.82,12,6.7,0,'facade');
+   block(22,-4,13,.72,6.7,0,'shutter');
+   block(16,-9,.7,5,6.7,0,'facade');
+   platform(22,-10,13,11,4.05);
+   block(23,10,10,.74,5.7,0,'facade');
+   block(28,19.8,.73,4.1,5.7,0,'facade');
+   platform(23,15,9,9,3.7);
    platform(0,14,39,5.6,3.7);
-   ramp(-25,14,11,4,0,3.7);
-   ramp(25,14,11,4,3.7,0);
-   for(const x of [-18,-8,8,18])block(x,16.2,.46,.46,3.43,0,'steel');
-   for(const z of [11.25,16.75])for(const x of [-14,0,14])block(x,z,9,.23,.65,3.7,'rail');
-   block(-2,0,10,2,3.3);block(7,2,2.3,6,2.5);
-   for(const [x,z,w,d] of [[-21,2,7,2.9],[-12,6,3,7],[14,-5,8,2.8],[22,6,7,2.9],[-16,24,9,3],[15,24,9,3],[-6,-18,4,2.9],[6,-21,4,3]])block(x,z,w,d,2.65,0,'cargo');
+   ramp(-25,14,11,4,0,3.7,'x','stairs');
+   ramp(25,14,11,4,3.7,0,'x','stairs');
+   for(const x of [-12,-4,8,16]){
+     block(x,16.3,.64,.64,3.42,0,'steel');
+     block(x,16.3,.85,.85,.44,0,'parapet');
+   }
+   for(const z of [11.25,16.75])for(const x of [-11,0,11])block(x,z,9,.15,.76,3.7,'rail');
+   for(const [x,z,w,d] of [[-21,3,3,5.5],[-14,2.5,3.5,4.4],[16,3.4,4.1,3],[23,6,5.6,3],[-15,24,7,3],[16,24,7,3],[-5,-20,4,2.9],[8,-22,5,3]])block(x,z,w,d,2.65,0,'cargo');
+   block(-15,23,7,3,2.65,2.65,'cargo');
+   block(0,21,.65,5,1.55,0,'parapet');
  }else{
    for(const side of [-1,1]){
      block(side*21,-25,21,.8,6.8);
@@ -49,8 +82,19 @@ export const maps=[{name:'貨物ヤード',street:true},{name:'水処理プラ�
    ramp(-23,-7,10,4,0,3.3);ramp(23,-7,10,4,3.3,0);
    for(const x of [-16,-8,8,16])block(x,-5.1,.52,.52,3,0,'steel');
    for(const x of [-12,4,15])block(x,-9,7,.18,.56,3.3,'rail');
+   block(-20,-1,.72,8.5,4.8,0,'facade');
+   block(22,-1,.72,9,5.3,0,'facade');
+   block(-18,26,12,.72,5.6,0,'facade');
+   block(19,26,12,.72,5.6,0,'facade');
+   court(-21,12,12,9,1.05);
+   court(21,12,12,9,1.05);
+   ramp(-21,5,4.8,5,0,1.05,'z','stairs');
+   ramp(21,5,4.8,5,0,1.05,'z','stairs');
+   platform(0,20,29,7,2.62);
+   ramp(-17,20,5,4,1.05,2.62);
+   ramp(17,20,5,4,2.62,1.05);
+   for(const x of [-8,0,8])block(x,17,.22,.19,.86,2.62,'rail');
    // The north gallery is tall; this southern inspection run has a low ceiling.
-   platform(1,19,27,8,2.62);
    for(const x of [-12,13])block(x,22,.55,5,2.34);
    for(const [x,z,w,d] of [[-22,5,5,2],[21,6,5,2],[-24,24,4,.8],[24,24,4,.8],[-7,27,4,1],[8,27,4,1]])block(x,z,w,d,1.38,0,'steel');
  }
@@ -82,6 +126,8 @@ export function heightStep(arena,p,dt){
  if(p.vy>0&&solidAt(arena,p.x,next,p.z,p.crouch)){p.vy=0;return;}
  p.y=Math.max(floor,next);p.vy=p.y<=floor+.002?0:p.vy-18*dt;
 }
+export const slideDuration=740;
+export const slideSpeed=remaining=>5+10*Math.max(0,Math.min(1,remaining/slideDuration));
 export function spawn(team,index){
  return {x:team==='A'?-36:36,z:(index-2)*2.1,y:0,vy:0,yaw:team==='A'?-Math.PI/2:Math.PI/2,pitch:0};
 }
