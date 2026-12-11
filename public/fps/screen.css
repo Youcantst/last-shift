@@ -117,3 +117,10 @@ html,body,body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select
  .overshield svg{width:15px;height:15px}
  .overshield strong{font-size:.72rem}
 }
+
+#nameTags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.player-tag{position:absolute;max-width:min(30vw,12rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transform:translate(-50%,-100%);padding:.18em .5em;border-radius:4px;background:#091620c7;color:#a4edff;font-size:clamp(10px,1.4vw,13px);text-shadow:0 1px 2px #000}
+.player-tag.enemy{color:#ffd1c5}
+#eliminations{position:absolute;top:clamp(70px,13vh,112px);left:50%;transform:translateX(-50%);width:max-content;max-width:58vw;text-align:center;pointer-events:none}
+#eliminations p{margin:0 0 4px;padding:.35rem .65rem;background:#0b1724df;border-inline-start:3px solid #80d9ec;border-radius:4px;font-size:clamp(11px,1.6vw,15px);overflow-wrap:anywhere}
+#eliminations p.defeated{border-color:#ec9585}

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {groups,weapons,medPrice} from './arsenal.mjs';
-import {maps,arenaBounds,move,heightStep,slideSpeed,movementSpeed} from './arena.mjs';
+import {maps,arenaBounds,move,heightStep,slideSpeed,movementSpeed,obstacle} from './arena.mjs';
 import {weaponModel} from './weapon-model.mjs';
 import {loadAvatar,createRig} from '../avatar-model.mjs';
 import {originalSuitModel} from '../original-avatar.mjs';
@@ -218,7 +218,7 @@ let sleeveSuit, state,me,arena,view,yaw=0,pitch=0,aim=false,fire=false,movement=
 let held=null,gun=null,flashUntil=0,recoil=0,ads=0,previous=performance.now(),nextInput=0,nextFire=0,shopTab='ar',shopKey='',slotKey='',lastRound='',lastHealth=0,ended=false;
 let touchSprint=false, reloadSoundStage=0, lookTouch=null,lookPoint=null,stickTouch=null,slidePressed=0,reloadStarted=0,drawnAt=0,displayKey='',hudAt=0;
 const keys=new Set(),stick=$('stick'),markersRoot=$('markers');
-const remote=new T.Vector3(),tmp=new T.Vector3(),remoteGrips=[new T.Vector3(),new T.Vector3()];
+const remote=new T.Vector3(),tmp=new T.Vector3(),tagPoint=new T.Vector3(),tagRay=new T.Vector3(),remoteGrips=[new T.Vector3(),new T.Vector3()];
 const audioBuffers=new Map();
 let audio;
 function unlockSound(){
@@ -526,7 +526,8 @@ function updateActors(dt){
    online.add(other.id);
    let actor=actors.get(other.id);
    if(!actor){
-     const root=new T.Group();root.position.set(other.x,other.y,other.z);scene.add(root);actor={root};actors.set(other.id,actor);
+     const root=new T.Group();root.position.set(other.x,other.y,other.z);scene.add(root);const tag=document.createElement('span');tag.className='player-tag';tag.hidden=true;
+     $('nameTags').append(tag);actor={root,tag};actors.set(other.id,actor);
      const suit=suits[suitIndex(other.suit)],model=originalSuitModel(suit,other.team==='A'?0x4285ad:0xbc7160);
      root.add(model);model.scale.setScalar(.80);
      actor.model={frame:model,...createRig(model)};
@@ -540,6 +541,9 @@ function updateActors(dt){
      }).catch(()=>{});
 
    }
+   if(actor.tag.textContent!==other.name)actor.tag.textContent=other.name;
+   actor.friendly=other.team===me.team;
+   actor.tag.classList.toggle('enemy',!actor.friendly);
    const dx=other.x-actor.root.position.x,dz=other.z-actor.root.position.z;
    const rawVelocity=Math.min(7,Math.hypot(dx,dz)*14);
    const backward=dx*Math.sin(other.yaw)+dz*Math.cos(other.yaw)>.05;
@@ -584,8 +588,31 @@ function updateActors(dt){
      ]);
    }
  }
- for(const [id,a] of actors)if(!online.has(id)){a.gun?.root.traverse(node=>node.geometry?.dispose());a.root.removeFromParent();actors.delete(id);}
+ for(const [id,a] of actors)if(!online.has(id)){a.gun?.root.traverse(node=>node.geometry?.dispose());a.root.removeFromParent();a.tag.remove();actors.delete(id);}
 }
+function positionNameTags(){
+ if(!state||!arena)return;
+ const origin=camera.position.toArray();
+ const playing=['buy','fight'].includes(state.phase);
+ for(const actor of actors.values()){
+   if(actor.model.head)actor.model.head.getWorldPosition(tagPoint);
+   else tagPoint.copy(actor.root.position).setY(actor.root.position.y+actor.model.frame.position.y+1.61);
+   tagPoint.y+=.30;
+   tagRay.subVectors(tagPoint,camera.position);
+   const distance=tagRay.length();
+   if(!playing||(!actor.friendly&&(!me.hp||distance>4||distance<.01||
+     obstacle(arena,origin,tagRay.divideScalar(distance).toArray())<distance-.08))){
+     actor.tag.hidden=true;continue;
+   }
+   tagPoint.project(camera);
+   actor.tag.hidden=tagPoint.z< -1||tagPoint.z>1||Math.abs(tagPoint.x)>.97||Math.abs(tagPoint.y)>.93;
+   if(!actor.tag.hidden){
+     actor.tag.style.left=(tagPoint.x*.5+.5)*100+'%';
+     actor.tag.style.top=(.5-tagPoint.y*.5)*100+'%';
+   }
+ }
+}
+
 function fireNow(now=performance.now()){
  if(!canFire()||!held||now<nextFire||state.me.reload||state.me.heal)return;
  if(!state.me.ammo[held]){weaponAction('fpsReload');return;}
@@ -647,6 +674,15 @@ socket.on('fpsBulletStop',({id,distance})=>{
  if(shot)shot.trace.length=Math.min(shot.trace.length,distance);
 });
 socket.on('fpsImpact',()=>{$('impact').style.opacity='1';setTimeout(()=>{$('impact').style.opacity='0';},90);});
+socket.on('fpsElimination',({player,defeated})=>{
+ const feed=$('eliminations'),notice=document.createElement('p');
+ notice.className=defeated?'defeated':'eliminated';
+ const name=document.createElement('strong');name.textContent=player;
+ notice.append(name,defeated?' に撃破された':' を撃破した');
+ if(feed.childElementCount>=3)feed.firstElementChild.remove();
+ feed.append(notice);
+ setTimeout(()=>notice.remove(),4200);
+});
 socket.on('fpsHit',({point,damage})=>{
  const el=document.createElement('span');el.className='hit';el.textContent=damage;markersRoot.append(el);
  markers.push({el,point,start:performance.now()});
@@ -789,7 +825,7 @@ function frame(now){
    }
 
  }
- camera.updateMatrixWorld();
+ camera.updateMatrixWorld();positionNameTags();
  for(let i=markers.length-1;i>=0;i--){
    const m=markers[i],t=(now-m.start)/1000;
    if(t>.8){m.el.remove();markers.splice(i,1);continue;}

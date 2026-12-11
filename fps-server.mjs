@@ -69,6 +69,8 @@ export function attachFps(io){
        }else b.owner.socket?.emit('fpsHit',{point:end,damage:dealt});
        if(!hit.hp){
          b.owner.cash+=150;match.kills[b.team]++;
+         b.owner.socket?.emit('fpsElimination',{player:hit.name,defeated:false});
+         hit.socket.emit('fpsElimination',{player:b.owner.name,defeated:true});
          hit.heal=hit.reload=0;
          hit.respawn=now+(match.duel?duelRespawn:Math.round(4000+11000*limit((now-match.started)/match.duration,0,1)));
        }
