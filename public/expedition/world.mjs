@@ -1,3 +1,5 @@
+import {buildingAt} from './architecture.mjs';
+import {archiveRoom,archivePartitions} from './archive-layout.mjs';
 import {ammoTypes,levelFeatures,weapons} from './features.mjs';
 export const expeditionLevels=[
  {name:'黄色い迷宮',subtitle:'蛍光灯の音が途切れる先に',size:22,tile:16,ceiling:3.55,wall:0xafa15e,floor:0x78694a,light:0xffedbe,accent:0xdac884,style:'wallpaper',opening:4.8,block:3},
@@ -33,7 +35,8 @@ const worlds=new Map();
 export function worldAt(level){
  if(worlds.has(level))return worlds.get(level);
  const data=expeditionLevels[level],{size,tile,opening,block,style}=data;
- const rng=random(129203+level*37187), count=size*size;
+ const rng=random(129203+level*37187);
+ const building=buildingAt(level,size,tile);
  const sites=[
    {i:3+level%3,j:3,type:style==='pool'?'flood':style==='station'?'platform':'atrium'},
    {i:Math.floor(size*.52),j:Math.floor(size*.42),type:'shaft'},
@@ -43,7 +46,7 @@ export function worldAt(level){
  function region(x,z){
    const i=Math.floor(x/tile),j=Math.floor(z/tile),site=vicinity(i,j);
    const section=(Math.floor(i/5)+2*Math.floor(j/5)+level)%4;
-   return {i,j,section,site,center:!!site&&site.i===i&&site.j===j};
+   return {i,j,section,site,building:valid(i,j)?building.area(i,j):null,archive:style==='archive'&&valid(i,j)?archiveRoom(i,j):null,center:!!site&&site.i===i&&site.j===j};
  }
  function overVoid(x,z){
    const patch=region(x,z);
@@ -51,69 +54,40 @@ export function worldAt(level){
    const u=Math.abs(mod(x,tile)-tile/2),v=Math.abs(mod(z,tile)-tile/2);
    return u>1.28&&v>1.28&&u<tile*.43&&v<tile*.43;
  }
- const horizontal=new Uint8Array(count),vertical=new Uint8Array(count),visited=new Uint8Array(count);
  const index=(x,z)=>z*size+x, valid=(x,z)=>x>=0&&x<size&&z>=0&&z<size;
  const center=(x,z)=>({x:(x+.5)*tile,z:(z+.5)*tile});
  const cellAt=(x,z)=>({i:Math.floor(x/tile),j:Math.floor(z/tile)});
  const neighbors=(x,z)=>[[x+1,z],[x-1,z],[x,z+1],[x,z-1]].filter(([i,j])=>valid(i,j));
- function link(x,z,i,j){
-   if(x===i)vertical[index(x,Math.min(z,j))]=1;
-   else horizontal[index(Math.min(x,i),z)]=1;
- }
- function open(x,z,i,j){
-   if(!valid(x,z)||!valid(i,j))return false;
-   return x===i?vertical[index(x,Math.min(z,j))]===1:horizontal[index(Math.min(x,i),z)]===1;
- }
- const trail=[[0,0]];
- visited[0]=1;
- while(trail.length){
-   const [x,z]=trail.at(-1);
-   const next=neighbors(x,z).filter(([i,j])=>!visited[index(i,j)]);
-   if(!next.length){trail.pop();continue;}
-   const [i,j]=next[Math.floor(rng()*next.length)];
-   link(x,z,i,j);visited[index(i,j)]=1;trail.push([i,j]);
- }
- // Large rooms, long sightlines, and loops replace portions of the narrow maze.
- for(let z=0;z<size;z++)for(let x=0;x<size;x++){
-   const site=vicinity(x,z),zone=region(x*tile+.1,z*tile+.1).section;
-   if(x<size-1&&((zone===0&&z%6===2)||(zone===3&&z%5===1&&x%5<3)))link(x,z,x+1,z);
-   if(z<size-1&&((zone===2&&x%6===3)||(zone===1&&x%5===2&&z%5<3)))link(x,z,x,z+1);
-   if(site&&x<size-1&&vicinity(x+1,z)===site)link(x,z,x+1,z);
-   if(site&&z<size-1&&vicinity(x,z+1)===site)link(x,z,x,z+1);
-   const basin=(style==='pool'||style==='archive')&&x%4<3&&z%4<3;
-   if(x<size-1&&(basin&&x%4<2||style==='station'&&z%5===2||x%block<block-2&&z%block===1||rng()<.16))link(x,z,x+1,z);
-   if(z<size-1&&(basin&&z%4<2||style==='street'&&x%4===1||z%block<block-2&&x%block===1||rng()<.16))link(x,z,x,z+1);
- }
- // Early junctions offer forward and backward routes before the deep maze.
- for(let j=0;j<4;j++){
-   for(let i=0;i<4;i++){
-     if(i<3)link(i,j,i+1,j);
-     if(j<3)link(i,j,i,j+1);
-   }
- }
- link(3,3,4,3);
  const features=levelFeatures(level,center);
- function passageWidth(x,z,i,j){
-   if(!open(x,z,i,j))return 0;
-   if(Math.max(x,z,i,j)<=3)return tile*.88;
-   const place=vicinity(x,z);
-   if(place&&vicinity(i,j)===place)return tile*.91;
-   if((style==='pool'||style==='archive')&&Math.floor(x/4)===Math.floor(i/4)&&Math.floor(z/4)===Math.floor(j/4)&&
-      Math.max(x,i)%4<3&&Math.max(z,j)%4<3)return tile*.87;
-   const large=(Math.min(x,i)%block===1&&Math.min(z,j)%block===1)||style==='station'&&z===j&&z%5===2||style==='street'&&x===i&&x%4===1;
-   return large?tile*.72:opening;
+ function passage(i,j,k,l){return building.passage(i,j,k,l,opening);}
+ function open(i,j,k,l){return passage(i,j,k,l).width>0;}
+ function passageWidth(i,j,k,l){return passage(i,j,k,l).width;}
+ function through(position,i,j,k,l){
+   const opening=passage(i,j,k,l);
+   return Math.abs(position-tile/2-opening.offset)<opening.width/2;
  }
  function walkable(x,z){
    const {i,j}=cellAt(x,z);
    if(!valid(i,j))return false;
    const u=mod(x,tile),v=mod(z,tile),border=.20;
-   return (u>=border||Math.abs(v-tile/2)<passageWidth(i,j,i-1,j)/2)
-       &&(u<=tile-border||Math.abs(v-tile/2)<passageWidth(i,j,i+1,j)/2)
-       &&(v>=border||Math.abs(u-tile/2)<passageWidth(i,j,i,j-1)/2)
-       &&(v<=tile-border||Math.abs(u-tile/2)<passageWidth(i,j,i,j+1)/2);
+   return (u>=border||through(v,i,j,i-1,j))
+       &&(u<=tile-border||through(v,i,j,i+1,j))
+       &&(v>=border||through(u,i,j,i,j-1))
+       &&(v<=tile-border||through(u,i,j,i,j+1));
  }
  function propHit(x,z,r){
    const u=mod(x,tile)-tile/2,v=mod(z,tile)-tile/2,side=Math.abs(u);
+   if(style==='archive'){
+     const room=region(x,z).archive.kind;
+     for(const part of archivePartitions(room)){
+       const dx=u-part.x,dz=v-part.z,c=Math.cos(part.yaw),s=Math.sin(part.yaw);
+       if(Math.abs(dx*c-dz*s)<part.w/2+r&&Math.abs(dx*s+dz*c)<part.d/2+r)return true;
+     }
+     if(room==='store')return Math.abs(u+4.7)<1.45+r&&Math.abs(v-3.9)<.42+r;
+     if(room==='reading')return Math.abs(u-5.2)<.45+r&&Math.abs(v+4.6)<.5+r;
+     if(room==='transfer')return Math.abs(u+5.1)<.45+r&&Math.abs(v+2.8)<.55+r;
+     return false;
+   }
    if(style==='wallpaper')return Math.abs(side-tile*.29)<.41+r&&Math.abs(v-tile*.27)<.40+r;
    if(style==='pool'||style==='archive'){
      if(Math.abs(side-tile*.31)<.56+r&&Math.abs(v+tile*.32)<.54+r)return true;
@@ -170,14 +144,17 @@ export function worldAt(level){
  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
    if(i===size-1&&j===size-1||!i&&!j)continue;
    const p=center(i,j),code=index(i,j),roll=rng();
-   if(roll<.29)loot.push({id:code,type:lootTable[Math.floor(rng()*lootTable.length)],x:p.x+tile*.19,z:p.z-tile*.17});
+   if(roll<.29){
+     const type=lootTable[Math.floor(rng()*lootTable.length)],point={x:p.x+tile*.19,z:p.z-tile*.17};
+     loot.push({id:code,type,...(safe(point.x,point.z)?point:p)});
+   }
    if(roll>=.31&&roll<.355)bodies.push({id:'b'+code,x:p.x-tile*.38,z:p.z+tile*.27,yaw:Math.PI/2,pose:code%4,items:[code%2?'shell':'water',code%3?'shell':'battery']});
    if(roll>.88)hazards.push({id:code,x:p.x,z:p.z});
    if(level===6?(i+j>2&&(i*7+j*11)%9===0):(i+j)>7&&(i*7+j*11)%37===0)nests.push({id:code,...p});
  }
  loot.unshift(...['water','tin','battery','shotgun','shell','shell','shell'].map((type,i)=>({id:-i-1,type,x:entry.x+2.1+i*.75,z:entry.z+1.9})));
  loot.push({id:'rare',type:'teleporter',...center(Math.floor(size*.55),size-5)});
- const levelWorld={...data,level,features,maintenanceHeight,region,overVoid,center,cellAt,neighbors,open,passageWidth,height,safe,visible,move,entry,exit,floorBreach,wallBreach,loot,bodies,hazards,nests};
+ const levelWorld={...data,level,features,maintenanceHeight,region,overVoid,center,cellAt,neighbors,open,passageWidth,passage,height,safe,visible,move,entry,exit,floorBreach,wallBreach,loot,bodies,hazards,nests};
  worlds.set(level,levelWorld);
  return levelWorld;
 }

@@ -18,6 +18,7 @@ import {Server} from 'socket.io';
 import {roles,maxPlayers,rulesAt,newTasks,taskCountForPlayers,taskInteractionRange,taskTarget,dropTask,physicalTask,terminalChallenge} from './public/rules.mjs';
 
 const app=express(), http=createServer(app), io=new Server(http,{maxHttpBufferSize:8192});
+app.get('/physics/rapier.mjs',(_req,res)=>res.sendFile('node_modules/@dimforge/rapier3d-compat/dist/rapier.mjs',{root:process.cwd()}));
 app.use('/vendor',express.static('node_modules/three/build'));
 app.use('/avatar-assets',express.static('local-avatars'));
 app.get('/avatar-options',(_req,res)=>res.json(importedSuits.flatMap(({asset,id})=>existsSync('local-avatars/'+asset+'.glb')?[id]:[])));

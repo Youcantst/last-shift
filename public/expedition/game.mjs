@@ -34,7 +34,16 @@ export function newPlayer(id,name,save,spawn){
  const resumed=save?.version===1&&Number.isInteger(save.level)&&save.level>=0&&save.level<=maxLevel;
  const input=resumed?save:{},level=resumed?input.level:spawn?.level??0,world=worldAt(level);
  const position=resumed?input:spawn||world.entry;
- const point=Number.isFinite(position.x)&&Number.isFinite(position.z)&&world.safe(position.x,position.z)?position:world.entry;
+ const valid=Number.isFinite(position.x)&&Number.isFinite(position.z);
+ let point=valid&&world.safe(position.x,position.z)?position:world.entry;
+ if(point===world.entry&&valid&&resumed){
+   const {i,j}=world.cellAt(position.x,position.z);
+   if(i>=0&&j>=0&&i<world.size&&j<world.size){
+     // An old checkpoint can land inside a new jamb. Keep it in the same room.
+     const center=world.center(i,j);
+     if(world.safe(center.x,center.z))point=center;
+   }
+ }
  const items=readInventory(input.items);
  if(!resumed)items[0]={type:'flashlight'};
  const status=characterStates.includes(input.status)?input.status:'human';
@@ -71,7 +80,7 @@ export function arrival(run){
 
 function die(run,p,now){
  const id='p:'+(++run.deaths)+':'+p.id;
- run.corpses.set(id,{id,level:p.level,x:p.x,z:p.z,name:p.name,yaw:p.yaw,pose:0,items:['shell']});
+ run.corpses.set(id,{id,level:p.level,x:p.x,z:p.z,name:p.name,yaw:p.yaw,pose:0,hitZone:p.hitZone,hitSide:p.hitSide,items:['shell']});
  Object.assign(p,{status:'dead',health:0,entitySeconds:0,reloadAt:0,gesture:null,
    consuming:null,pendingBite:null,gate:null,respawnAt:now+respawnDelay});
 }

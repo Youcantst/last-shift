@@ -28,16 +28,17 @@
 <div id="game" hidden>
  <header class="hud-header">
   <div><span id="levelNumber"></span><strong id="levelName"></strong></div>
-  <div class="right"><button id="roomCode" hidden title="探索コードをコピー"></button><button id="menuOpen">メニュー</button></div>
+  <div class="right"><output id="hudOnline" hidden></output><button id="roomCode" hidden title="探索コードをコピー"></button><button id="menuOpen">メニュー</button></div>
  </header>
  <div id="crosshair" aria-hidden="true"></div><p id="hint"></p><p id="notice" role="status"></p>
  <div id="stats">
-  <label>体力 <meter id="health" min="0" max="100"></meter></label>
-  <label>空腹 <meter id="hunger" min="0" max="100"></meter></label>
-  <label>渇き <meter id="thirst" min="0" max="100"></meter></label>
-  <label>感染 <meter id="infect" min="0" max="100"></meter></label>
+  <label>体力 <meter id="health" min="0" max="100"></meter><output></output></label>
+  <label>空腹 <meter id="hunger" min="0" max="100"></meter><output></output></label>
+  <label>渇き <meter id="thirst" min="0" max="100"></meter><output></output></label>
+  <label>感染 <meter id="infect" min="0" max="100"></meter><output></output></label>
  </div>
  <div id="hotbar" aria-label="クイックスロット"></div>
+ <div id="hudAmmo" hidden aria-label="弾薬"><img id="hudWeapon" alt=""><span><strong id="hudMagazine"></strong><span id="hudReserve"></span></span></div>
  <div id="entityTimer" hidden><span>変異・生存時間</span><strong id="timer"></strong></div>
  <div id="status" hidden></div>
  <div id="controls">WASD 移動 ・ Shift 走る ・ E 拾う／調べる ・ R リロード ・ Tab カバン</div>

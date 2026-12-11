@@ -1,4 +1,4 @@
-import {playStep} from '../footsteps.mjs';
+import {archiveStep} from './archive-audio.mjs';
 import {ammoTypes,weapons} from './features.mjs';
 import {explorationMusic} from './music.mjs';
 const music=explorationMusic();
@@ -10,7 +10,6 @@ import {clamp,dist,lootItems,worldAt} from './world.mjs';
 import {expeditionScene} from './scene.mjs';
 
 const $=id=>document.getElementById(id);
-const symbols={shotgun:'▰',water:'♧',tin:'▤',flashlight:'◐',marker:'✦',shell:'⋮',battery:'▥'};
 const launch=new URLSearchParams(location.search),embedded=window.parent!==window&&launch.get('party')==='1';
 if(!embedded)location.replace('/?mode=expedition');
 const keys=new Set(),roomSocket=window.io('/expedition',{autoConnect:false});
@@ -34,7 +33,7 @@ function token(){
 
 let scene,mode=null,run=null,solo=null,state=null,yaw=0,pitch=0,position=null,stamp=0;
 let started=false,joining=false,reconnecting=false,lastSave=0,lastHUD=0,lastNetwork=0,lastPacket=null;
-let bagSource=null,noticeUntil=0,oldShot=0,oldHit=0,saveBlocked=false;
+let bagSource=null,noticeUntil=0,oldShot=0,oldHit=0,oldReload=0,saveBlocked=false;
 let audio,heartbeatAt=0,nearbySoundAt=0,touch={x:0,z:0},touchId=null,lookId=null,lookPoint;
 const canvas=$('world');
 
@@ -163,8 +162,9 @@ function slotButton(item,index,pressed,onClick){
  const control=button('',onClick,'slot');
  control.setAttribute('aria-pressed',String(pressed));
  const number=document.createElement('span');number.className='number';number.textContent=index%slots+1;
- const icon=document.createElement('span');icon.className='symbol';icon.textContent=item?symbols[item.type]:'·';
- const label=document.createElement('span');label.textContent=item?lootItems[item.type].name.replace('アーモンド',''):'空き';
+ const icon=document.createElement(item?'img':'span');icon.className='symbol';
+ if(item){icon.src='/expedition/icons/'+item.type+'.png';icon.alt='';icon.draggable=false;}
+ const label=document.createElement('span');label.className='item-name';label.textContent=item?lootItems[item.type].name.replace('アーモンド',''):'空き';
  control.setAttribute('aria-label',`${index<slots?'スロット':'カバン'} ${index%slots+1} ${item?lootItems[item.type].name:'空き'}`);
  control.append(number,icon,label);return control;
 }
@@ -286,8 +286,7 @@ function expeditionHint(s){
  const current=me.items[me.selected];
  if(current?.type==='flashlight')return `懐中電灯 · 電池 ${Math.ceil(me.charge)}%`;
  if(me.level===6&&s.pursuit)return '追跡中 · 汚染レベル +1％／秒';
- const gun=weapons[current?.type];
- if(gun?.ammo)return `${current.loaded} / ${gun.capacity}  ·  弾薬 ${gun.ammo==='shell'?me.ammo:me.reserve[gun.ammo]}`;
+
  if(me.level===6)return '危険 · 感染度 +1％／秒';
  return '';
 }
@@ -307,11 +306,43 @@ function renderHUD(force=false){
    barKey=value;$('hotbar').replaceChildren(...me.items.slice(0,slots).map((item,i)=>slotButton(item,i,i===me.selected,()=>act('select',{slot:i}))));
  }
  $('hotbar').hidden=me.status!=='human';
+ const item=me.items[me.selected],gun=weapons[item?.type],ammo=$('hudAmmo');
+ ammo.hidden=me.status!=='human'||!gun?.ammo;
+ if(!ammo.hidden){
+   const image=$('hudWeapon');
+   if(image.dataset.weapon!==item.type){image.src='/expedition/icons/'+item.type+'.png';image.dataset.weapon=item.type;}
+   $('hudMagazine').textContent=item.loaded;
+   $('hudReserve').textContent=' / '+(gun.ammo==='shell'?me.ammo:me.reserve[gun.ammo]);
+ }
+ const online=$('hudOnline');online.hidden=mode!=='online';
+ if(!online.hidden)online.textContent=roomSocket.connected?'オンライン '+state.roster.length+'/8':'再接続中';
+ for(const [id,val] of [['health',me.health],['hunger',me.hunger],['thirst',me.thirst],['infect',me.infection]])$(id).nextElementSibling.value=Math.round(val);
+
  heightSlider.hidden=me.status!=='dead';heightSlider.value=String(spectatorHeight);
  $('crosshair').hidden=me.status==='escaped';
  inventory();roster();
 }
 
+const firearmSamples={shotgun:{volume:.42},rack:{volume:.24},'load-shell':{volume:.31}};
+const firearmBuffers=new Map();
+function preloadFirearmSamples(){
+ if(!audio)return;
+ for(const name of Object.keys(firearmSamples)){
+   if(firearmBuffers.has(name))continue;
+   firearmBuffers.set(name,null);
+   fetch('/expedition/archive/audio/'+name+'.ogg')
+     .then(response=>{if(!response.ok)throw new Error('Missing firearm sample');return response.arrayBuffer();})
+     .then(bytes=>audio.decodeAudioData(bytes))
+     .then(buffer=>firearmBuffers.set(name,buffer)).catch(()=>firearmBuffers.delete(name));
+ }
+}
+function playFirearm(name,delay=0){
+ const buffer=firearmBuffers.get(name);
+ if(!buffer||audio?.state!=='running')return false;
+ const source=audio.createBufferSource(),gain=audio.createGain();
+ source.buffer=buffer;gain.gain.value=firearmSamples[name].volume;
+ source.connect(gain);gain.connect(audio.destination);source.start(audio.currentTime+delay);return true;
+}
 function noise(kind){
  try{
    audio??=new AudioContext();
@@ -334,7 +365,7 @@ function heartbeat(strength){
    osc.connect(gain).connect(audio.destination);osc.start(start);osc.stop(start+.18);
  }
 }
-document.addEventListener('pointerdown',()=>{music.unlock();try{audio??=new AudioContext();audio.resume().catch(()=>{});}catch{}},{once:true});
+document.addEventListener('pointerdown',()=>{music.unlock();try{audio??=new AudioContext();audio.resume().then(preloadFirearmSamples).catch(()=>{});}catch{}},{once:true});
 function rotate(dx,dy){
  if(!Number.isFinite(dx)||!Number.isFinite(dy)||Math.hypot(dx,dy)>190)return;
  yaw=Math.atan2(Math.sin(yaw-dx*.0035),Math.cos(yaw-dx*.0035));
@@ -461,7 +492,15 @@ function frame(ts){
  if(ts-lastHUD>110){lastHUD=ts;renderHUD();}
  if(ts-lastSave>1600)saveCurrent();
  if(noticeUntil&&ts>noticeUntil){noticeUntil=0;$('notice').textContent='';}
- if(state.me.firedAt&&state.me.firedAt!==oldShot){oldShot=state.me.firedAt;noise('shot');}
+ const shotgun=state.me.items[state.me.selected]?.type==='shotgun';
+ if(state.me.firedAt&&state.me.firedAt!==oldShot){
+   oldShot=state.me.firedAt;
+   if(shotgun&&playFirearm('shotgun'))playFirearm('rack',.22);
+   else noise('shot');
+ }
+ if(shotgun&&state.me.reloadAt&&state.me.reloadAt!==oldReload){
+   oldReload=state.me.reloadAt;playFirearm('load-shell',.3);
+ }
  if(state.me.hitAt&&state.me.hitAt!==oldHit){oldHit=state.me.hitAt;noise('hurt');}
  const surface=map.style==='pool'||map.style==='archive'?'water':map.style==='wallpaper'&&map.maintenanceHeight(position.x,position.z)>-.8?'carpet':'metal';
  if(localStepLevel!==state.me.level){localStepLevel=state.me.level;lastStepAt=null;stepTravel=0;heardSteps.clear();}
@@ -469,7 +508,10 @@ function frame(ts){
    const traveled=dist(lastStepAt,position);
    if(traveled<.8)stepTravel+=traveled;else stepTravel=0;
    const stride=move.sprint?1.77:1.24;
-   if(stepTravel>=stride){stepTravel%=stride;playStep(audio,surface,{volume:move.sprint?.20:.125});}
+   if(stepTravel>=stride){
+     stepTravel%=stride;
+     archiveStep(audio,{volume:move.sprint?.66:.48,surface,wet:surface==='water'});
+   }
  }
  lastStepAt={x:position.x,z:position.z};
  const activeSteps=new Set();
@@ -482,7 +524,9 @@ function frame(ts){
    const walk=last.walk+(traveled<2?traveled:0);
    if(walk>=1.37){
      const heading=Math.atan2(actor.x-position.x,actor.z-position.z)-yaw;
-     playStep(audio,surface,{volume:.13*(1-length/16)*(map.visible(position,actor)?1:.27),pan:Math.sin(heading)});
+     const clear=map.visible(position,actor)?1:.27;
+     archiveStep(audio,{x:Math.sin(heading)*length,z:-Math.cos(heading)*length,volume:.45*clear,distant:true,surface,wet:surface==='water'});
+
    }
    heardSteps.set(actor.id,{x:actor.x,z:actor.z,walk:walk%1.37});
  }

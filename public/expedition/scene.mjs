@@ -1,3 +1,5 @@
+import {attachRagdoll} from './ragdoll.mjs';
+import {archivePartitions} from './archive-layout.mjs';
 import {attachRunner} from '../runner-rig.mjs';
 import * as T from 'three';
 import {actorModel,disposeModel,handsModel,itemModel,material} from './models.mjs';
@@ -123,6 +125,31 @@ function materials(world){
    map:wallTexture,bumpMap:wallScan?scan(wallScan,true):wallTexture,bumpScale:.036,
    roughness:world.style==='mirror'?.28:world.style==='pool'?.38:.81,metalness:world.style==='mirror'?.49:world.style==='pool'?.19:0
  });
+ const finishes=[
+   ['dirty_carpet',null],['dirty_tiles','dirty_tiles'],['dirty_tiles','dirty_tiles'],
+   ['metal_plate','concrete_floor_02'],['wood_floor_worn',null],['dirty_tiles','concrete_floor_02'],
+   ['concrete_floor_02','concrete_floor_02'],['worn_asphalt','concrete_floor_02'],
+   ['metal_plate','metal_plate'],['dirty_tiles','concrete_floor_02']
+ ];
+ function finish(surface,name){
+   if(!name)return;
+   function file(type,colorSpace=''){
+     const id='pbr:'+name+':'+type;
+     if(!scans.has(id)){
+       const map=new T.TextureLoader().load('/expedition/materials/'+name+'-'+type+'.jpg');
+       map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=8;map.colorSpace=colorSpace;
+       scans.set(id,map);
+     }
+     return scans.get(id);
+   }
+   surface.map=file('color',T.SRGBColorSpace);surface.normalMap=file('normal');
+   surface.aoMap=surface.roughnessMap=surface.metalnessMap=file('arm');
+   surface.bumpMap=null;surface.roughness=.91;surface.aoMapIntensity=.58;
+   surface.metalness=name==='metal_plate'?.88:.11;surface.normalScale.set(.65,.65);
+ }
+ const [floorFinish,wallFinish]=finishes[world.level];
+ finish(floor,floorFinish);finish(wall,wallFinish);
+ if(world.level===6){floor.color.setHex(0xa5a6a0);wall.color.setHex(0xb6c4bc);}
  const trim=material(world.accent,.29,.52),ceiling=material(world.style==='wallpaper'?0xb4ac82:world.wall,0,.89);
  const wet=texture('water');
  const water=new T.MeshPhysicalMaterial({
@@ -164,8 +191,8 @@ function floorGeometry(world,x,z,w,d,offset=0){
 
 const stamp=new T.Object3D();
 function buildCell(world,i,j){
- const m=materials(world),g=new T.Group(),{x,z}=world.center(i,j),span=world.tile, h=world.ceiling;
- const base=world.height(x,z),map=new Map(),patch=world.region(x,z),lit=(i*11+j*7)%13!==8||patch.center;
+ const m=materials(world),g=new T.Group(),{x,z}=world.center(i,j),span=world.tile;
+ const base=world.height(x,z),map=new Map(),patch=world.region(x,z),h=patch.building?.h??world.ceiling,lit=(i*11+j*7)%13!==8||patch.center;
  function add(geo,mat,px,y,pz,w,height,d,rx=0,ry=0,rz=0){
    const id=geo.id+':'+mat.id;
    if(!map.has(id))map.set(id,{geo,mat,transforms:[]});
@@ -216,22 +243,26 @@ function buildCell(world,i,j){
  }
  for(const [dx,dz] of [[1,0],[0,1],[-1,0],[0,-1]]){
    if(dx<0&&i>0||dz<0&&j>0)continue;
-   const length=world.passageWidth(i,j,i+dx,j+dz),half=span/2,edge=(dx||dz)*half;
+   const {width:length,offset,merged}=world.passage(i,j,i+dx,j+dz),half=span/2,edge=(dx||dz)*half;
+   const adjacent=world.region(x+dx*span,z+dz*span).building;
+   const wallHeight=adjacent?Math.max(h,adjacent.h):h;
+   if(merged)continue;
    if(length===0){
      const parts=(style==='pool'||style==='archive')&&dx?4:1;
-     for(let part=0;part<parts;part++)wallPiece(!!dx,-half+(part+.5)*span/parts,edge,span/parts+.025);
+     for(let part=0;part<parts;part++)wallPiece(!!dx,-half+(part+.5)*span/parts,edge,span/parts+.025,wallHeight);
    }else{
-     const flank=(span-length)/2;
-     for(const sign of [-1,1])wallPiece(!!dx,sign*(half-flank/2),edge,flank+.018);
+     const start=offset-length/2,end=offset+length/2;
+     wallPiece(!!dx,(start-half)/2,edge,start+half+.018,wallHeight);
+     wallPiece(!!dx,(end+half)/2,edge,half-end+.018,wallHeight);
      if(!unroofed){
-       const clear=water?Math.min(6.1,h-1.25):style==='station'?3.95:h-.62;
-       wallPiece(!!dx,0,edge,length,h-clear,clear+.25);
+       const clear=Math.min(h-.32,(adjacent?.h??h)-.24,water?5.6:style==='station'?4.0:3.3);
+       wallPiece(!!dx,offset,edge,length,wallHeight-clear,clear+.25);
        for(const side of [-1,1]){
-         const px=dx?x+edge:x+side*(length/2+.045),pz=dx?z+side*(length/2+.045):z+edge;
+         const px=dx?x+edge:x+offset+side*(length/2+.045),pz=dx?z+offset+side*(length/2+.045):z+edge;
          box(m.trim,px,world.height(px,pz)+clear/2,pz,.58,clear,.58);
        }
      }
-     if(water&&length>5){
+     if(style==='pool'&&length>5&&h>=4.7){
        const px=dx?x+edge:x,pz=dx?z:z+edge,y=world.height(px,pz),radius=length/2;
        const arch=archGeometry(radius,.54);
        const top=Math.min(.84,(h-2.68)/radius);
@@ -302,7 +333,7 @@ function buildCell(world,i,j){
    tube(accentDark,x,base+h-.355,z,.07,.68,.07);
    tube(accentDark,x,base+h-.72,z,.52,.15,.52);
    if(lit)tube(lightMaterial,x,base+h-.8,z,.39,.052,.39);
-   if(water){
+   if(water&&!patch.archive){
      for(const side of [-1,1]){
        box(m.wall,x+side*span*.31,base+h*.5,z-span*.32,.95,h,.91);
        box(m.trim,x+side*span*.31,base+.29,z-span*.32,1.1,.39,1.05);
@@ -334,7 +365,7 @@ function buildCell(world,i,j){
        for(const part of [-1,0,1])tube(m.trim,x+side*span*.27,base+h-.38,z+part*.29*span,.32,.078,.32,Math.PI/2);
      }
    }
-   if(style==='market'||style==='archive'){
+   if(style==='market'){
      for(const side of [-1,1]){
        const px=x+side*span*.28,pz=z+span*.24;
        for(let y=.26;y<2.6;y+=.54){
@@ -354,6 +385,58 @@ function buildCell(world,i,j){
    if(style==='mirror'||style==='terminal'){
      for(const side of [-1,1])box(m.trim,x+side*span*.27,base+1.33,z+span*.34,.10,2.6,2.4);
      for(const side of [-1,1])box(lightMaterial,x+side*span*.20,base+h-.12,z,.11,.07,span*.67);
+   }
+ }
+ if(patch.archive){
+   const {kind}=patch.archive;
+   const floorY=(px,pz)=>world.height(px,pz);
+   for(const part of archivePartitions(kind)){
+     const px=x+part.x,pz=z+part.z,y=floorY(px,pz);
+     add(tiledBox(part.w,h,part.d,3.5),m.wall,px,y+h*.5,pz,part.w,h,part.d,0,part.yaw);
+     box(accentDark,px,y+.082,pz,part.w,.16,part.d+.06,0,part.yaw);
+   }
+   if(kind==='reading'||kind==='vault'){
+     const waterSurface=new T.Mesh(floorGeometry(world,x+1.1,z-1.05,span*.78,span*.67,.032),m.water);
+     waterSurface.userData.uniqueGeometry=true;g.add(waterSurface);
+     const beamY=base+h-.53;
+     for(const offset of [-5.8,2.4,6.1])box(accentDark,x+offset,beamY,z,.24,.58,span);
+     if(kind==='reading'){
+       const px=x+5.2,pz=z-4.6;
+       box(m.wall,px,floorY(px,pz)+h/2,pz,.9,h,1);
+       box(m.trim,px,floorY(px,pz)+.17,pz,1.08,.34,1.16);
+       box(lightMaterial,x-3.5,beamY-.35,z+3.1,.38,.08,3.8);
+     }
+   }
+   if(kind==='store'){
+     const px=x-4.7,pz=z+3.9,y=floorY(px,pz);
+     for(const side of [-1,1])box(accentDark,px+side*1.39,y+1.26,pz,.095,2.52,.82);
+     for(let shelf=0;shelf<5;shelf++){
+       const height=y+.19+shelf*.52;
+       box(m.trim,px,height,pz,2.84,.087,.76,0,0,.026);
+       for(let n=0;n<5;n++)if((i+j+n+shelf)%5!==2)
+         box(n%3===0?tape:m.wall,px+(n-2)*.47,height+.20,pz,.38,.32,.47,0,n*.026,(n-2)*.082);
+     }
+   }
+   if(kind==='transfer'||kind==='drain'){
+     for(const side of [-1,1]){
+       tube(side===1?m.trim:accentDark,x+side*3.1,base+h-.43,z,.18,span*.87,.18,Math.PI/2);
+       for(const offset of [-4.7,.9,5.4])tube(m.trim,x+side*3.1,base+h-.43,z+offset,.249,.10,.249,Math.PI/2);
+     }
+     if(kind==='transfer'){
+       const px=x-5.1,pz=z-2.8;
+       box(m.wall,px,floorY(px,pz)+h/2,pz,.9,h,1.10);
+     }
+   }
+   if(kind==='intake'){
+     const beamY=base+h-.45;
+     for(const px of [-2.7,4.4]){
+       box(accentDark,x+px,beamY+.10,z+.9,.54,.24,6.7);
+       box(lightMaterial,x+px,beamY-.035,z+.9,.23,.06,6.35);
+     }
+     const marker=new T.Mesh(new T.PlaneGeometry(4.2,.89),wayfinding('07 / FLOOD ARCHIVE'));
+     marker.position.set(x+5.45,base+3.15,z-5.9);
+     marker.userData.uniqueGeometry=true;g.add(marker);
+     box(lightMaterial,x+5.45,base+3.82,z-5.65,3.4,.085,.16);
    }
  }
  if(patch.center){
@@ -400,6 +483,28 @@ export function expeditionScene(root){
  const sun=new T.DirectionalLight(0xfff2d8,1.24);sun.position.set(-3,9,4);
  const torch=new T.SpotLight(0xffefcd,74,32,.46,.57,1.58);
  const fill=new T.PointLight(0xd7eddb,12,11,1.7);
+ const archiveLights=[new T.PointLight(0xffe5bc,100,15,1.7),new T.PointLight(0xd4f4f2,125,21,1.6)];
+ scene.add(...archiveLights);
+ for(const light of archiveLights)light.visible=false;
+ let litDistrictCell='';
+ function lightDistrict(world,i,j){
+   const cell=i+':'+j;
+   if(cell===litDistrictCell)return;
+   litDistrictCell=cell;
+   const {x,z}=world.center(i,j),room=world.region(x,z).building;
+   if(!room)return;
+   const fixture=archiveLights[0],spill=archiveLights[1];
+   fixture.color.setHex(world.light);
+   fixture.intensity=world.style==='street'?56:room.h<4?65:124;
+   fixture.position.set(x-2.7,world.height(x,z)+Math.min(5,room.h-.65),z+.9);
+   const neighbor=world.neighbors(i,j).find(([k,l])=>world.passage(i,j,k,l).merged)
+     ??world.neighbors(i,j).find(([k,l])=>world.open(i,j,k,l));
+   if(neighbor){
+     const position=world.center(...neighbor);
+     spill.position.set(position.x,world.height(position.x,position.z)+3.8,position.z);
+   }
+   fixture.visible=true;spill.visible=Boolean(neighbor);
+ }
  const carried=new T.Group();carried.position.set(.257,-.236,-.63);carried.rotation.set(-.034,.036,.028);
  const hands=handsModel(),mutatedHands=handsModel(true),aim=new T.Vector3();
  carried.add(hands,mutatedHands);
@@ -431,6 +536,7 @@ export function expeditionScene(root){
  }
 
  const chunks=new Map(),models=new Map(),display={x:0,z:0,y:0};
+ let previousViewX=0,previousViewZ=0,walkWeight=0,cycle=0;
  let pending=[],visibleLevel=-1,cellKey='',held=null,weapon=null,last=0,drawRatio=1.22,average=16,nextScale=0;
  function resize(){
    camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
@@ -443,8 +549,23 @@ export function expeditionScene(root){
  }
  function clearLevel(){
    for(const group of chunks.values())removeGroup(group);
-   for(const model of models.values()){model.rig?.dispose();removeGroup(model.g);}
+   for(const model of models.values()){model.ragdoll?.dispose();model.rig?.dispose();removeGroup(model.g);}
    chunks.clear();models.clear();pending=[];cellKey='';
+ }
+ function nearbyRagdollBoxes(center){
+   const found=[],matrix=new T.Matrix4();
+   for(const group of chunks.values())for(const mesh of group.children){
+     if(!mesh.isInstancedMesh||!mesh.geometry.type.includes('Box')||mesh.material.transparent||mesh.material.isMeshBasicMaterial)continue;
+     for(let i=0;i<mesh.count;i++){
+       mesh.getMatrixAt(i,matrix);
+       const position=new T.Vector3(),rotation=new T.Quaternion(),size=new T.Vector3();
+       matrix.decompose(position,rotation,size);
+       if(position.y-center.y>5||position.y-center.y<-5||size.y<.13)continue;
+       if(Math.abs(position.x-center.x)>size.x*.5+4||Math.abs(position.z-center.z)>size.z*.5+4)continue;
+       found.push({position,rotation,size});
+     }
+   }
+   return found;
  }
  function stream(world,x,z,initial){
    const {i,j}=world.cellAt(x,z),id=i+':'+j;
@@ -545,7 +666,8 @@ export function expeditionScene(root){
    const world=worldAt(me.level),newLevel=visibleLevel!==me.level,dt=Math.min(.08,(ts-(last||ts-16))/1000);
    last=ts;
    if(newLevel){
-     clearLevel();visibleLevel=me.level;
+     clearLevel();visibleLevel=me.level;litDistrictCell='';
+     for(const light of archiveLights)light.visible=false;
      const water=world.style==='pool'||world.style==='archive';
      const fog=water?0x233c3a:world.style==='wallpaper'?0x3e3a25:world.style==='street'?0x333940:0x252b27;
      scene.background.set(fog);scene.fog.color.set(fog);
@@ -556,15 +678,21 @@ export function expeditionScene(root){
      sky.intensity=water?2.30:world.style==='wallpaper'?2.85:2.13;
      sun.intensity=water?1.36:1.52;
      display.x=me.x;display.z=me.z;display.y=world.height(me.x,me.z);
+     previousViewX=local.x;previousViewZ=local.z;walkWeight=0;cycle=0;
    }
    stream(world,local.x,local.z,newLevel);
+   {const cell=world.cellAt(local.x,local.z);lightDistrict(world,cell.i,cell.j);}
    const wet=materials(world).wet;wet.offset.x=(ts*.000016)%1;
-   const walking=dist(display,local)>.015;
+   const moved=Math.hypot(local.x-previousViewX,local.z-previousViewZ);
+   previousViewX=local.x;previousViewZ=local.z;
+   const validStride=moved<.65&&dt>0?moved:0;
+   walkWeight=T.MathUtils.lerp(walkWeight,Math.min(1,validStride/Math.max(.001,dt*3.65)),1-Math.exp(-dt*7));
+   cycle=(cycle+validStride*2.54)%(Math.PI*2);
    display.x=local.x;display.z=local.z;
    const floor=world.height(display.x,display.z),y=world.safe(display.x,display.z)?floor:world.height(me.x,me.z);
    display.y=T.MathUtils.lerp(display.y,y,Math.min(1,dt*10));
    const entity=me.status==='entity',spectating=me.status==='dead';
-   const step=Math.sin(ts*.009),bob=walking&&me.status!=='escaped'?step*.022:Math.sin(ts*.002)*.006;
+   const step=Math.sin(cycle),bob=me.status==='escaped'?0:Math.sin(cycle*2)*walkWeight*.006;
    camera.position.set(display.x,display.y+(entity?2.34:spectating?spectatorHeight:1.67)+bob,display.z);
    aim.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
    const caught=me.grab?.until>now?me.grab:null;
@@ -609,14 +737,19 @@ export function expeditionScene(root){
      }
    }
    carried.visible=!me.ride&&(me.status==='human'||entity);hands.visible=!entity;mutatedHands.visible=entity;
-   carried.position.set(.271+step*.006*(walking?1:0),-.241+bob*.5,-.56+recoil*.09);
+   carried.position.set(.271+step*.004*walkWeight,-.241+bob*.5,-.56+recoil*.09);
    carried.rotation.set(bob*.75+recoil*.23,.036,.028);
    hands.userData.left.position.set(0,0,0);hands.userData.left.rotation.set(0,0,0);
    hands.userData.right.position.set(0,0,0);hands.userData.right.rotation.set(0,0,0);
    mutatedHands.userData.left.position.set(0,0,0);mutatedHands.userData.right.position.set(0,0,0);
    if(weapon){
      weapon.rotation.set(0,type==='shotgun'?.065:0,0);
-     if(weapon.userData.pump)weapon.userData.pump.position.z=-.25+recoil*.076;
+     if(weapon.userData.pump){
+       const age=(now-(me.firedAt||0))/1000;
+       const pump=envelope(age,.31,.43,.62)*.079;
+       weapon.userData.pump.position.z=-.25+pump;
+       hands.userData.left.position.z=pump;
+     }
      if(weapon.userData.cap)weapon.userData.cap.position.y=.267;
      if(weapon.userData.tab)weapon.userData.tab.rotation.x=0;
    }
@@ -667,7 +800,7 @@ export function expeditionScene(root){
        const actor=actorModel(kind,q.variant);
        if(kind==='human'){
          const base=[...actor.g.children];
-         attachRunner(actor.g,{color:0x848743}).then(rig=>{
+         attachRunner(actor.g,{color:0x848743,source:world.level===6?'/expedition/archive/explorer.glb':undefined}).then(rig=>{
            if(!actor.g.parent){rig.dispose();return;}
            actor.rig=rig;base.forEach(node=>{node.visible=false;});
          }).catch(()=>{});
@@ -675,8 +808,9 @@ export function expeditionScene(root){
        return actor;
      },q.x,q.z);
      const rate=1-Math.exp(-dt*16);
-     const moving=dist(m.g.position,q)>.055;
-     m.rig?.update(dt,{speed:moving?3.65:0,hit:q.hitAt});
+     const gap=dist(m.g.position,q),moving=gap>.055;
+     m.speed=T.MathUtils.lerp(m.speed??0,dt>0?Math.min(7,gap*rate/dt):0,rate);
+     m.rig?.update(dt,{speed:world.level===6?m.speed:moving?3.65:0,hit:q.hitAt,action:q.gesture});
      m.g.position.x=T.MathUtils.lerp(m.g.position.x,q.x,rate);m.g.position.z=T.MathUtils.lerp(m.g.position.z,q.z,rate);
      m.g.position.y=world.height(m.g.position.x,m.g.position.z);
      m.g.rotation.y=q.yaw;
@@ -739,11 +873,34 @@ export function expeditionScene(root){
        if(!q.eaten)g.add(actor.g);
        if(q.pose===3){const metal=new T.Mesh(tileGeometry,accentDark);metal.scale.set(.13,3.8,.16);metal.rotation.z=.32;g.add(metal);}
        if(q.pose===2)actor.g.traverse(part=>{if(part.position.y>1.48&&part.isMesh)part.visible=false;});
-       return {g,actor};
+       const item={g,actor};
+       if(q.id.startsWith('p:')&&!q.eaten)attachRunner(actor.g,{source:'/expedition/archive/explorer.glb',color:0x878959}).then(rig=>{
+         if(!g.parent){rig.dispose();return;}
+         item.rig=rig;
+       }).catch(()=>{});
+       return item;
      },q.x,q.z);
      body.g.position.set(q.x,world.height(q.x,q.z),q.z);body.g.rotation.y=q.yaw||0;
      body.actor.g.visible=!q.eaten;
      const dragged=state.entities.some(e=>e.carry===q.id);
+     if(body.rig&&!dragged&&!q.eaten){
+       if(!body.physicsRequested){
+         body.physicsRequested=true;body.legacy=body.actor.g.children.filter(child=>child!==body.rig.actor.parent);
+         body.actor.g.position.set(0,0,0);body.actor.g.rotation.set(0,0,0);
+         body.legacy.forEach(child=>{child.visible=false;});
+         attachRagdoll(body.rig.actor,world,nearbyRagdollBoxes,{zone:q.hitZone,side:q.hitSide}).then(physics=>{
+           if(!body.g.parent){physics?.dispose();return;}
+           body.ragdoll=physics;
+           if(!physics){body.rig.dispose();body.rig=null;body.legacy.forEach(child=>{child.visible=true;});}
+         }).catch(()=>{body.rig?.dispose();body.rig=null;body.legacy.forEach(child=>{child.visible=true;});});
+       }
+       body.ragdoll?.update(dt);
+       continue;
+     }
+     if(dragged&&body.rig){
+       body.ragdoll?.dispose();body.rig.dispose();body.rig=null;
+       body.legacy?.forEach(child=>{child.visible=true;});
+     }
      if(q.pose===1&&!dragged){
        body.actor.g.position.y=-.47;body.actor.g.rotation.x=-.22;
        body.actor.legs.forEach(leg=>{leg.rotation.x=-1.44;});
@@ -805,7 +962,7 @@ export function expeditionScene(root){
      const m=model('mark:'+q.id,()=>({g:new T.Mesh(tileGeometry,greenLight)}),q.x,q.z);
      m.g.position.y=world.height(q.x,q.z)+.017;m.g.scale.set(.13,.035,.60);m.g.rotation.y=q.yaw;
    }
-   for(const [id,m] of models)if(!alive.has(id)){m.rig?.dispose();disposeModel(m.g);models.delete(id);}
+   for(const [id,m] of models)if(!alive.has(id)){m.ragdoll?.dispose();m.rig?.dispose();disposeModel(m.g);models.delete(id);}
    average+=.08*(dt*1000-average);
    if(ts>nextScale){
      const max=Math.min(devicePixelRatio,1.22);

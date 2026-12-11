@@ -84,3 +84,33 @@ dialog h2{margin:0 0 .45rem}dialog h3{font-size:.83rem;margin-bottom:.45rem}dial
 .party-expedition #loading strong.failed {font-size:.9rem} .party-expedition #loading strong.failed::after {content:none}
 
 .spectator-height {position:fixed;z-index:12;right:1rem;top:36%;width:36px;height:36vh;writing-mode:vertical-lr;direction:rtl;touch-action:none;}
+
+/* Exploration HUD stays clear of the center of the view. */
+.hud-header strong,#levelNumber{display:inline;font:650 .85rem system-ui;color:#e5e7e3;letter-spacing:.025em}
+.hud-header strong::before{content:' / ';color:#b0b7b2}
+.hud-header button{background:#10131365;font-size:.72rem;padding:.36rem .64rem}
+#hudOnline{align-self:center;color:#e0e4df;font:650 .75rem system-ui}
+#stats{padding:0;background:none;border-radius:0;bottom:clamp(18px,4dvh,38px);text-shadow:0 1px 4px #000}
+#stats label{display:grid;grid-template-columns:2.6rem clamp(48px,8vw,122px) 1.65rem;gap:.35rem;margin:.25rem 0;color:#eeefeb}
+#stats output{font:600 .7rem monospace;text-align:right}
+#stats meter{width:100%;height:6px}
+#stats meter::-webkit-meter-bar{background:#141818a6;border-radius:1px;border:0}
+#stats meter::-webkit-meter-optimum-value{background:#e1e4df;border-radius:1px}
+#stats #infect::-webkit-meter-optimum-value{background:#a3c49a}
+#hotbar{bottom:clamp(17px,3dvh,32px);gap:.3rem}
+.slot{border-color:#b6bfbe59;background:#111515aa;border-radius:3px}
+.slot[aria-pressed=true]{box-shadow:inset 0 -3px #d9e0d7;background:#343a3bb5;border-color:#e2e8df}
+.slot .symbol{width:clamp(30px,5vw,58px);height:clamp(23px,4vw,43px);object-fit:contain;pointer-events:none}
+#hotbar .item-name{display:none}
+#hudAmmo{position:absolute;right:clamp(12px,2.8vw,36px);bottom:clamp(18px,4dvh,38px);display:grid;justify-items:end;text-shadow:0 2px 5px #000;color:#e2e5df}
+#hudAmmo img{width:86px;height:50px;object-fit:contain;filter:grayscale(.8) brightness(1.18)}
+#hudMagazine{font-size:1.5rem}#hudReserve{font-size:.88rem}
+#controls{display:none}
+#hint:not(:empty){background:#1014148c;padding:.28rem .58rem;border-radius:3px}
+@media(pointer:coarse){
+ #hotbar,#hudAmmo,#stats{bottom:9rem}
+ #stats label{grid-template-columns:2.1rem 34px 1.3rem;font-size:.58rem}
+ #stats{bottom:12.4rem}
+ #hudAmmo img{display:none}
+ #hotbar{max-width:88vw}
+}
