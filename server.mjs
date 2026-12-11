@@ -1,3 +1,4 @@
+import {attachExpedition} from './expedition-server.mjs';
 import {cloakDuration,cloakCooldown,cloakWarning,mapVoteDuration,waitingPhase,loungeMove,movementSpeed,movementTick} from './public/shift-upgrade.mjs';
 import {partyPresence} from './party-presence.mjs';
 import {counterDuration,counterHitAt} from './public/counter.mjs';
@@ -22,6 +23,7 @@ app.use('/avatar-assets',express.static('local-avatars'));
 app.get('/avatar-options',(_req,res)=>res.json(importedSuits.flatMap(({asset,id})=>existsSync('local-avatars/'+asset+'.glb')?[id]:[])));
 app.use(express.static('public'));
 attachDuels(io.of('/duel'));
+attachExpedition(io.of('/expedition'));
 const games=new Map();
 const time=()=>Date.now();
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);

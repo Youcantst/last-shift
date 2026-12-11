@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BACKROOMS — LAST SHIFT</title>
+<link rel="icon" href="/icons/last-shift-192.png"><link rel="stylesheet" href="/expedition/style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+</head><body>
+<div id="world" aria-hidden="true"></div><div id="infection" aria-hidden="true"></div><div id="impact" aria-hidden="true"></div>
+<main id="home">
+ <a class="back" href="/">← LAST SHIFT</a>
+ <section class="entry-panel" aria-labelledby="title">
+  <h1 id="title">BACK<span>ROOMS</span></h1>
+  <p class="subtitle">探索モード</p>
+  <label>探索者名<input id="name" maxlength="16" autocomplete="nickname" placeholder="名前を入力"></label>
+  <div class="actions">
+   <button class="primary" id="soloResume" hidden>ソロ探索を再開</button>
+   <button id="soloNew">新しいソロ探索</button>
+   <button class="primary" id="onlineResume" hidden>オンライン探索を再開</button>
+   <button id="create">オンライン探索を開始</button>
+  </div>
+  <form id="join">
+   <label>探索コード<input id="code" maxlength="8" autocomplete="off" spellcheck="false" placeholder="8桁のコード"></label>
+   <button>途中参加</button>
+  </form>
+  <div id="entryError" role="status"></div>
+ </section>
+</main>
+<div id="game" hidden>
+ <header class="hud-header">
+  <div><span id="levelNumber"></span><strong id="levelName"></strong></div>
+  <div class="right"><button id="roomCode" hidden title="探索コードをコピー"></button><button id="menuOpen">メニュー</button></div>
+ </header>
+ <div id="crosshair" aria-hidden="true"></div><p id="hint"></p><p id="notice" role="status"></p>
+ <div id="stats">
+  <label>体力 <meter id="health" min="0" max="100"></meter></label>
+  <label>空腹 <meter id="hunger" min="0" max="100"></meter></label>
+  <label>渇き <meter id="thirst" min="0" max="100"></meter></label>
+  <label>感染 <meter id="infect" min="0" max="100"></meter></label>
+ </div>
+ <div id="hotbar" aria-label="クイックスロット"></div>
+ <div id="entityTimer" hidden><span>変異・生存時間</span><strong id="timer"></strong></div>
+ <div id="status" hidden></div>
+ <div id="controls">WASD 移動 ・ Shift 走る ・ E 拾う／調べる ・ R リロード ・ Tab カバン</div>
+ <div id="touch"><div id="stickPad" aria-label="移動"><span></span></div>
+  <div class="touch-actions"><button id="touchBag">カバン</button><button id="touchReload">装填</button><button id="touchUse">操作</button><button id="touchFire">使用</button></div>
+ </div>
+</div>
+<dialog id="bag">
+ <h2>カバン</h2><p>入れ替える2つの枠を順番に選ぶ</p>
+ <section><h3>クイックスロット</h3><div id="bagQuick" class="inventory"></div></section>
+ <section><h3>アイテム</h3><div id="bagStorage" class="inventory"></div></section>
+ <section><h3>弾薬</h3><p id="ammo"></p></section>
+ <button id="bagClose">閉じる</button>
+</dialog>
+<dialog id="menu">
+ <h2>探索メニュー</h2><p id="saveInfo"></p><ul id="roster"></ul>
+ <div class="actions"><button id="continue" class="primary">探索に戻る</button><button id="leave">保存して退出</button></div>
+</dialog>
+<script src="/socket.io/socket.io.js"></script><script type="module" src="/expedition/app.mjs"></script>
+</body></html>
