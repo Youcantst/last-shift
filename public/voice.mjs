@@ -81,7 +81,7 @@ export function createVoice(socket,{meter,status}){
  function wire(peer){
    if(!context||!peer.stream||peer.input)return;
    const input=context.createMediaStreamSource(peer.stream),gain=context.createGain();
-   gain.gain.value=0;input.connect(gain);gain.connect(context.destination);
+   gain.gain.value=peer.volume||0;input.connect(gain);gain.connect(context.destination);
    Object.assign(peer,{input,gain,meter:analyser(input)});
  }
  async function offer(id,peer,restart=false){
@@ -145,7 +145,10 @@ export function createVoice(socket,{meter,status}){
    if(!state||!supported)return;
    for(const id of online)peerFor(id);
  }
+ let nextSpatial=0;
  function spatial(state,map,now){
+   if(now<nextSpatial&&room&&state)return speaking;
+   nextSpatial=now+75;
    meter.value=level(localMeter);
    speaking.clear();
    if(!room||!state)return speaking;
@@ -162,11 +165,13 @@ export function createVoice(socket,{meter,status}){
      const a=meeting?roomSeat(self.seat??self.slot):self.ghost||self;
      const b=meeting?roomSeat(player.seat??player.slot):player.ghost||player;
      const audible=heard&&(meeting?player.alive:!self.alive||player.alive)&&state.phase!=='flight'&&state.phase!=='arrival';
-     const wall=state.phase==='play'&&!map.visible(a,b)?.3:1;
-     const gain=audible?proximityVolume(Math.hypot(a.x-b.x,a.z-b.z),meeting?16:14)*wall:0;
-     peer.volume=gain;
-     peer.gain?.gain.setTargetAtTime(gain,context.currentTime,.08);
-     peer.relayGain?.gain.setTargetAtTime(gain,context.currentTime,.08);
+     const range=meeting?16:14,distance=Math.hypot(a.x-b.x,a.z-b.z);
+     const gain=audible&&distance<range?proximityVolume(distance,range)*(state.phase==='play'&&!map.visible(a,b)?.3:1):0;
+     if(gain!==peer.volume){
+       peer.volume=gain;
+       peer.gain?.gain.setTargetAtTime(gain,context.currentTime,.08);
+       peer.relayGain?.gain.setTargetAtTime(gain,context.currentTime,.08);
+     }
      if(level(peer.meter)>.10)peer.lastVoice=now;
      if(gain>.025&&now-peer.lastVoice<250)speaking.add(player.id);
    }

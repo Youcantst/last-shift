@@ -1,3 +1,4 @@
+import {batchScenery} from './static-batches.mjs';
 import {cloakWarning,loungeHeight} from './shift-upgrade.mjs';
 import {counterDuration,counterHitAt} from './counter.mjs';
 import {insideRefuge,launchButton,refuge,refugeReturn} from './escape.mjs';
@@ -19,6 +20,7 @@ export function createScene(stageId=0){
  const {rooms,exit,canOccupy,elevation,visible,tasks,vents}=rulesAt(stageId);
  const renderer=new T.WebGLRenderer({antialias:true});
  renderer.shadowMap.type=T.PCFShadowMap;
+ renderer.shadowMap.autoUpdate=false;
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.22;world.append(renderer.domElement);
  const scene=new T.Scene();scene.background=new T.Color(0x07121d);scene.fog=new T.FogExp2(0x07121d,.009);
  const fill=new T.PointLight(0xd8e9ff,6.3,10.5,1.7);scene.add(fill);
@@ -31,11 +33,15 @@ export function createScene(stageId=0){
  Object.assign(shadowCamera,{left:-11,right:11,top:11,bottom:-11,near:.5,far:43});
  shadowCamera.updateProjectionMatrix();shadow.shadow.normalBias=.035;shadow.castShadow=true;
  scene.add(shadow,shadow.target);
- let reflection;
+ let reflection,shadowAt=-Infinity,qualityLevel,drawRatio,maxRatio,frameAverage=16,adjustAt=0;
+ function resolution(ratio){
+   drawRatio=ratio;renderer.setPixelRatio(ratio);renderer.setSize(innerWidth,innerHeight);
+ }
  function quality(level){
-   const high=level==='high',low=level==='low';shadow.visible=!low;
-   renderer.shadowMap.enabled=!low;
-   const size=high?1536:768;
+   qualityLevel=level;
+   const high=level==='high',low=level==='low';shadow.visible=high;
+   renderer.shadowMap.enabled=high;shadowAt=-Infinity;
+   const size=1024;
    if(shadow.shadow.mapSize.width!==size){shadow.shadow.map?.dispose();shadow.shadow.map=null;shadow.shadow.mapSize.set(size,size);}
    if(!low&&!reflection){
      const studio=new T.Scene();studio.background=new T.Color(0x475361);
@@ -47,7 +53,8 @@ export function createScene(stageId=0){
      pmrem.dispose();geometry.dispose();studio.children.forEach(o=>o.material.dispose());
    }
    scene.environment=low?null:reflection.texture;scene.environmentIntensity=high?.67:.38;
-   renderer.setPixelRatio(Math.min(devicePixelRatio,high?2:low?1:1.4));renderer.setSize(innerWidth,innerHeight);
+   maxRatio=Math.min(devicePixelRatio,high?1.55:low?.9:1.1);
+   resolution(maxRatio);frameAverage=16;adjustAt=performance.now()+2000;
  }
  quality(localStorage.getItem('shift-quality')||(matchMedia('(pointer: coarse)').matches?'low':'medium'));
  const edge=new T.DirectionalLight(0xd9e9ff,1.05);edge.position.set(11,10,-24);scene.add(edge);
@@ -89,12 +96,25 @@ export function createScene(stageId=0){
    for(let u=-w/2+2;u<w/2-.3;u+=2)box(.024,.025,d-.18,0x274657,x+u,y,z);
    for(let v=-d/2+2;v<d/2-.3;v+=2)box(w-.18,.025,.024,0x274657,x,y,z+v);
  }
- function deckMesh(data, material, target=scene){
-   const g=new T.BufferGeometry();
-   g.setAttribute('position',new T.Float32BufferAttribute(data.points,3));
-   g.setAttribute('color',new T.Float32BufferAttribute(data.colors,3));
-   g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2));
-   g.computeVertexNormals();const mesh=new T.Mesh(g,material);mesh.receiveShadow=true;target.add(mesh);
+ function deckMesh(data,material,target=scene){
+   const chunks=new Map();
+   for(let i=0;i<data.points.length;i+=18){
+     const x=(data.points[i]+data.points[i+6])*.5,z=(data.points[i+2]+data.points[i+8])*.5;
+     const id=Math.floor(x/18)+':'+Math.floor(z/18);
+     if(!chunks.has(id))chunks.set(id,sheet());
+     const chunk=chunks.get(id);
+     for(let j=0;j<18;j++){chunk.points.push(data.points[i+j]);chunk.colors.push(data.colors[i+j]);}
+     const uv=i/3*2;
+     for(let j=0;j<12;j++)chunk.uv.push(data.uv[uv+j]);
+   }
+   for(const chunk of chunks.values()){
+     const geometry=new T.BufferGeometry();
+     geometry.setAttribute('position',new T.Float32BufferAttribute(chunk.points,3));
+     geometry.setAttribute('color',new T.Float32BufferAttribute(chunk.colors,3));
+     geometry.setAttribute('uv',new T.Float32BufferAttribute(chunk.uv,2));
+     geometry.computeVertexNormals();geometry.computeBoundingSphere();
+     const mesh=new T.Mesh(geometry,material);mesh.receiveShadow=true;target.add(mesh);
+   }
  }
  const sheet=()=>({points:[],colors:[],uv:[]});
  const deck=sheet(),walls=sheet(),trim=sheet(),roof=sheet();
@@ -398,6 +418,10 @@ export function createScene(stageId=0){
  contact(4.35,3.91,0,0,0);
  const button=new T.Mesh(new T.CylinderGeometry(.38,.48,.12,24),mat(0xff725d,1.1));button.position.y=.91;scene.add(button);
  const halo=new T.Mesh(new T.RingGeometry(1.95,2.02,56),new T.MeshBasicMaterial({color:0x6ae7cc,side:T.DoubleSide}));halo.rotation.x=-Math.PI/2;halo.position.y=.035;scene.add(halo);
+ const mapScenery=new T.Group();
+ for(const child of [...scene.children])if(child!==ceiling&&(child.isMesh||child.isSprite||child.isGroup))mapScenery.add(child);
+ scene.add(mapScenery);
+ batchScenery(mapScenery);batchScenery(ceiling);
  const portal=new T.Group(),gateHeight=1.10,gateWidth=3.27;
  portal.position.set(exit.x,elevation(exit.x,exit.z),exit.z);scene.add(portal);
  function frameGate(group){
@@ -677,6 +701,7 @@ export function createScene(stageId=0){
  const launchPlate=new T.Mesh(new T.CylinderGeometry(3.9,3.9,.042,64),mat(0x526c88));launchPlate.position.set(0,.01,3.45);bay.add(launchPlate);
  const baySign=label('出発デッキ  /  LAST SHIFT','#c9eeff',false,5.1);
  baySign.position.set(0,4.9,-7.72);bay.add(baySign);
+ batchScenery(bay);
  const council=roundRoom(councilY,0xe6eded);
  const hatchRim=new T.Mesh(new T.TorusGeometry(2.44,.1,9,68),mat(0x4f8596,.8));
  hatchRim.rotation.x=Math.PI/2;hatchRim.position.y=-.054;council.add(hatchRim);
@@ -909,6 +934,12 @@ export function createScene(stageId=0){
    const now=Math.max(lastSceneTime,Date.now()+offset);
    lastSceneTime=now;
    const phase=state?.phase;
+   frameAverage+=.07*(Math.min(65,delta*1000)-frameAverage);
+   if(ts>=adjustAt){
+     adjustAt=ts+2200;
+     const next=frameAverage>24?Math.max(Math.min(maxRatio,.60),drawRatio-.12):frameAverage<17.8?Math.min(maxRatio,drawRatio+.07):drawRatio;
+     if(Math.abs(next-drawRatio)>.025)resolution(next);
+   }
    const socialLobby=phase==='lobby';
    const waiting=['lobby','mapVote','countdown'].includes(phase),flight=phase==='flight',report=phase==='report';
    const councilMode=['talk','vote','result'].includes(phase);
@@ -986,7 +1017,7 @@ export function createScene(stageId=0){
    const dark=phase==='play'&&state.blackout>now;
    const obscure=dark&&state.me.role!=='impostor'&&me.alive;
    bay.visible=waiting&&!socialLobby||flight;council.visible=councilMode&&!icy&&!cargo;reportStage.visible=report;streak.visible=flight;space.visible=flight||councilMode&&!icy&&!cargo;
-   ceiling.visible=!!play&&!waiting&&!flight&&!councilMode&&!report;arc.visible=false;
+   mapScenery.visible=!!play&&!waiting&&!flight&&!councilMode&&!report;ceiling.visible=mapScenery.visible;arc.visible=false;
    rig.visible=!!(play&&me.alive&&!thirdPerson&&!cinematic&&!intro&&(phase==='play'||waiting&&!socialLobby));
    for(const p of props)p.root.visible=!play;
    const lift=flight?Math.min(1,timeInPhase/6000):0;
@@ -1099,6 +1130,10 @@ export function createScene(stageId=0){
        }
        if(icy&&(q.id===ejection.target||q.id===ejection.kicker))p.root.rotation.y=q.id===ejection.kicker?0:Math.PI;
        if(cargo&&q.id===ejection.target)p.root.rotation.y=0;
+       if(phase==='play'&&!cinematic&&!intro&&q!==me&&q.sourceId!==state.me.id&&
+          !state.admin?.wall&&Math.hypot(tx-viewPoint.x,tz-viewPoint.z)>34){
+         p.root.visible=false;continue;
+       }
        p.knife.visible=!!(strike&&!isEnergy&&age>290&&age<(isCounter?counterHitAt:850));
        p.knife.rotation.x=Math.PI/2;
        p.embedded.visible=!!(phase==='play'&&q.body&&q.death?.kind==='knife'&&now-q.death.at>=850);
@@ -1525,7 +1560,7 @@ export function createScene(stageId=0){
      }
    }
    if(crawl||gateOpening||departure)rig.visible=false;
-   if(gateSurface.visible&&!crawl&&(gateOpening||now-gatePaint>=54)&&(gateOpening||camera.position.distanceToSquared(portal.position)<620)){
+   if(gateSurface.visible&&!crawl&&(gateOpening||now-gatePaint>=(qualityLevel==='high'?66:105))&&(gateOpening||camera.position.distanceToSquared(portal.position)<620)){
      gatePaint=now;
      // The rendered view shares the eye's position relative to the opening, not a fixed view of the deck.
      const side=camera.position.z>=exit.z?1:-1;
@@ -1545,8 +1580,11 @@ export function createScene(stageId=0){
      renderer.setRenderTarget(gateView);renderer.render(scene,gateCamera);renderer.setRenderTarget(null);
      gateSurface.visible=true;gateMarker.visible=phase==='play';
    }
-   shadow.target.position.set(camera.position.x,camera.position.y-2,camera.position.z);
-   shadow.position.copy(shadow.target.position).add(new T.Vector3(-5,10,4));
+   if(renderer.shadowMap.enabled&&ts-shadowAt>=55){
+     shadowAt=ts;renderer.shadowMap.needsUpdate=true;
+     shadow.target.position.set(camera.position.x,camera.position.y-2,camera.position.z);
+     shadow.position.set(camera.position.x-5,camera.position.y+8,camera.position.z+4);
+   }
    fill.visible=!!(phase==='play'&&!obscure&&!crawl);
    if(fill.visible)fill.position.set(camera.position.x,camera.position.y+.52,camera.position.z);
    camera.userData.playing=play&&!ejection&&!intro&&!report&&!councilMode&&!flight;
@@ -1560,6 +1598,7 @@ export function createScene(stageId=0){
    removeEventListener('resize',resize);
    scene.traverse(o=>{o.geometry?.dispose();if(o.material){for(const value of Object.values(o.material))if(value?.isTexture)value.dispose();o.material.dispose();}});
    stainGeometry.dispose();stainMaterial.dispose();stainTexture.dispose();
+   for(const geometry of geometries.values())geometry.dispose();
    gateView.dispose();reflection?.dispose();shadow.shadow.map?.dispose();renderer.dispose();renderer.domElement.remove();
  }};
 

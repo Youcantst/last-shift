@@ -8,7 +8,7 @@ import {createVoice} from './voice.mjs';
 import {suits,suitIndex} from './rules.mjs';
 import {roles,rulesAt,newTasks,physicalTask,taskInteractionRange,taskTarget,maxPlayers,terminalChallenge} from './rules.mjs';
 import {stages,stageAt,gridSize,lowerOffset,deckOf,hallSpawn,roomSeat} from './deck.mjs';
-import {cloakDuration,cloakCooldown,loungeMove,waitingPhase} from './shift-upgrade.mjs';
+import {cloakDuration,cloakCooldown,loungeMove,waitingPhase,movementSendInterval,movementSpeed} from './shift-upgrade.mjs';
 import {createScene} from './scene.mjs';
 
 const $=id=>document.getElementById(id);
@@ -263,6 +263,7 @@ function act(type,data={}){
  });
 }
 socket.on('connect',()=>{
+ resetMovementPrediction();
  $('connection').textContent='オンライン';$('connection').parentElement.classList.remove('off');
  partyMenu.profile(false);
  if(!free&&credentials&&(!requested||requested.toUpperCase()===credentials.code)){
@@ -287,15 +288,15 @@ socket.on('state',value=>{
  state=value;partyMenu.update();admin.setRoles(value.admin?.roles||[],value.admin?.nextImpostor===true);offset=value.now-Date.now();voice.sync(state);
  if(value.phase==='play'||value.phase==='lobby')setStage(value.stage);
  const currentSelf=point();
- if(!changed&&previousSelf&&currentSelf&&insideRefuge(previousSelf.x,previousSelf.z)!==insideRefuge(currentSelf.x,currentSelf.z)){yaw=currentSelf.angle;pitch=0;keys.clear();clearPad();}
+ if(!changed&&previousSelf&&currentSelf&&insideRefuge(previousSelf.x,previousSelf.z)!==insideRefuge(currentSelf.x,currentSelf.z)){yaw=currentSelf.angle;pitch=0;resetMovementPrediction();}
  if((value.phase==='play'&&(!oldPhase||oldPhase==='arrival'))||(value.phase==='lobby'&&changed)){yaw=value.players.find(p=>p.id===value.me.id)?.angle??Math.PI;pitch=0;}
  if(changed&&value.phase==='talk'){yaw=roomSeat(value.players.find(p=>p.id===value.me.id)?.seat??0).angle;pitch=0;}
- if(changed){emoteArm=0;challenge=null;modal='';keys.clear();modeKey='';messageCount=-1;render();}
+ if(changed){emoteArm=0;challenge=null;modal='';resetMovementPrediction();modeKey='';messageCount=-1;render();}
  else needsHudPaint=true;
 });
 socket.on('notice',notify);
 socket.on('ventSound',()=>tone('sabotage'));
-socket.on('challenge',value=>{keys.clear();challenge={...value,progress:0};modeKey='';render();});
+socket.on('challenge',value=>{challenge={...value,progress:0};modeKey='';render();});
 socket.on('taskStatus',value=>{
  if(!challenge)return;
  if(value.done){challenge=null;modeKey='';notify(value.text);}else challenge.progress=value.progress;
@@ -423,7 +424,7 @@ function activity(){
  const me=point();if(!me||state.phase!=='play'||modal||challenge||overlay.hidden===false)return;
  const action=available();
  if(action?.type==='openVent'){modal='vent';render();return;}
- if(action?.type){const {type,...data}=action;if(type==='task'){keys.clear();clearPad();}act(type,data);}
+ if(action?.type){const {type,...data}=action;act(type,data);}
 }
 function tryKill(){
  const me=point();
@@ -509,11 +510,14 @@ addEventListener('keydown',e=>{
  }
  if(!chatForm.hidden)return;
 
+ if(motion.includes(e.code)){
+   if(movingPhase())e.preventDefault();
+   keys.add(e.code);return;
+ }
  if(!movingPhase())return;
  if(state.phase==='mapVote'&&e.code==='Escape'){document.exitPointerLock?.();modal=modal==='exploreVote'?'':'exploreVote';render();return;}
  if(state.phase==='mapVote'&&modal!=='exploreVote')return;
  if(e.code==='KeyN'&&state.phase==='play'){mapFloor=null;modal=modal==='map'?'':'map';render();return;}
- if(motion.includes(e.code)){e.preventDefault();if((!modal||modal==='exploreVote')&&!challenge)keys.add(e.code);return;}
  if(e.code==='Escape'){openMenu();return;}
  if(e.code==='KeyR'){toggleView();return;}
  if(e.code==='Space'){e.preventDefault();if(!e.repeat&&!modal&&!challenge&&!revealing())act('jump');return;}
@@ -593,27 +597,43 @@ addEventListener('blur',()=>{
  lockMotionPending=document.pointerLockElement===canvasArea;
 });
 function movementInput(turnCamera=false){
- if($('voiceSettings').open||state?.me.ventTrip||!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return null;
+ if(state?.me.ventTrip||!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return null;
  let x=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+pad.x;
  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+pad.z;
- if(admin.open||!chatForm.hidden||(modal&&modal!=='exploreVote')||(state.phase==='mapVote'&&modal!=='exploreVote')||challenge||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<(cut.kind==='counter'?counterDuration:2240)))x=z=0;
+ if(admin.open||$('voiceSettings').open||$('skinPicker').open||partyMenu.open||!chatForm.hidden||(modal&&modal!=='exploreVote')||(state.phase==='mapVote'&&modal!=='exploreVote')||challenge||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<(cut.kind==='counter'?counterDuration:2240)))x=z=0;
  else if(turnCamera)yaw+=(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))*.085;
  const scale=Math.max(1,Math.hypot(x,z)), cos=Math.cos(yaw),sin=Math.sin(yaw);
  const sprint=z<=0&&(keys.has('ShiftLeft')||keys.has('ShiftRight')||(touch&&touchSprint));
  return {type:'move',x:(-x*cos-z*sin)/scale,z:(x*sin-z*cos)/scale,angle:yaw,sprint};
 }
+let moveSequence=0,lastMove=null;
+const pendingMoves=[];
+function resetMovementPrediction(){
+ localView=null;lastMove=null;pendingMoves.length=0;
+}
 setInterval(()=>{
- const move=movementInput(true);if(!move)return;
- if(!free){socket.volatile.emit('act',move);return;}
- const speed=move.sprint?.282:.18;
- const me=point(), dx=move.x*speed,dz=move.z*speed;
+ const move=movementInput(true);if(!move){lastMove=null;return;}
+ const me=point(),now=performance.now();
+ if(!free){
+   const active=Math.hypot(move.x,move.z)>.008;
+   const previousActive=lastMove&&Math.hypot(lastMove.x,lastMove.z)>.008;
+   const changed=!lastMove||active!==previousActive||lastMove.sprint!==move.sprint||Math.hypot(lastMove.x-move.x,lastMove.z-move.z)>.28;
+   if(!changed&&!active&&now-lastMove.at<180)return;
+   const packet={...move,seq:++moveSequence};
+   (changed?socket:socket.volatile).emit('act',packet);
+   lastMove={...packet,at:now};pendingMoves.push(lastMove);
+   if(pendingMoves.length>18)pendingMoves.shift();
+   return;
+ }
+ const speed=movementSpeed(move.sprint,!me.alive)*movementSendInterval/1000;
+ const dx=move.x*speed,dz=move.z*speed;
  me.sprinting=move.sprint;me.backward=move.x*Math.sin(yaw)+move.z*Math.cos(yaw)<-.05;
  me.moving=!!(dx||dz);
  me.angle=yaw;
  map.movePlayer(me,dx,dz);
- if(state.gateOpen&&crossGate(me,map.exit,clock(),map.canOccupy)){yaw=me.angle;pitch=0;keys.clear();clearPad();}
- renderHud();
-},48);
+ if(state.gateOpen&&crossGate(me,map.exit,clock(),map.canOccupy)){yaw=me.angle;pitch=0;}
+ needsHudPaint=true;
+},movementSendInterval);
 const mapImages=new Map();
 function mapImage(level){
  const cacheKey=activeStage+'/'+level;
@@ -1004,19 +1024,38 @@ function predictView(dt){
     ((cut?.attacker===self.id||cut?.target===self.id)&&clock()-cut.at<(cut.kind==='counter'?counterDuration:2400))){
    localView=null;return null;
  }
- const active=Math.hypot(move.x,move.z)>.008;
- if(!localView||localView.phase!==state.phase||localView.alive!==self.alive||distance(self,localView)>.85){
-   localView={x:self.x,z:self.z,alive:self.alive,phase:state.phase};
- }
- const correction=1-Math.exp(-dt*(active?15:22));
- const x=(self.x-localView.x)*correction,z=(self.z-localView.z)*correction;
- const speed=(move.sprint?5.73:3.66)*(state.phase==='play'&&!self.alive?1.65:1);
- const advance=(dx,dz)=>{
-   if(state.phase==='play')map.movePlayer(localView,dx,dz);
-   else loungeMove(localView,dx,dz);
+ const active=Math.hypot(move.x,move.z)>.008,phase=state.phase,ghost=phase==='play'&&!self.alive;
+ const advance=(player,dx,dz)=>{
+   if(phase==='play')map.movePlayer(player,dx,dz);
+   else loungeMove(player,dx,dz);
  };
- advance(x,z);
- advance(move.x*speed*dt,move.z*speed*dt);
+ if(!localView||localView.phase!==phase||localView.alive!==self.alive){
+   localView={x:self.x,z:self.z,alive:self.alive,phase,correctionX:0,correctionZ:0};
+ }
+ if(localView.snapshot!==state.now){
+   localView.snapshot=state.now;
+   const ack=state.me.moveAck||0;
+   while(pendingMoves.length&&pendingMoves[0].seq<=ack)pendingMoves.shift();
+   const estimate={x:self.x,z:self.z},now=performance.now();
+   for(const [i,input] of pendingMoves.entries()){
+     const end=pendingMoves[i+1]?.at??now;
+     const seconds=Math.max(0,end-Math.max(input.at,now-235))/1000;
+     const speed=movementSpeed(input.sprint,ghost)*seconds;
+     advance(estimate,input.x*speed,input.z*speed);
+   }
+   const diff=distance(localView,estimate);
+   if(diff>1.65){
+     localView.x=estimate.x;localView.z=estimate.z;
+     localView.correctionX=localView.correctionZ=0;
+   }else if(diff>.065&&(!active||!lastMove||ack>0)){
+     localView.correctionX=estimate.x-localView.x;localView.correctionZ=estimate.z-localView.z;
+   }
+ }
+ const correction=1-Math.exp(-dt*(active?9:17));
+ const dx=localView.correctionX*correction,dz=localView.correctionZ*correction;
+ advance(localView,dx,dz);localView.correctionX-=dx;localView.correctionZ-=dz;
+ const speed=movementSpeed(move.sprint,ghost)*dt;
+ advance(localView,move.x*speed,move.z*speed);
  return {...localView,moving:active,sprinting:active&&move.sprint};
 }
 function frame(ts){

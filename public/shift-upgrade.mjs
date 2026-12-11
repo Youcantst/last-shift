@@ -18,3 +18,9 @@ export function loungeMove(player,dx,dz){
  }
  step(player.x+dx,player.z);step(player.x,player.z+dz);
 }
+
+export const movementTick=56;
+export const movementSendInterval=48;
+export function movementSpeed(sprint,ghost){
+ return (sprint?5.73:3.66)*(ghost?1.65:1);
+}

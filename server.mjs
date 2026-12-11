@@ -1,4 +1,4 @@
-import {cloakDuration,cloakCooldown,cloakWarning,mapVoteDuration,waitingPhase,loungeMove} from './public/shift-upgrade.mjs';
+import {cloakDuration,cloakCooldown,cloakWarning,mapVoteDuration,waitingPhase,loungeMove,movementSpeed,movementTick} from './public/shift-upgrade.mjs';
 import {partyPresence} from './party-presence.mjs';
 import {counterDuration,counterHitAt} from './public/counter.mjs';
 import {crossGate,departureTime,launchButton,openingTime,reaches} from './public/escape.mjs';
@@ -46,17 +46,17 @@ const presence=partyPresence(io,clean,time);
 const list=()=>{presence.publish();};
 const spawn=(p,i,stage)=>{Object.assign(p,hallSpawn(i,stage));p.input={x:0,z:0};};
 const tell=(p,event,data)=>{if(p.online)io.to(p.socket).emit(event,data)};
-function view(g,p) {
+function view(g,p,online,crew,now,mapTally) {
  const phase=p.spectator&&!p.watching&&g.phase!=='end'?'lobby':g.phase;
- const lobby=phase==='lobby',now=time();
+ const lobby=phase==='lobby';
  const hidden=q=>q!==p&&running(g)&&q.alive&&q.cloakUntil-now>cloakWarning;
  return {code:g.code,title:g.title,public:g.public,impostors:g.impostors,host:g.host,phase,partyPhase:g.phase,spectator:p.spectator===true,end:g.end,introUntil:p.spectator?0:g.introUntil,
    blackout:g.blackout,banana:g.banana,meeting:g.meeting,meetingLockedUntil:g.meetingLockedUntil,until:g.until,eligible:g.eligible?.length,
-   stage:g.stage??0,mapChoices:g.phase==='mapVote'?g.mapChoices:undefined,mapVote:g.mapVotes?.get(p.id),mapTally:g.phase==='mapVote'?stages.map(s=>[...g.mapVotes.values()].filter(v=>v===s.id).length):undefined,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now:time(),vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,meetingShot:meetingPhase(g)?g.meetingShot:undefined,
+   stage:g.stage??0,mapChoices:g.phase==='mapVote'?g.mapChoices:undefined,mapVote:g.mapVotes?.get(p.id),mapTally,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now,vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,meetingShot:meetingPhase(g)?g.meetingShot:undefined,
    tasks:g.tasks,gateOpen:g.gateOpen===true,escapeBy:g.escapeBy,
-   admin:p.debug?{...p.debug,nextImpostor:p.nextImpostor===true,roles:players(g).map(q=>({id:q.id,name:q.name,role:roles[q.role]||'未配役',canRevive:running(g)&&q.online&&q.alive===false,canTarget:['talk','vote'].includes(g.phase)&&q.alive&&q.online,canShoot:q!==p&&p.alive&&!p.spectator,forced:g.forcedEject?.target===q.id}))}:undefined,
-   nearbyChat:(g.phase==='lobby'||running(g))?connected(g).filter(q=>q.alive===p.alive&&!hidden(q)&&q.bubble?.until>now&&dist(p,q)<9&&(g.phase==='lobby'||rulesAt(g.stage).visible(p,q))).map(q=>({id:q.id,...q.bubble})):[],
-   players:(lobby?party(g):p.spectator?[...players(g),p]:players(g)).filter(q=>!hidden(q)).map(q=>{
+   admin:p.debug?{...p.debug,nextImpostor:p.nextImpostor===true,roles:crew.map(q=>({id:q.id,name:q.name,role:roles[q.role]||'未配役',canRevive:running(g)&&q.online&&q.alive===false,canTarget:['talk','vote'].includes(g.phase)&&q.alive&&q.online,canShoot:q!==p&&p.alive&&!p.spectator,forced:g.forcedEject?.target===q.id}))}:undefined,
+   nearbyChat:(g.phase==='lobby'||running(g))?online.filter(q=>!q.spectator&&q.alive===p.alive&&!hidden(q)&&q.bubble?.until>now&&dist(p,q)<9&&(g.phase==='lobby'||rulesAt(g.stage).visible(p,q))).map(q=>({id:q.id,...q.bubble})):[],
+   players:(lobby?online:p.spectator?[...crew,p]:crew).filter(q=>!hidden(q)).map(q=>{
      const waiting=lobby||launchPhases.includes(g.phase)&&!p.spectator;
      const location=waiting||q.alive?q:q.bodyLocation;
      const moving=Math.hypot(q.input.x,q.input.z)>0.01;
@@ -65,12 +65,16 @@ function view(g,p) {
        ally:p.role==='impostor'&&q.role==='impostor',moving:(waiting||q.alive)&&moving,sprinting:(waiting||q.alive)&&moving&&q.input.sprint===true,
        ghost:!waiting&&(p.alive===false||p.debug?.ghosts||meetingPhase(g))&&q.alive===false?{x:q.x,z:q.z,angle:q.angle,moving,sprinting:moving&&q.input.sprint===true}:undefined};
    }),
-   me:{id:p.id,cloakUntil:running(g)?p.cloakUntil:0,role:p.role,stunFrom:p.stunFrom,stunUntil:p.stunUntil,ventTrip:p.ventTrip,used:p.used,cd:p.cd,allies:p.role==='impostor'?players(g).filter(q=>q!==p&&q.role==='impostor').map(q=>q.name):[]}};
+   me:{id:p.id,moveAck:p.moveAck,cloakUntil:running(g)?p.cloakUntil:0,role:p.role,stunFrom:p.stunFrom,stunUntil:p.stunUntil,ventTrip:p.ventTrip,used:p.used,cd:p.cd,allies:p.role==='impostor'?crew.filter(q=>q!==p&&q.role==='impostor').map(q=>q.name):[]}};
 }
 function emit(g,{periodic=false}={}){
- for(const p of party(g)){
+ const now=time(),online=party(g),crew=players(g);
+ const mapTally=g.phase==='mapVote'?Array(stages.length).fill(0):undefined;
+ if(mapTally)for(const vote of g.mapVotes.values())mapTally[vote]++;
+ g.lastStateAt=now;
+ for(const p of online){
    const destination=io.to(p.socket);
-   (periodic?destination.volatile:destination).emit('state',view(g,p));
+   (periodic?destination.volatile:destination).emit('state',view(g,p,online,crew,now,mapTally));
  }
 }
 function stop(g){for(const p of players(g))p.input={x:0,z:0};}
@@ -81,7 +85,7 @@ function openGateIfComplete(g,now){
  for(const p of players(g))p.challenge=null;
  emit(g);return true;
 }
-function finish(g,winner,why){g.phase='end';g.end={winner,why,roles:players(g).map(p=>({name:p.name,role:p.role}))};stop(g);presence.publish();}
+function finish(g,winner,why){g.phase='end';g.end={winner,why,roles:crew.map(p=>({name:p.name,role:p.role}))};stop(g);presence.publish();}
 function leaveBody(p){
  p.bodyLocation={x:p.x,z:p.z,angle:p.angle};
  p.alive=false;p.body=true;p.input={x:0,z:0};p.challenge=null;p.ventTrip=null;
@@ -212,6 +216,7 @@ io.on('connection',socket=>{
      const game=games.get(req.code), q=typeof req.token==='string'&&game&&members(game).find(candidate=>candidate.token===req.token);
      if(!q)return respond(cb,'再接続できる部屋がありません');
      const previous=q.online?io.sockets.sockets.get(q.socket):null;
+     q.moveSeq=0;q.moveAck=0;q.challenge=null;q.input={x:0,z:0};
      attach(game,q);previous?.disconnect(true);
      return respond(cb,null);
    }
@@ -334,11 +339,18 @@ io.on('connection',socket=>{
      return respond(cb,null);
    }
    if(req.type==='move'){
-     if(p.challenge){p.input={x:0,z:0};return;}
      if(moveAllowed(g)&&Number.isFinite(req.x)&&Number.isFinite(req.z)&&Math.hypot(req.x,req.z)<=1.01){
+       if(Number.isSafeInteger(req.seq)&&req.seq>0){
+         if(req.seq<=(p.moveSeq||0))return;
+         p.moveSeq=req.seq;
+       }
+       if(p.challenge&&Math.hypot(req.x,req.z)>.008){
+         if(now-p.challenge.at<650)return;
+         p.challenge=null;
+       }
        if(Number.isFinite(req.angle))p.angle=Math.atan2(Math.sin(req.angle),Math.cos(req.angle));
        const backward=req.x*Math.sin(p.angle)+req.z*Math.cos(p.angle)<-.05;
-       p.input={x:req.x,z:req.z,backward,sprint:req.sprint===true&&!backward};p.lastInput=now;
+       p.input={x:req.x,z:req.z,backward,sprint:req.sprint===true&&!backward,seq:req.seq};p.lastInput=now;
      }
      return;
    }
@@ -478,6 +490,7 @@ io.on('connection',socket=>{
 setInterval(()=>{
  const now=time();
  for(const g of games.values()){
+   const phase=g.phase;let moving=false,reveal=false;
    for(const p of members(g))if(!p.online&&now-p.offline>120000){
      if(p.spectator||g.phase==='lobby'||g.phase==='end'){remove(g,p);list();}
      else if(p.alive&&running(g)){dropTask(g,p);leaveBody(p);}
@@ -500,21 +513,24 @@ setInterval(()=>{
      }
    }
    if(g.phase==='result'&&g.cinema?.type==='eject'&&!g.cinema.escaped&&now-g.cinema.at>=ejectionForStage(g.stage).revealAt&&!g.cinema.role){
-     g.cinema.role=g.players.get(g.cinema.target)?.role;
+     g.cinema.role=g.players.get(g.cinema.target)?.role;reveal=true;
    }
    if(moveAllowed(g)){
-     const map=rulesAt(g.stage);
+     const map=rulesAt(g.stage),listeners=party(g);
      for(const p of members(g)){
        if(p.spectator&&!p.watching)continue;
        if(p.ventTrip){
+         moving=true;
          const age=now-p.ventTrip.at;
          if(age>=2440&&!p.ventTrip.arrived){Object.assign(p,p.ventTrip.to);p.ventTrip.arrived=true;}
          if(age>=3070)p.ventTrip=null;
          continue;
        }
-       if(!p.online||now-(p.lastInput||0)>250){p.input={x:0,z:0};continue;}
-       const speed=(p.input.sprint?.321:.205)*(running(g)&&!p.alive?1.65:1);
+       if(!p.online||now-(p.lastInput||0)>500){p.input={x:0,z:0};continue;}
+       if(Number.isSafeInteger(p.input.seq))p.moveAck=p.input.seq;
+       const speed=movementSpeed(p.input.sprint,running(g)&&!p.alive)*movementTick/1000;
        const x=p.input.x*speed,z=p.input.z*speed;
+       moving||=Math.abs(x)+Math.abs(z)>.002;
        if(running(g)){
          const beforeX=p.x,beforeZ=p.z;
          map.movePlayer(p,x,z);
@@ -522,7 +538,7 @@ setInterval(()=>{
            p.nextFootstep=now+(p.input.sprint?290:430);
            const stage=stageAt(g.stage);
            const surface=stage.id===2&&stage.roomAt(p.x,p.z)<0?'snow':stage.id===1&&stage.roomAt(p.x,p.z)===5?'deck':'metal';
-           for(const listener of party(g)){
+           for(const listener of listeners){
              if(listener===p||listener.spectator&&!listener.watching)continue;
              const distance=dist(p,listener);
              if(distance>=9||!map.visible(p,listener))continue;
@@ -536,7 +552,9 @@ setInterval(()=>{
      }
      if(running(g))wins(g);
    }
-   emit(g,{periodic:true});
+   if(phase!==g.phase||reveal){emit(g);}
+   else if(moving||g.wasMoving||now-(g.lastStateAt||0)>=235){emit(g,{periodic:true});}
+   g.wasMoving=moving;
  }
-},56);
+},movementTick);
 http.listen(process.env.PORT||3000,'0.0.0.0');
