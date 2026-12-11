@@ -15,10 +15,11 @@ export const lootItems={
  water:{name:'アーモンドウォーター',icon:'water'},
  tin:{name:'缶詰',icon:'tin'},
  flashlight:{name:'懐中電灯',icon:'flashlight'},
+ battery:{name:'交換用電池',icon:'battery'},
  marker:{name:'蛍光マーカー',icon:'marker'},
  shell:{name:'ショットガン弾',icon:'shell',stack:12}
 };
-const lootTable=['water','tin','water','shell','shell','flashlight','marker','shotgun','tin','shell'];
+const lootTable=['water','tin','battery','shell','shell','battery','marker','shotgun','tin','shell'];
 export const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 export const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const mod=(n,d)=>((n%d)+d)%d;
@@ -31,6 +32,23 @@ export function worldAt(level){
  if(worlds.has(level))return worlds.get(level);
  const data=expeditionLevels[level],{size,tile,opening,block,style}=data;
  const rng=random(129203+level*37187), count=size*size;
+ const sites=[
+   {i:3+level%3,j:3,type:style==='pool'?'flood':style==='station'?'platform':'atrium'},
+   {i:Math.floor(size*.52),j:Math.floor(size*.42),type:'shaft'},
+   {i:size-5,j:size-6,type:style==='street'?'plaza':style==='archive'?'flood':'terrace'}
+ ];
+ const vicinity=(i,j)=>sites.find(site=>Math.abs(i-site.i)<=1&&Math.abs(j-site.j)<=1);
+ function region(x,z){
+   const i=Math.floor(x/tile),j=Math.floor(z/tile),site=vicinity(i,j);
+   const section=(Math.floor(i/5)+2*Math.floor(j/5)+level)%4;
+   return {i,j,section,site,center:!!site&&site.i===i&&site.j===j};
+ }
+ function overVoid(x,z){
+   const patch=region(x,z);
+   if(!patch.center||patch.site.type!=='shaft')return false;
+   const u=Math.abs(mod(x,tile)-tile/2),v=Math.abs(mod(z,tile)-tile/2);
+   return u>1.28&&v>1.28&&u<tile*.43&&v<tile*.43;
+ }
  const horizontal=new Uint8Array(count),vertical=new Uint8Array(count),visited=new Uint8Array(count);
  const index=(x,z)=>z*size+x, valid=(x,z)=>x>=0&&x<size&&z>=0&&z<size;
  const center=(x,z)=>({x:(x+.5)*tile,z:(z+.5)*tile});
@@ -55,12 +73,19 @@ export function worldAt(level){
  }
  // Large rooms, long sightlines, and loops replace portions of the narrow maze.
  for(let z=0;z<size;z++)for(let x=0;x<size;x++){
+   const site=vicinity(x,z),zone=region(x*tile+.1,z*tile+.1).section;
+   if(x<size-1&&((zone===0&&z%6===2)||(zone===3&&z%5===1&&x%5<3)))link(x,z,x+1,z);
+   if(z<size-1&&((zone===2&&x%6===3)||(zone===1&&x%5===2&&z%5<3)))link(x,z,x,z+1);
+   if(site&&x<size-1&&vicinity(x+1,z)===site)link(x,z,x+1,z);
+   if(site&&z<size-1&&vicinity(x,z+1)===site)link(x,z,x,z+1);
    const basin=(style==='pool'||style==='archive')&&x%4<3&&z%4<3;
    if(x<size-1&&(basin&&x%4<2||style==='station'&&z%5===2||x%block<block-2&&z%block===1||rng()<.16))link(x,z,x+1,z);
    if(z<size-1&&(basin&&z%4<2||style==='street'&&x%4===1||z%block<block-2&&x%block===1||rng()<.16))link(x,z,x,z+1);
  }
  function passageWidth(x,z,i,j){
    if(!open(x,z,i,j))return 0;
+   const place=vicinity(x,z);
+   if(place&&vicinity(i,j)===place)return tile*.91;
    if((style==='pool'||style==='archive')&&Math.floor(x/4)===Math.floor(i/4)&&Math.floor(z/4)===Math.floor(j/4)&&
       Math.max(x,i)%4<3&&Math.max(z,j)%4<3)return tile*.87;
    const large=(Math.min(x,i)%block===1&&Math.min(z,j)%block===1)||style==='station'&&z===j&&z%5===2||style==='street'&&x===i&&x%4===1;
@@ -86,7 +111,7 @@ export function worldAt(level){
       Math.abs(u-tile*.34)<1.65+r&&Math.abs(v-tile*.37)<1.45+r;
    return false;
  }
- const safe=(x,z,r=.29)=>walkable(x-r,z)&&walkable(x+r,z)&&walkable(x,z-r)&&walkable(x,z+r)&&!propHit(x,z,r);
+ const safe=(x,z,r=.29)=>!overVoid(x-r,z)&&!overVoid(x+r,z)&&!overVoid(x,z-r)&&!overVoid(x,z+r)&&walkable(x-r,z)&&walkable(x+r,z)&&walkable(x,z-r)&&walkable(x,z+r)&&!propHit(x,z,r);
  function move(p,dx,dz){
    const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.16));
    for(let s=0;s<steps;s++){
@@ -109,7 +134,9 @@ export function worldAt(level){
      const ramp=cycle<.2?0:cycle<.35?(cycle-.2)/.15*max:cycle<.61?max:cycle<.76?(1-(cycle-.61)/.15)*max:0;
      return Math.round(ramp/.18)*.18;
    }
-   return style==='street'?Math.sin(z*.02)*.75:0;
+   const rolling=mod(z+(level%3)*tile,tile*9)/(tile*9);
+   const slope=rolling<.18?0:rolling<.32?(rolling-.18)/.14:rolling<.57?1:rolling<.74?(1-(rolling-.57)/.17):0;
+   return Math.round((slope*(style==='hotel'?3.3:style==='wallpaper'?1.8:3.9)+(style==='street'?Math.sin(z*.02)*.5:0))/.15)*.15;
  }
  const entry=center(0,0),exit=center(size-1,size-1),floorBreach=center(Math.floor(size*.51),size-3);
  const found=neighbors(2,2).find(([i,j])=>!open(2,2,i,j));
@@ -126,8 +153,8 @@ export function worldAt(level){
    if(roll>.88)hazards.push({id:code,x:p.x,z:p.z});
    if((i+j)>7&&(i*7+j*11)%37===0)nests.push({id:code,...p});
  }
- loot.unshift(...['water','tin','flashlight','shotgun','shell'].map((type,i)=>({id:-i-1,type,x:entry.x+2.1+i*.75,z:entry.z+1.9})));
- const levelWorld={...data,level,center,cellAt,neighbors,open,passageWidth,height,safe,visible,move,entry,exit,floorBreach,wallBreach,loot,bodies,hazards,nests};
+ loot.unshift(...['water','tin','battery','shotgun','shell'].map((type,i)=>({id:-i-1,type,x:entry.x+2.1+i*.75,z:entry.z+1.9})));
+ const levelWorld={...data,level,region,overVoid,center,cellAt,neighbors,open,passageWidth,height,safe,visible,move,entry,exit,floorBreach,wallBreach,loot,bodies,hazards,nests};
  worlds.set(level,levelWorld);
  return levelWorld;
 }

@@ -68,3 +68,7 @@ dialog h2{margin:0 0 .45rem}dialog h3{font-size:.83rem;margin-bottom:.45rem}dial
  #stats{bottom:9.2rem;font-size:.62rem}#stats meter{width:53px}
 }
 @media(max-width:485px){.hud-header button{font-size:.72rem;padding:.5rem}.subtitle{margin-bottom:1.3rem}#stats{background:none;padding:0;bottom:12rem}}
+
+#loading { display:none; }
+.party-expedition #loading { display:grid; gap:1rem; justify-content:center; }
+.party-expedition .entry-panel,.party-expedition .back { display:none; }

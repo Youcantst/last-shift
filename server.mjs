@@ -23,7 +23,7 @@ app.use('/avatar-assets',express.static('local-avatars'));
 app.get('/avatar-options',(_req,res)=>res.json(importedSuits.flatMap(({asset,id})=>existsSync('local-avatars/'+asset+'.glb')?[id]:[])));
 app.use(express.static('public'));
 attachDuels(io.of('/duel'));
-attachExpedition(io.of('/expedition'));
+const expedition=attachExpedition(io.of('/expedition'));
 const games=new Map();
 const time=()=>Date.now();
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -52,7 +52,7 @@ function view(g,p,online,crew,now,mapTally) {
  const phase=p.spectator&&!p.watching&&g.phase!=='end'?'lobby':g.phase;
  const lobby=phase==='lobby';
  const hidden=q=>q!==p&&running(g)&&q.alive&&q.cloakUntil-now>cloakWarning;
- return {code:g.code,title:g.title,public:g.public,impostors:g.impostors,host:g.host,phase,partyPhase:g.phase,spectator:p.spectator===true,end:g.end,introUntil:p.spectator?0:g.introUntil,
+ return {code:g.code,title:g.title,public:g.public,impostors:g.impostors,host:g.host,mode:g.mode||'shift',expeditionActive:online.some(q=>q.inExpedition),phase,partyPhase:g.phase,spectator:p.spectator===true,end:g.end,introUntil:p.spectator?0:g.introUntil,
    blackout:g.blackout,banana:g.banana,meeting:g.meeting,meetingLockedUntil:g.meetingLockedUntil,until:g.until,eligible:g.eligible?.length,
    stage:g.stage??0,mapChoices:g.phase==='mapVote'?g.mapChoices:undefined,mapVote:g.mapVotes?.get(p.id),mapTally,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now,vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,meetingShot:meetingPhase(g)?g.meetingShot:undefined,
    tasks:g.tasks,gateOpen:g.gateOpen===true,escapeBy:g.escapeBy,
@@ -176,6 +176,7 @@ io.on('connection',socket=>{
  const attach=(game,player)=>{
    g=game;p=player;p.debug=null;p.online=true;p.socket=socket.id;p.offline=0;
    socket.emit('joined',{code:g.code,token:p.token});emit(g);list();
+   if(p.inExpedition&&g.expeditionCode)socket.emit('expeditionLaunch',{code:g.expeditionCode,name:p.name});
  };
  const respond=(cb,result)=>{if(typeof cb==='function')cb(result)};
  function enterParty(game,name,suit,transfer){
@@ -217,7 +218,7 @@ io.on('connection',socket=>{
  }
  presence.attach(socket,()=>({
    party:g?.code,member:p?.id,host:g?.host===p?.id&&!!p,
-   status:!g||g.phase==='lobby'||p?.spectator&&!p.watching?'ロビー':launchPhases.includes(g.phase)?'試合の待機場所':'試合中'
+   status:p?.inExpedition?'探索中':!g||g.phase==='lobby'||p?.spectator&&!p.watching?'ロビー':launchPhases.includes(g.phase)?'試合の待機場所':'試合中'
  }),code=>enterParty(games.get(code),p?.name,p?.suit,true),registerProfile);
 
  socket.on('enter',(req,cb)=>{
@@ -343,6 +344,9 @@ io.on('connection',socket=>{
      if(!p.watching){p.watching=true;spawn(p,p.slot,g.stage);emit(g);presence.publish();}
      return respond(cb,null);
    }
+   if(req.type==='expeditionReturn'&&p.inExpedition){
+     p.inExpedition=false;p.ready=false;emit(g);list();return respond(cb,null);
+   }
    if(req.type==='suit'&&g.phase==='lobby'){
      p.suit=suitIndex(req.suit);emit(g);return respond(cb,null);
    }
@@ -387,6 +391,18 @@ io.on('connection',socket=>{
      const msg=clean(req.text,100);
      if(msg){p.lastBubble=now;p.bubble={text:msg,until:now+5000};}
    } else if(g.phase==='lobby'){
+     if(req.type==='mode'){
+       if(p.id!==g.host)return fail('ホストのみ操作できます');
+       if(!['shift','expedition'].includes(req.mode))return fail('モードを選んでください');
+       if(party(g).some(q=>q.inExpedition))return fail('探索中のメンバーがいます');
+       if((g.mode||'shift')!==req.mode){g.mode=req.mode;for(const q of members(g))q.ready=false;}
+     }
+     if(g.mode==='expedition'&&req.type==='ready'&&p.id!==g.host&&g.expeditionCode&&party(g).some(q=>q.inExpedition)&&!p.inExpedition){
+       g.expeditionCode=expedition.launch(g.expeditionCode);
+       if(!g.expeditionCode)return fail('探索サーバーが混み合っています');
+       p.inExpedition=true;p.ready=true;tell(p,'expeditionLaunch',{code:g.expeditionCode,name:p.name});list();
+       emit(g);return respond(cb,null);
+     }
      if(req.type==='ready')p.ready=!p.ready;
      if(req.type==='rename'){
        const name=clean(req.name,16);
@@ -396,6 +412,17 @@ io.on('connection',socket=>{
      if(req.type==='settings'&&p.id===g.host){g.impostors=req.impostors===2?2:1;list();}
      if(req.type==='start'&&p.id===g.host){
        const squad=connected(g);
+       if(g.mode==='expedition'){
+         if(squad.length>8)return fail('バックルーム探索は最大8人です');
+         if(!squad.some(q=>q.inExpedition)&&squad.some(q=>q!==p&&!q.ready))return fail('全員の準備OKを待っています');
+         const resume=squad.length===1&&typeof req.resume==='string'&&/^[A-F0-9]{8}$/.test(req.resume)?req.resume:null;
+         g.expeditionCode=expedition.launch(g.expeditionCode||resume);
+         if(!g.expeditionCode)return fail('探索サーバーが混み合っています');
+         for(const q of squad.filter(q=>!q.inExpedition)){
+           q.inExpedition=true;q.ready=true;tell(q,'expeditionLaunch',{code:g.expeditionCode,name:q.name});
+         }
+         emit(g);list();return respond(cb,null);
+       }
        if(squad.length<(g.impostors===2?6:4))return fail(g.impostors===2?'6人以上必要です':'4人以上必要です');
        for(const q of players(g).filter(q=>!q.online))remove(g,q);
        g.mapChoices=shuffled(stages.map(stage=>stage.id)).slice(0,3);g.mapVotes=new Map();

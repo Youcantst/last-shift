@@ -6,6 +6,11 @@ const bounded=(value,min,max,fallback)=>Number.isFinite(value)?clamp(value,min,m
 const characterStates=['human','entity','dead','escaped'];
 const statusNames={human:'探索中',entity:'変異中',dead:'観戦中',escaped:'脱出成功'};
 const emptyInventory=()=>Array(slots+bagSlots).fill(null);
+const useTime={water:1550,tin:1850,battery:940,reload:1550,bite:890};
+function gesture(p,kind,now){
+ p.gesture={kind,at:now,until:now+useTime[kind]};
+ p.nextUse=p.gesture.until;return p.gesture.until;
+}
 const key=(level,id)=>level+':'+id;
 export const playerStateText=status=>statusNames[status];
 
@@ -13,14 +18,14 @@ function readInventory(data){
  const items=emptyInventory();
  if(Array.isArray(data))for(let i=0;i<items.length;i++){
    const item=data[i],type=item?.type;
-   if(Object.hasOwn(lootItems,type)&&type!=='shell')items[i]={type,...type==='shotgun'?{loaded:Math.floor(bounded(item.loaded,0,5,0))}:{}};
+   if(Object.hasOwn(lootItems,type)&&type!=='shell'&&!items.some(item=>item?.type===type))items[i]={type,...type==='shotgun'?{loaded:Math.floor(bounded(item.loaded,0,5,0))}:{}};
  }
  return items;
 }
 
 export function checkpoint(p){
- const {level,x,z,yaw,items,ammo,health,hunger,thirst,infection,status,selected,entitySeconds,tour}=p;
- return {version:1,level,x,z,yaw,items:items.map(item=>item&&{...item}),ammo,health,hunger,thirst,infection,status,selected,entitySeconds,tour};
+ const {level,x,z,yaw,items,ammo,health,hunger,thirst,infection,status,selected,entitySeconds,tour,charge}=p;
+ return {version:1,level,x,z,yaw,items:items.map(item=>item&&{...item}),ammo,health,hunger,thirst,infection,status,selected,entitySeconds,tour,charge};
 }
 
 export function newPlayer(id,name,save,spawn){
@@ -38,6 +43,7 @@ export function newPlayer(id,name,save,spawn){
    infection:bounded(input.infection,0,100,0),status,selected:Math.floor(bounded(input.selected,0,4,0)),
    entitySeconds:bounded(input.entitySeconds,0,86400,status==='entity'?40:0),
    tour:typeof input.tour==='string'?input.tour.slice(0,45):undefined,
+   charge:bounded(input.charge,0,100,100),
    nextUse:0,nextHit:0,input:{x:0,z:0},lastInput:0,reloadAt:0,light:true,noticed:0
  };
 }
@@ -65,7 +71,7 @@ function bodyAt(run,p){
 }
 function die(run,p){
  if(p.status!=='entity')bodyAt(run,p);
- p.status='dead';p.health=0;p.entitySeconds=0;p.reloadAt=0;
+ p.status='dead';p.health=0;p.entitySeconds=0;p.reloadAt=0;p.gesture=null;p.consuming=null;p.pendingBite=null;
 }
 const emptySlot=p=>p.items.indexOf(null);
 
@@ -74,6 +80,7 @@ function collect(p,type){
    if(p.ammo>=ammoStacks*lootItems.shell.stack)return false;
    p.ammo=Math.min(ammoStacks*lootItems.shell.stack,p.ammo+lootItems.shell.stack);
  }else{
+   if(p.items.some(item=>item?.type===type))return false;
    const index=emptySlot(p);if(index===-1)return false;
    p.items[index]={type,...type==='shotgun'?{loaded:0}:{}};
  }
@@ -106,6 +113,7 @@ export function command(run,p,data,now=Date.now()){
  }
  if(!['human','entity'].includes(p.status))return '観戦中は操作できません';
  const world=worldAt(p.level);
+ if(p.gesture?.until>now&&['select','swap','reload','use'].includes(data.type))return;
  if(data.type==='select'&&Number.isInteger(data.slot)&&data.slot>=0&&data.slot<slots){if(p.selected!==data.slot)p.reloadAt=0;p.selected=data.slot;return;}
  if(data.type==='swap'&&p.status==='human'){
    const {from,to}=data;
@@ -128,20 +136,23 @@ export function command(run,p,data,now=Date.now()){
    if(p.status!=='human')return;
    const item=world.loot.find(item=>dist(p,item)<2.5&&!run.claimed.has(key(p.level,item.id))&&world.visible(p,item));
    if(!item)return;
+   if(item.type!=='shell'&&p.items.some(held=>held?.type===item.type))return '同じアイテムを所持しています';
    if(!collect(p,item.type))return item.type==='shell'?'弾薬欄が満杯です':'アイテム欄が満杯です';
    run.claimed.add(key(p.level,item.id));return lootItems[item.type].name+'を拾った';
  }
  if(data.type==='reload'&&p.status==='human'&&p.items[p.selected]?.type==='shotgun'&&!p.reloadAt){
-   if(p.ammo&&p.items[p.selected].loaded<5)p.reloadAt=now+1100;
+   if(p.ammo&&p.items[p.selected].loaded<5)p.reloadAt=gesture(p,'reload',now);
    return;
  }
  if(data.type!=='use'||now<p.nextUse)return;
  if(Number.isFinite(data.yaw))p.yaw=Math.atan2(Math.sin(data.yaw),Math.cos(data.yaw));
  if(p.status==='entity'){
-   p.nextUse=now+1050;
    const target=rayTarget(run,p,2.7,.56,q=>q.status==='human');
    if(!target)return;
-   die(run,target);p.entitySeconds+=35;return '捕食　生存時間 +35秒';
+   const until=gesture(p,'bite',now);
+   p.pendingBite={id:target.id,at:until};
+   target.grab={by:p.id,at:now,until};
+   return;
  }
  const item=p.items[p.selected];if(!item)return;
  if(item.type==='shotgun'){
@@ -151,7 +162,7 @@ export function command(run,p,data,now=Date.now()){
    item.loaded--;p.firedAt=now;
    const target=rayTarget(run,p,18,.94,q=>q.kind==='npc'||q.status==='entity');
    if(target){
-     target.health-=dist(p,target)<6?85:42;
+     target.health-=dist(p,target)<6?85:42;target.hitAt=now;
      if(target.health<=0){if(target.kind==='npc'){target.deadUntil=now+50000;}else die(run,target);}
    }
    // Other entities nearby hear the discharge even around a corner.
@@ -159,8 +170,11 @@ export function command(run,p,data,now=Date.now()){
    return;
  }
  p.nextUse=now+350;
- if(item.type==='water'){p.thirst=clamp(p.thirst+47,0,100);p.infection=Math.max(0,p.infection-39);p.items[p.selected]=null;return '渇きと感染度が回復した';}
- if(item.type==='tin'){p.hunger=clamp(p.hunger+53,0,100);p.items[p.selected]=null;return '満腹度が回復した';}
+ if(['water','tin','battery'].includes(item.type)){
+   if(item.type==='battery'&&p.charge>=100)return '電池は満充電です';
+   p.consuming={type:item.type,index:p.selected,at:gesture(p,item.type,now)};
+   return;
+ }
  if(item.type==='flashlight'){p.light=!p.light;return;}
  if(item.type==='marker'){
    if(run.marks.size>=120)run.marks.delete(run.marks.keys().next().value);
@@ -201,11 +215,18 @@ export function step(run,now,dt){
  for(const p of run.players.values()){
    const world=worldAt(p.level);
    if(p.status==='entity'){
+     if(p.pendingBite&&now>=p.pendingBite.at){
+       const target=run.players.get(p.pendingBite.id);
+       if(target?.status==='human'&&target.level===p.level&&target.grab?.by===p.id&&dist(target,p)<3.35){
+         target.caughtAt=now;die(run,target);p.entitySeconds+=35;p.fedAt=now;
+       }
+       p.pendingBite=null;
+     }
      p.entitySeconds-=dt;
      if(p.entitySeconds<=0){die(run,p);continue;}
    }
    if(p.status==='escaped')continue;
-   if(now-p.lastInput<=550){
+   if(now-p.lastInput<=550&&!(p.grab?.until>now)&&!(p.pendingBite?.at>now)){
      const sprint=p.input.sprint&&p.hunger>12&&p.thirst>12;
      const speed=p.status==='dead'?8:p.status==='entity'?5.3:sprint?6.1:3.65;
      world.move(p,p.input.x*speed*dt,p.input.z*speed*dt);
@@ -221,6 +242,17 @@ export function step(run,now,dt){
      }
    }
    if(p.status!=='human')continue;
+   if(p.light&&p.items.some(i=>i?.type==='flashlight'))p.charge=Math.max(0,p.charge-dt*.067);
+   if(p.consuming&&now>=p.consuming.at){
+     const {type,index}=p.consuming;
+     if(p.items[index]?.type===type){
+       if(type==='water'){p.thirst=clamp(p.thirst+47,0,100);p.infection=Math.max(0,p.infection-39);}
+       if(type==='tin')p.hunger=clamp(p.hunger+53,0,100);
+       if(type==='battery')p.charge=100;
+       p.items[index]=null;
+     }
+     p.consuming=null;
+   }
    if(p.reloadAt&&now>=p.reloadAt){
      const item=p.items[p.selected];
      if(item?.type==='shotgun'){const count=Math.min(5-item.loaded,p.ammo);item.loaded+=count;p.ammo-=count;}
@@ -240,7 +272,7 @@ export function step(run,now,dt){
    for(const nest of world.nests){
      if(dist(p,nest)>40)continue;
      const id=key(p.level,nest.id);
-     if(!run.entities.has(id))run.entities.set(id,{...nest,id,kind:'npc',level:p.level,health:100,yaw:0,home:nest,seenAt:now});
+     if(!run.entities.has(id))run.entities.set(id,{...nest,id,kind:'npc',variant:(nest.id+p.level)%3,level:p.level,health:100,yaw:0,home:nest,seenAt:now});
    }
  }
  for(const [id,e] of run.entities){
@@ -252,7 +284,8 @@ export function step(run,now,dt){
    const near=humans.filter(p=>p.status==='human'&&p.level===e.level&&dist(p,e)<35).sort((a,b)=>dist(a,e)-dist(b,e));
    if(near.length)e.seenAt=now;
    else if(now-e.seenAt>18000){run.entities.delete(id);continue;}
-   const target=near[0]||(e.alert?.until>now?e.alert:e.home);
+   const patrol=e.alert?.until>now?e.alert:{x:e.home.x+Math.sin(now*.00029+e.home.id)*4.2,z:e.home.z+Math.cos(now*.00031+e.home.id)*4.2};
+   const target=near[0]||patrol;
    const visible=world.visible(e,target);
    if(!visible&&now>=(e.routeAt||0)){e.route=route(world,e,target);e.routeAt=now+210;}
    const goal=visible?target:e.route;
@@ -260,14 +293,23 @@ export function step(run,now,dt){
      const d=dist(e,goal);
      if(d>.9){
        e.yaw=Math.atan2(goal.x-e.x,goal.z-e.z);
-       const speed=near.length?2.77:1.25;
+       const speed=e.attack?.hit>now?.57:near.length?[2.85,2.14,3.36][e.variant]:1.1;
        world.move(e,Math.sin(e.yaw)*speed*dt,Math.cos(e.yaw)*speed*dt);
      }
    }
-   if(near[0]&&dist(e,near[0])<1.8&&visible&&now>=(e.nextHit||0)){
-     e.nextHit=now+1300;
-     const p=near[0];p.health-=22;p.infection=Math.min(100,p.infection+7);p.hitAt=now;
-     if(p.health<=0)die(run,p);
+   if(e.attack&&now>=e.attack.hit){
+     const victim=run.players.get(e.attack.target);
+     if(victim?.status==='human'&&victim.level===e.level&&dist(e,victim)<2.5&&world.visible(e,victim)){
+       victim.health-=e.variant===1?28:22;victim.infection=Math.min(100,victim.infection+7);victim.hitAt=now;
+       if(victim.health<=0){victim.caughtAt=now;die(run,victim);}
+     }
+     e.attack=null;
+   }
+   if(near[0]&&dist(e,near[0])<1.85&&visible&&now>=(e.nextHit||0)){
+     const p=near[0],duration=p.health<=28?useTime.bite:540;
+     e.nextHit=now+1570;e.attack={target:p.id,hit:now+duration*.78};
+     e.gesture={kind:p.health<=28?'bite':'swipe',at:now,until:now+duration};
+     if(p.health<=(e.variant===1?28:22))p.grab={by:e.id,at:now,until:now+duration};
    }
  }
 }
@@ -275,9 +317,9 @@ export function step(run,now,dt){
 export function view(run,p,now){
  const level=p.level,world=worldAt(level);
  const near=q=>q.level===level&&dist(p,q)<78;
- const actor=q=>({id:q.id,name:q.name,x:q.x,z:q.z,yaw:q.yaw,status:q.status,kind:q.kind,light:q.light});
+ const actor=q=>({id:q.id,name:q.name,x:q.x,z:q.z,yaw:q.yaw,status:q.status,kind:q.kind,variant:q.variant,gesture:q.gesture,grab:q.grab,hitAt:q.hitAt,light:q.light});
  return {
-   now,code:run.code,me:{...checkpoint(p),id:p.id,light:p.light,reloadAt:p.reloadAt,firedAt:p.firedAt,hitAt:p.hitAt},
+   now,code:run.code,me:{...checkpoint(p),id:p.id,light:p.light,reloadAt:p.reloadAt,firedAt:p.firedAt,hitAt:p.hitAt,gesture:p.gesture,grab:p.grab,caughtAt:p.caughtAt,fedAt:p.fedAt},
    players:[...run.players.values()].filter(q=>q!==p&&near(q)&&q.status!=='escaped'&&q.status!=='dead').map(actor),
    entities:[...run.entities.values()].filter(q=>q.health>0&&near(q)).map(actor),
    loot:world.loot.filter(item=>dist(p,item)<58&&!run.claimed.has(key(level,item.id))),

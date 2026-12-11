@@ -64,8 +64,10 @@ function shotgun(g){
  for(const [y,length] of [[.055,.72],[.009,.52]])tube(g,darkSteel,0,y,-length/2,.049,length,.049).rotation.x=Math.PI/2;
  const front=new T.Mesh(new T.TorusGeometry(.026,.005,8,18),steel);
  front.userData.uniqueGeometry=true;front.position.set(0,.055,-.726);g.add(front);
- cap(g,wood,0,-.003,-.25,.151,.30,.154).rotation.x=Math.PI/2;
- for(let i=0;i<8;i++)cube(g,darkSteel,0,.036,-.15-i*.026,.057,.008,.011);
+ const pump=new T.Group();pump.position.z=-.25;g.add(pump);g.userData.pump=pump;
+ cap(pump,wood,0,-.003,0,.151,.30,.154).rotation.x=Math.PI/2;
+ for(let i=0;i<8;i++)cube(pump,darkSteel,0,.036,.10-i*.026,.057,.008,.011);
+
  const guard=new T.Mesh(new T.TorusGeometry(.061,.008,7,16),darkSteel);
  guard.userData.uniqueGeometry=true;guard.rotation.y=Math.PI/2;guard.scale.set(1,.7,1);guard.position.set(0,-.068,.067);g.add(guard);
  cube(g,darkSteel,0,-.051,.069,.017,.060,.014).rotation.x=.30;
@@ -86,7 +88,7 @@ export function itemModel(type){
    const liquid=material(0x89976d,.15,.32),capMat=material(0xc1bba0,.15,.48);
    tube(g,liquid,0,.12,0,.119,.228,.115);
    ball(g,liquid,0,.219,0,.112,.089,.112);
-   tube(g,capMat,0,.267,0,.054,.040,.054);
+   g.userData.cap=tube(g,capMat,0,.267,0,.054,.040,.054);
    for(let y=.056;y<.21;y+=.127)tube(g,blue,0,y,0,.122,.011,.116);
    label(g,'ALMOND','#d8d0a8','#393c2d',.099,.067,0,.135,.062);
    break;}
@@ -94,7 +96,7 @@ export function itemModel(type){
    tube(g,can,0,.044,0,.14,.086,.14);
    tube(g,steel,0,.088,0,.146,.012,.146);
    tube(g,steel,0,.005,0,.146,.012,.146);
-   cube(g,steel,0,.097,.014,.042,.007,.049);
+   g.userData.tab=cube(g,steel,0,.097,.014,.042,.007,.049);
    label(g,'FOOD','#814b39','#f6e9c7',.11,.055,0,.045,.072);
    break;
  case 'shell':
@@ -104,6 +106,9 @@ export function itemModel(type){
      tube(g,material(0xa98d47,.69,.33),x,.013,0,.026,.023,.026);
    }
    break;
+ case 'battery':
+   tube(g,material(0x507349,.25,.42),0,.070,0,.054,.14,.054);
+   tube(g,steel,0,.145,0,.026,.017,.026);break;
  case 'marker':
    tube(g,material(0xe6b94b,.25,.39),0,.081,0,.039,.16,.039);
    tube(g,black,0,.155,0,.042,.027,.042);
@@ -112,10 +117,10 @@ export function itemModel(type){
  return g;
 }
 
-export function actorModel(kind){
+export function actorModel(kind,variant=0){
  const g=new T.Group(),arms=[],legs=[];
  const isHuman=kind==='human',skin=isHuman?material(0x836e4f,0,.71):bone;
- const cloth=isHuman?olive:shade;
+ const cloth=isHuman?olive:[shade,material(0x504138,0,.9),material(0x333849,0,.78)][variant];
  const torso=cap(g,cloth,0,.99,0,isHuman?1.14:.65,isHuman?.77:1.07,.70);
  torso.rotation.x=-.09;
  const neck=cap(g,skin,0,isHuman?1.37:1.75,0,.32,.35,.37);
@@ -127,7 +132,13 @@ export function actorModel(kind){
    for(const s of [-1,1])cube(g,steel,s*.12,1.10,-.362,.035,.39,.013);
  }else{
    neck.rotation.x=.17;
-   ball(g,bone,0,1.96,.036,.232,.36,.245);
+   ball(g,bone,0,1.96,.036,variant===1?.33:.232,.36,.245);
+   if(variant===2)for(const s of [-1,1]){
+     cap(g,cloth,s*.145,2.01,.06,.12,.21,.14).rotation.z=s*.36;
+     ball(g,material(0xa2bfa8,.2,.41),s*.056,1.997,.139,.025,.039,.022);
+   }
+   if(variant===1)for(const s of [-1,1])cap(g,cloth,s*.26,1.44,0,.4,.32,.36);
+
    ball(g,shade,0,1.905,.139,.136,.213,.073);
    for(const side of [-1,1])for(let i=0;i<5;i++){
      const rib=cap(g,bone,side*.113,1.06+i*.064,.092,.29,.064,.19);
@@ -145,7 +156,7 @@ export function actorModel(kind){
    cube(leg,black,0,-(isHuman?.72:.9),.044,.127,.10,.23);
    arms.push(arm);legs.push(leg);
  }
- if(!isHuman)g.scale.setScalar(1.23);
+ if(!isHuman)g.scale.setScalar(variant===1?1.32:variant===2?1.18:1.23);
  return {g,arms,legs};
 }
 
@@ -156,17 +167,18 @@ export function handsModel(entity=false){
  const seams=material(entity?0x3c453b:0x44473d,0,.90);
  for(const side of [-1,1]){
    const x=side===1?.114:-.088,z=side===1?.07:-.20,y=side===1?-.13:-.083;
-   const wrist=cap(group,fabric,x,y-.038,z+.158,.243,entity?.57:.36,.253);
+   const hand=new T.Group();group.add(hand);group.userData[side===1?'right':'left']=hand;
+   const wrist=cap(hand,fabric,x,y-.038,z+.158,.243,entity?.57:.36,.253);
    wrist.rotation.set(1.36,0,side*.12);
-   const cuff=tube(group,seams,x,y-.02,z+.055,.118,.058,.111);cuff.rotation.x=Math.PI*.48;
-   const palm=ball(group,leather,x,y,z,.139,.078,.176);palm.rotation.y=side*.12;
+   const cuff=tube(hand,seams,x,y-.02,z+.055,.118,.058,.111);cuff.rotation.x=Math.PI*.48;
+   const palm=ball(hand,leather,x,y,z,.139,.078,.176);palm.rotation.y=side*.12;
    for(let finger=0;finger<4;finger++){
      const px=x+(finger-1.5)*.026,len=entity?.126:.068;
-     const joint=cap(group,leather,px,y+.014,z-.068,.05,len,.05);joint.rotation.x=1.40+(finger%3)*.19;
-     const pad=ball(group,seams,px,y+.042,z-.083,.024,.011,.029);pad.rotation.x=.29;
-     const tip=ball(group,leather,px,y+.005,z-.096-(entity?.055:.015),.025,.064,.027);tip.rotation.x=.58;
+     const joint=cap(hand,leather,px,y+.014,z-.068,.05,len,.05);joint.rotation.x=1.40+(finger%3)*.19;
+     const pad=ball(hand,seams,px,y+.042,z-.083,.024,.011,.029);pad.rotation.x=.29;
+     const tip=ball(hand,leather,px,y+.005,z-.096-(entity?.055:.015),.025,.064,.027);tip.rotation.x=.58;
    }
-   const thumb=cap(group,leather,x-side*.075,y+.013,z-.02,.061,.079,.067);thumb.rotation.set(.86,0,side*.59);
+   const thumb=cap(hand,leather,x-side*.075,y+.013,z-.02,.061,.079,.067);thumb.rotation.set(.86,0,side*.59);
  }
  return group;
 }

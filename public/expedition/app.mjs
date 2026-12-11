@@ -3,7 +3,9 @@ import {clamp,dist,lootItems,worldAt} from './world.mjs';
 import {expeditionScene} from './scene.mjs';
 
 const $=id=>document.getElementById(id);
-const symbols={shotgun:'▰',water:'♧',tin:'▤',flashlight:'◐',marker:'✦',shell:'⋮'};
+const symbols={shotgun:'▰',water:'♧',tin:'▤',flashlight:'◐',marker:'✦',shell:'⋮',battery:'▥'};
+const launch=new URLSearchParams(location.search),embedded=window.parent!==window&&launch.get('party')==='1';
+if(!embedded)location.replace('/?mode=expedition');
 const keys=new Set(),roomSocket=window.io('/expedition',{autoConnect:false});
 const dialog=$('menu'),bag=$('bag'),worldSurface=$('world');
 const savedName='shift-name',soloKey='shift-expedition-solo-v1',onlineKey='shift-expedition-online-v1';
@@ -78,15 +80,16 @@ async function startOnline(kind,code){
  if(joining)return;
  const name=chooseName();if(!name)return;
  const previous=read(onlineKey)?.player;
- if(!reconnecting&&kind!=='resume'&&previous&&!confirm('この探索に入るとオンラインの再開先が切り替わります。続けますか？'))return;
+ if(!embedded&&!reconnecting&&kind!=='resume'&&previous&&!confirm('この探索に入るとオンラインの再開先が切り替わります。続けますか？'))return;
  joining=true;$('entryError').textContent='接続中…';
  try{
    await waitForSocket();
-   const response=await roomSocket.timeout(6000).emitWithAck('start',{token:token(),mode:kind,code,name,save:kind==='resume'?previous:null});
+   const response=await roomSocket.timeout(6000).emitWithAck('start',{token:token(),mode:kind,code,name,save:kind==='resume'||embedded?previous:null});
    if(response.error)throw new Error(response.error);
    setup(response.state,'online');
  }catch(error){
    $('entryError').textContent=error.message||'サーバーに接続できません';
+   if(embedded&&!reconnecting){$('loadingText').textContent=$('entryError').textContent;$('loadingBack').hidden=false;}
    if(reconnecting){notify(error.message,3500);window.setTimeout(()=>{if(reconnecting&&!joining)startOnline('resume');},2000);}
  }finally{joining=false;}
 }
@@ -144,6 +147,7 @@ async function exit(){
  roomSocket.disconnect();document.exitPointerLock?.();keys.clear();resetTouch();
  if(dialog.open)dialog.close();
  if(bag.open)bag.close();
+ if(embedded){parent.postMessage({type:'expedition-return'},location.origin);return;}
  $('game').hidden=true;$('home').hidden=false;updateSaves();
 }
 function slotButton(item,index,pressed,onClick){
@@ -190,8 +194,10 @@ function expeditionHint(s){
  if(me.status==='entity')return '左クリック　近くの探索者を捕食';
  const nearby=s.loot.find(p=>dist(me,p)<2.5&&map.visible(me,p));
  if(nearby)return 'E　'+lootItems[nearby.type].name+'を拾う';
+ if(me.grab?.until>state.now)return '捕まった';
  if(me.reloadAt)return '装填中…';
  const current=me.items[me.selected];
+ if(current?.type==='flashlight')return `懐中電灯 · 電池 ${Math.ceil(me.charge)}%`;
  if(current?.type==='shotgun')return `${current.loaded} / 5  ·  弾薬 ${me.ammo}`;
  return '';
 }
@@ -300,6 +306,12 @@ function input(dt){
 
 try{$('name').value=localStorage.getItem(savedName)||'';}catch{}
 updateSaves();
+if(embedded){
+ document.body.classList.add('party-expedition');
+ $('name').value=launch.get('name')||'探索者';
+ $('loadingBack').onclick=()=>parent.postMessage({type:'expedition-return'},location.origin);
+ startOnline('join',launch.get('code'));
+}
 const sample=newRun('');const explorer=newPlayer('preview','',null);sample.players.set(explorer.id,explorer);
 const backdrop=view(sample,explorer,Date.now());
 try{scene=expeditionScene(worldSurface);}catch{$('entryError').textContent='探索モードの表示にはWebGLが必要です';}
@@ -350,7 +362,7 @@ function frame(ts){
  if(state.me.status==='human'&&near&&ts>nearbySoundAt){
    nearbySoundAt=ts+1490;noise('foot');
  }
- $('impact').style.opacity=oldHit?Math.max(0,.65-(now-oldHit)/540):0;
+ $('impact').style.opacity=state.me.grab?.until>state.now?.48:state.me.caughtAt&&now-state.me.caughtAt<950?.72:oldHit?Math.max(0,.65-(now-oldHit)/540):0;
  scene?.update(state,ts,yaw,pitch,position);
 }
 requestAnimationFrame(frame);

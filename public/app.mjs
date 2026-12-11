@@ -369,6 +369,7 @@ function returnToTitle(){
 }
 socket.on('kicked',({code})=>{
  if(credentials?.code!==code)return;
+ expeditionFrame.hidden=true;expeditionFrame.removeAttribute('src');
  returnToTitle();partyMenu.notify('パーティーから退出しました');
 });
 function chooseKick(player){
@@ -396,10 +397,31 @@ $('skinOpen').onclick=$('lobbySkin').onclick=()=>{
 function readyOrStart(){
  if(state?.phase!=='lobby')return;
  $('lobbyError').textContent='';
- act(state.spectator?'spectate':state.host===state.me.id?'start':'ready');
+ let resume;
+ if(state.mode==='expedition'&&state.players.length===1){
+   try{resume=JSON.parse(localStorage.getItem('shift-expedition-online-v1'))?.player?.tour;}catch{}
+ }
+ act(state.spectator?'spectate':state.host===state.me.id?'start':'ready',{resume});
 }
+const expeditionFrame=$('expeditionFrame');
+let expeditionRequested=new URLSearchParams(location.search).get('mode')==='expedition';
+socket.on('expeditionLaunch',({code,name})=>{
+ partyMenu.close();keys.clear();clearPad();document.exitPointerLock?.();
+ if(!expeditionFrame.hidden)return;
+ voice.mute();expeditionFrame.hidden=false;
+ expeditionFrame.src='/expedition/?'+new URLSearchParams({code,name,party:'1'});
+});
+addEventListener('message',event=>{
+ if(event.origin!==location.origin||event.source!==expeditionFrame.contentWindow||event.data?.type!=='expedition-return')return;
+ expeditionFrame.hidden=true;expeditionFrame.removeAttribute('src');act('expeditionReturn');
+});
+$('lobbyMode').onchange=()=>act('mode',{mode:$('lobbyMode').value});
 function renderLobby(){
  const host=state.host===state.me.id,me=state.players.find(p=>p.id===state.me.id);
+ if(expeditionRequested&&host){expeditionRequested=false;act('mode',{mode:'expedition'});}
+ $('lobbyMode').value=state.mode||'shift';
+ $('lobbyMode').disabled=!host||state.spectator;
+ $('hostSettings').hidden=state.mode==='expedition';
  $('hostImp').disabled=!host||state.spectator;
  $('hostSettings').classList.toggle('read-only',!host||state.spectator);
  $('hostImp').value=state.impostors;
@@ -1101,7 +1123,7 @@ function frame(ts){
    state.phase='end';state.end={winner:'エージェント',why:state.escapeBy.name+' が脱出に成功',roles:[{name:state.escapeBy.name,role:state.me.role}]};render();
  }
  if(free&&state?.phase==='talk' &&clock()>=state.until){state.phase='play';render();}
- if(!document.hidden){
+ if(!document.hidden&&expeditionFrame.hidden){
    playEjectionSound();
    const speaking=voice.spatial(free?null:state,map,ts);
    const dt=Math.min(.05,(ts-prev)/1000);

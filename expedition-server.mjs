@@ -29,7 +29,7 @@ export function attachExpedition(namespace){
      if(!name)return reply(callback,{error:'名前を入力してください'});
      if(active.has(request.token))return reply(callback,{error:'この探索は別のタブで開いています'});
      const former=saved.get(request.token)?.state;
-     const resume=request.mode==='resume'?former||request.save:former;
+     const resume=former?.tour===(request.mode==='join'?request.code:request.save?.tour)?former:request.save||former;
      if(request.mode==='resume'&&!validCode(resume?.tour))return reply(callback,{error:'この端末にオンラインのセーブがありません'});
      const code=request.mode==='resume'?resume.tour:request.mode==='join'&&typeof request.code==='string'?request.code.trim().toUpperCase():null;
      if(code&&!validCode(code))return reply(callback,{error:'探索コードは8桁です'});
@@ -84,4 +84,12 @@ export function attachExpedition(namespace){
    }
  },50);
  ticker.unref();
+ return {
+   launch(existing){
+     if(runs.has(existing))return existing;
+     if(runs.size>=180)return null;
+     const code=existing||roomCode();
+     runs.set(code,newRun(code));return code;
+   }
+ };
 }
