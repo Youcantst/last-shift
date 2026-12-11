@@ -1,3 +1,4 @@
+import {attachRunner} from '../runner-rig.mjs';
 import * as T from 'three';
 import {actorModel,disposeModel,handsModel,itemModel,material} from './models.mjs';
 import {dist,worldAt} from './world.mjs';
@@ -135,23 +136,26 @@ function materials(world){
 
 function floorGeometry(world,x,z,w,d,offset=0){
  const vertices=[],uv=[],indices=[];
- const stepped=(world.style==='pool'||world.style==='archive')&&offset<.027;
- const strips=stepped?Math.ceil(d/.46):6;
+ const localAtrium=world.level===0&&Math.abs(x-world.center(3,3).x)<27&&Math.abs(z-world.center(3,3).z)<22;
+ const stepped=(world.style==='pool'||world.style==='archive'||localAtrium)&&offset<.027;
+ const strips=stepped?Math.ceil(d/.46):6,columns=localAtrium?Math.ceil(w/.66):1;
  const start=z-d/2,end=z+d/2;
- function quad(z0,z1,y0,y1){
+ function quad(x0,x1,z0,z1,heights){
    const index=vertices.length/3;
-   for(const [side,zz,yy] of [[-1,z0,y0],[1,z0,y0],[-1,z1,y1],[1,z1,y1]]){
-     const xx=x+side*w/2;
-     vertices.push(xx,yy+offset,zz);uv.push(xx/5.4,zz/5.4+yy*.035);
-   }
+   const points=[[x0,z0],[x1,z0],[x0,z1],[x1,z1]];
+   points.forEach(([xx,zz],i)=>{const yy=heights[i];vertices.push(xx,yy+offset,zz);uv.push(xx/5.4,zz/5.4+yy*.035);});
    indices.push(index,index+2,index+1,index+2,index+3,index+1);
  }
- let previous=world.height(x,start-.008);
- for(let i=0;i<strips;i++){
-   const z0=start+(end-start)*i/strips,z1=start+(end-start)*(i+1)/strips;
-   const y0=world.height(x,stepped?(z0+z1)*.5:z0),y1=stepped?y0:world.height(x,z1);
-   if(stepped&&previous!==y0)quad(z0,z0,previous,y0);
-   quad(z0,z1,y0,y1);previous=y1;
+ for(let col=0;col<columns;col++){
+   const x0=x-w/2+col*w/columns,x1=x0+w/columns;
+   const sample=z=>[world.height(x0,z),world.height(x1,z)];
+   let previous=sample(start-.008);
+   for(let i=0;i<strips;i++){
+     const z0=start+(end-start)*i/strips,z1=start+(end-start)*(i+1)/strips;
+     const current=sample(stepped?(z0+z1)*.5:z0),next=stepped?current:sample(z1);
+     if(stepped&&previous.some((h,j)=>h!==current[j]))quad(x0,x1,z0,z0,[...previous,...current]);
+     quad(x0,x1,z0,z1,[...current,...next]);previous=next;
+   }
  }
  const geometry=new T.BufferGeometry();
  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
@@ -193,7 +197,7 @@ function buildCell(world,i,j){
        }
      }
    }
- }else floorSection(x,z,span,span);
+ }else floorSection(x,z,span,span,world.level===0&&world.maintenanceHeight(x,z)<-1?materials(worldAt(3)).floor:m.floor);
  const style=world.style,water=style==='pool'||style==='archive',unroofed=style==='street';
  if(!unroofed&&patch.site?.type!=='atrium'){
    const top=new T.Mesh(floorGeometry(world,x,z,span,span,h),m.ceiling);
@@ -238,6 +242,23 @@ function buildCell(world,i,j){
          box(m.trim,postX,y+.17,postZ,.69,.25,.69);
        }
      }
+   }
+ }
+ if(world.level===0&&patch.center&&patch.site.type==='atrium'){
+   const ground=world.height(x,z),rail=material(0x7a644a,.62,.46);
+   for(const side of [-1,1]){
+     const railX=x+side*span*.43;
+     for(let n=-5;n<=5;n++){
+       const railZ=z+n*1.22,y=world.height(railX,railZ);
+       box(rail,railX,y+.46,railZ,.06,.95,.06);
+       box(rail,railX,y+.89,railZ,.05,.05,1.22);
+     }
+     for(let n=0;n<3;n++)tube(rail,x+side*(span*.37-n*.77),ground+.76+n*.37,z+.8,.19,span*.59,.19,Math.PI/2);
+   }
+   for(const side of [-1,1]){
+     box(lightMaterial,x+side*4,ground+4.8,z+3,2.7,.085,.33);
+     box(accentDark,x+side*5.5,ground+.75,z+4.1,1.10,1.50,.65);
+     for(let row=0;row<4;row++)box(m.trim,x+side*5.5,ground+.27+row*.25,z+3.76,.65,.028,.035);
    }
  }
  if(patch.center&&patch.site.type==='atrium'){
@@ -422,7 +443,7 @@ export function expeditionScene(root){
  }
  function clearLevel(){
    for(const group of chunks.values())removeGroup(group);
-   for(const model of models.values())removeGroup(model.g);
+   for(const model of models.values()){model.rig?.dispose();removeGroup(model.g);}
    chunks.clear();models.clear();pending=[];cellKey='';
  }
  function stream(world,x,z,initial){
@@ -642,9 +663,20 @@ export function expeditionScene(root){
    }
    for(const q of [...state.players,...state.entities]){
      const kind=q.kind||q.status;
-     const m=model('actor:'+q.id+':'+kind,()=>actorModel(kind,q.variant),q.x,q.z);
+     const m=model('actor:'+q.id+':'+kind,()=>{
+       const actor=actorModel(kind,q.variant);
+       if(kind==='human'){
+         const base=[...actor.g.children];
+         attachRunner(actor.g,{color:0x848743}).then(rig=>{
+           if(!actor.g.parent){rig.dispose();return;}
+           actor.rig=rig;base.forEach(node=>{node.visible=false;});
+         }).catch(()=>{});
+       }
+       return actor;
+     },q.x,q.z);
      const rate=1-Math.exp(-dt*16);
      const moving=dist(m.g.position,q)>.055;
+     m.rig?.update(dt,{speed:moving?3.65:0,hit:q.hitAt});
      m.g.position.x=T.MathUtils.lerp(m.g.position.x,q.x,rate);m.g.position.z=T.MathUtils.lerp(m.g.position.z,q.z,rate);
      m.g.position.y=world.height(m.g.position.x,m.g.position.z);
      m.g.rotation.y=q.yaw;
@@ -773,7 +805,7 @@ export function expeditionScene(root){
      const m=model('mark:'+q.id,()=>({g:new T.Mesh(tileGeometry,greenLight)}),q.x,q.z);
      m.g.position.y=world.height(q.x,q.z)+.017;m.g.scale.set(.13,.035,.60);m.g.rotation.y=q.yaw;
    }
-   for(const [id,m] of models)if(!alive.has(id)){disposeModel(m.g);models.delete(id);}
+   for(const [id,m] of models)if(!alive.has(id)){m.rig?.dispose();disposeModel(m.g);models.delete(id);}
    average+=.08*(dt*1000-average);
    if(ts>nextScale){
      const max=Math.min(devicePixelRatio,1.22);

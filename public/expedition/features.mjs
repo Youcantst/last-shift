@@ -27,5 +27,7 @@ export const layouts=[
 ];
 export function levelFeatures(level,center){
  const xy=[[1,0],[2,1],[2,2],[1,3],[3,1]];
- return layouts[level].map(([name,kind,value],i)=>({id:'f'+i,name,kind,value,...center(...xy[i])}));
+ const specials=layouts[level].map(([name,kind,value],i)=>({id:'f'+i,name,kind,value,...center(...xy[i])}));
+ // The standard route is always marked. Rare exits remain independent of it.
+ return [{id:'main',name:level===9?'地上への出口':'Lv.'+(level+2)+' 正規出口',kind:'portal',value:level===9?'escape':level+1,...center(4,3)},...specials];
 }

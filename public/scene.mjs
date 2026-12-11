@@ -649,10 +649,29 @@ export function createScene(stageId=0){
  }
  const lobbyY=153,lobbyStage=new T.Group();
  lobbyStage.position.y=lobbyY;scene.add(lobbyStage);
- box(48,.3,36,0x28527a,0,-.15,-4,lobbyStage);
- box(58,20,.3,0x173d6a,0,8,-20,lobbyStage,.1);
- for(let x=-22;x<=22;x+=2)box(.015,.006,35,0x4a739b,x,.003,-4,lobbyStage,.18);
- for(let z=-21;z<14;z+=2)box(48,.006,.015,0x4a739b,0,.003,z,lobbyStage,.18);
+ box(48,.3,36,0x4c6270,0,-.15,-4,lobbyStage).receiveShadow=true;
+ const exterior=new T.TextureLoader().load('/lobby/antarctica.webp');exterior.colorSpace=T.SRGBColorSpace;
+ const antarcticView=new T.Mesh(new T.PlaneGeometry(77,30),new T.MeshBasicMaterial({map:exterior,toneMapped:false}));
+ antarcticView.position.set(0,8.8,-22.35);lobbyStage.add(antarcticView);
+ const lobbyGlass=new T.Mesh(new T.PlaneGeometry(46,11.2),new T.MeshPhysicalMaterial({
+   color:0xa9d7ed,metalness:.12,roughness:.14,clearcoat:1,transparent:true,opacity:.14,depthWrite:false
+ }));
+ lobbyGlass.position.set(0,6.36,-18.91);lobbyStage.add(lobbyGlass);
+ for(let x=-23;x<=23;x+=4.6){
+   box(.24,11.7,.42,0x3a5362,x,6.4,-18.82,lobbyStage);
+   box(.047,11.3,.033,0x8daab7,x+.13,6.4,-18.58,lobbyStage);
+ }
+ for(const y of [.72,3.85,11.9])box(46,.21,.34,0x3b5767,0,y,-18.8,lobbyStage);
+ box(48,.75,2,0x657f90,0,.38,-19.4,lobbyStage);
+ box(48,.36,11.6,0x3d5261,0,12.1,-15,lobbyStage);
+ for(let x=-22;x<=22;x+=2)box(.015,.006,35,0x8097a7,x,.003,-4,lobbyStage);
+ for(let z=-21;z<14;z+=2)box(48,.006,.015,0x8499a6,0,.003,z,lobbyStage);
+ for(const side of [-1,1]){
+   box(.53,4.1,7.65,0x4c606c,side*12.6,2.05,-14.9,lobbyStage);
+   box(.066,3.0,5.4,0xb4deef,side*12.29,2.2,-14.7,lobbyStage,.47);
+   box(.137,.055,21,0xb4e6f7,side*8.4,.014,-6.95,lobbyStage,.53);
+ }
+ batchScenery(lobbyStage);
  const lobbyPositions=[
    {x:-2.2,z:1.8},{x:-5.5,z:.05},{x:1.1,z:.05},{x:4.4,z:-1.6},
    ...Array.from({length:11},(_,i)=>({x:(i<5?i-2:i-7.5)*2.45,z:i<5?-4.5:-7.7})),

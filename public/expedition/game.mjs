@@ -77,7 +77,7 @@ function die(run,p,now){
 }
 
 function respawn(run,p){
- const level=Math.floor(Math.random()*expeditionLevels.length),world=worldAt(level);
+ const level=0,world=worldAt(level);
  const threats=[...run.entities.values(),...run.players.values()].filter(q=>q.level===level&&(q.health>0&&q.kind==='npc'||q.status==='entity'));
  const excluded=[...world.features,world.floorBreach,world.wallBreach,...world.hazards,...world.bodies,...world.nests,...run.corpses.values()].filter(q=>q.level===undefined||q.level===level);
  let point=world.entry;
@@ -109,6 +109,13 @@ function collect(p,type){
    p.items[index]={type,...weapons[type]?.ammo?{loaded:weapons[type].capacity}:{}};
  }
  return true;
+}
+
+export function grantItem(player,type,quantity=1){
+ if(!Object.hasOwn(lootItems,type)||!Number.isInteger(quantity)||quantity<1||quantity>15||player.status!=='human')return 0;
+ let granted=0;
+ while(granted<quantity&&collect(player,type))granted++;
+ return granted;
 }
 
 function inspectBody(run,p,world){

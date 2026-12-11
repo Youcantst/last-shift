@@ -91,6 +91,7 @@ export function worldAt(level){
      if(j<3)link(i,j,i,j+1);
    }
  }
+ link(3,3,4,3);
  const features=levelFeatures(level,center);
  function passageWidth(x,z,i,j){
    if(!open(x,z,i,j))return 0;
@@ -139,7 +140,17 @@ export function worldAt(level){
    }
    return true;
  }
+ const plaza=center(3,3);
+ function maintenanceHeight(x,z){
+   if(level!==0)return 0;
+   const u=Math.abs(x-plaza.x),v=z-plaza.z;
+   if(u>=19||v<=-8||v>=13)return 0;
+   const width=clamp((19-u)/5,0,1);
+   const drop=v<-.5?clamp((v+8)/7.5,0,1):v<=6?1:clamp((13-v)/7,0,1);
+   return -Math.round(width*drop*3.4/.17)*.17;
+ }
  function height(x,z){
+   if(level===0&&Math.abs(z-plaza.z)<15&&Math.abs(x-plaza.x)<24)return maintenanceHeight(x,z);
    if(style==='pool'||style==='archive'){
      const cycle=mod(z,tile*7)/(tile*7),max=style==='pool'?5.4:3.8;
      const ramp=cycle<.2?0:cycle<.35?(cycle-.2)/.15*max:cycle<.61?max:cycle<.76?(1-(cycle-.61)/.15)*max:0;
@@ -166,7 +177,7 @@ export function worldAt(level){
  }
  loot.unshift(...['water','tin','battery','shotgun','shell','shell','shell'].map((type,i)=>({id:-i-1,type,x:entry.x+2.1+i*.75,z:entry.z+1.9})));
  loot.push({id:'rare',type:'teleporter',...center(Math.floor(size*.55),size-5)});
- const levelWorld={...data,level,features,region,overVoid,center,cellAt,neighbors,open,passageWidth,height,safe,visible,move,entry,exit,floorBreach,wallBreach,loot,bodies,hazards,nests};
+ const levelWorld={...data,level,features,maintenanceHeight,region,overVoid,center,cellAt,neighbors,open,passageWidth,height,safe,visible,move,entry,exit,floorBreach,wallBreach,loot,bodies,hazards,nests};
  worlds.set(level,levelWorld);
  return levelWorld;
 }

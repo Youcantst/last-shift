@@ -1,0 +1,4 @@
+# Replace the address with your own public hostname before starting Caddy.
+game.example.net {
+	reverse_proxy 127.0.0.1:3000
+}

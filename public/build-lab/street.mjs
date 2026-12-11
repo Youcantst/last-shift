@@ -1,3 +1,5 @@
+import {playStep} from '../footsteps.mjs';
+import {attachRunner} from '../runner-rig.mjs';
 import {jumpHeight} from '../jump.mjs';
 import {motion} from '../motion.mjs';
 import * as T from 'three';
@@ -17,14 +19,30 @@ const sun=new T.DirectionalLight(0xffddb0,2.7);
 sun.position.set(-22,35,14);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
 Object.assign(sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30,far:90});
 scene.add(sun,camera);
-const materials=new Map();
-function mesh(w,h,d,color,x,y,z,parent=scene,shadow=true){
- if(!materials.has(color))materials.set(color,new T.MeshStandardMaterial({color,roughness:.72}));
- const m=new T.Mesh(new T.BoxGeometry(w,h,d),materials.get(color));
+const materials=new Map(),scans=new Map();
+function surfaceMaterial(color,id){
+ const key=color+':'+id;
+ if(!materials.has(key)){
+   const mat=new T.MeshStandardMaterial({color,roughness:id==='metal'?.49:.78,metalness:id==='metal'?.35:.04});
+   if(id){
+     if(!scans.has(id)){
+       const texture=new T.TextureLoader().load('/expedition/textures/concrete.webp');
+       texture.colorSpace=T.SRGBColorSpace;texture.wrapS=texture.wrapT=T.RepeatWrapping;
+       texture.repeat.set(id==='yard'?22:3,id==='yard'?22:2);texture.anisotropy=4;scans.set(id,texture);
+     }
+     mat.map=scans.get(id);
+     mat.color.lerp(new T.Color(0xe2d3b6),.25);
+   }
+   materials.set(key,mat);
+ }
+ return materials.get(key);
+}
+function mesh(w,h,d,color,x,y,z,parent=scene,shadow=true,finish=''){
+ const m=new T.Mesh(new T.BoxGeometry(w,h,d),surfaceMaterial(color,finish));
  m.position.set(x,y,z);m.castShadow=shadow;m.receiveShadow=true;parent.add(m);return m;
 }
 const arena=new T.Group(),briefing=new T.Group();scene.add(arena,briefing);
-mesh(65,.2,65,0x464c41,0,-.12,0,arena);
+mesh(65,.2,65,0x76766b,0,-.12,0,arena,true,'yard');
 for(let z=-21;z<=21;z+=4)mesh(.12,.016,1.75,0xd8bd7d,0,.002,z,scene,false);
 for(const side of [-1,1]){
  mesh(1.28,.08,46,0xb4afa3,side*9.8,.025,0,scene,false);
@@ -34,7 +52,7 @@ for(const side of [-1,1]){
  }
 }
 for(const [x,z,w,d,h,color] of townBlocks){
- mesh(w,h,d,color,x,h/2,z);
+ mesh(w,h,d,color,x,h/2,z,arena,true,h>=2?'metal':'concrete');
  if(h<2){
    mesh(w+.08,.06,d+.08,0x444e4a,x,h,z);
    for(const sign of [-1,1])mesh(.065,h,.066,0xa79a82,x+sign*(w/2-.13),h/2,z+d/2+.017);
@@ -123,7 +141,13 @@ function actor(p){
  }
  mesh(.075,.085,.58,0x32363a,.14,1.22,-.36,root);
  const marker=document.createElement('i');marker.className='wallmark';$('marks').append(marker);
- a={root,marker,legs,stride:0,moving:0};actors.set(p.id,a);return a;
+ a={root,marker,legs,stride:0,moving:0};actors.set(p.id,a);
+ const fallback=[...root.children];
+ attachRunner(root,{color,yaw:Math.PI}).then(rig=>{
+   if(actors.get(p.id)!==a){rig.dispose();return;}
+   a.rig=rig;fallback.forEach(node=>{node.visible=false;});
+ }).catch(()=>{});
+ return a;
 }
 const socket=io('/duel'),keys=new Set();
 const admin=adminPanel(socket,settings=>socket.emit('duelAdmin',settings));
@@ -234,7 +258,11 @@ socket.on('duelState',next=>{
  $('crosshair').hidden=!alive();$('aimCircle').hidden=!alive()||!next.me.lock;
  if(reload&&localReload!==next.me.reloadUntil){localReload=next.me.reloadUntil;reloadSound(id==='shotgun');}
 });
-let audio;
+let audio,localFoot=null,localStride=0,landed=false;
+document.addEventListener('pointerdown',()=>{
+ try{audio??=new AudioContext();audio.resume().catch(()=>{});}catch{}
+},{once:true});
+
 function sound(shoot,type){
  try{
    audio??=new AudioContext();audio.resume().catch(()=>{});
@@ -330,7 +358,15 @@ function frame(now){
    if(canWalk(nx,viewZ))viewX=nx;if(canWalk(viewX,nz))viewZ=nz;
    viewX=T.MathUtils.lerp(viewX,own.x,(x||z)?0.10:0.36);
    viewZ=T.MathUtils.lerp(viewZ,own.z,(x||z)?0.10:0.36);
-   camera.position.set(viewX,1.57+jumpHeight(Date.now()+clockOffset-(own.jumpAt||0)),viewZ);camera.rotation.set(pitch+recoil*.37,yaw,0,'YXZ');
+   const altitude=jumpHeight(Date.now()+clockOffset-(own.jumpAt||0));
+   camera.position.set(viewX,1.57+altitude,viewZ);camera.rotation.set(pitch+recoil*.37,yaw,0,'YXZ');
+   if(altitude>0)landed=true;
+   else{
+     if(landed){playStep(audio,'yard',{volume:.25});landed=false;}
+     if(localFoot){const distance=Math.hypot(viewX-localFoot.x,viewZ-localFoot.z);localStride=distance<.65?localStride+distance:0;}
+     if(localStride>=1.36){localStride%=1.36;playStep(audio,'yard',{volume:.15});}
+   }
+   localFoot={x:viewX,z:viewZ};
    if(fireHeld&&['ar','smg'].includes(state.me.weapon))tryFire(now);
    drawGun(state.me.weapon);
    recoil*=Math.exp(-dt*16);
@@ -373,16 +409,33 @@ function frame(now){
    if(!p.inRound||p.hp<=0||p.id===own?.id||!play&&p.id===observed?.id)continue;
    visible.add(p.id);const a=actor(p);a.root.visible=true;
    if(a.x!==p.x||a.z!==p.z){
-     if(a.x!==undefined)a.moving=now;
+     if(a.x!==undefined){
+       a.moving=now;
+       const delta=Math.hypot(a.x-p.x,a.z-p.z);
+       a.foot=(a.foot||0)+(delta<1.5?delta:0);
+       const range=Math.hypot(p.x-camera.position.x,p.z-camera.position.z);
+       if(a.foot>=1.36&&range<20){
+         a.foot%=1.36;
+         const direction=Math.atan2(p.x-camera.position.x,-(p.z-camera.position.z))+yaw;
+         playStep(audio,'yard',{volume:.15*(1-range/20),pan:Math.sin(direction)});
+       }
+     }
      a.x=p.x;a.z=p.z;
    }
    const age=Date.now()+clockOffset-(p.jumpAt||0),height=jumpHeight(age);
-   a.root.position.set(p.x,height,p.z);a.root.rotation.y=p.yaw;
+   if(!a.positioned){a.root.position.set(p.x,height,p.z);a.root.rotation.y=p.yaw;a.positioned=true;}
+   else{
+     const weight=1-Math.exp(-dt*20),targetYaw=p.yaw;
+     a.root.position.x=T.MathUtils.lerp(a.root.position.x,p.x,weight);a.root.position.y=height;a.root.position.z=T.MathUtils.lerp(a.root.position.z,p.z,weight);
+     a.root.rotation.y+=Math.atan2(Math.sin(targetYaw-a.root.rotation.y),Math.cos(targetYaw-a.root.rotation.y))*weight;
+   }
    const walking=now-a.moving<180;
+   if(a.hp!==undefined&&p.hp<a.hp)a.hit=now;
+   a.hp=p.hp;a.rig?.update(dt,{speed:walking?4.17:0,jumping:height>.01,hit:a.hit});
    a.stride+=dt*(walking?1.65:.55);
    const clip=height>0?motion.air:walking?motion.walk:motion.idle;
    const frameIndex=Math.floor((height>0?Math.min(.99,age/740):a.stride%1)*(clip.frames.length-1));
-   for(const [index,leg] of a.legs.entries()){
+   if(!a.rig)for(const [index,leg] of a.legs.entries()){
      const channel=index*6,pose=clip.frames[frameIndex];
      leg.hip.rotation.x=T.MathUtils.lerp(leg.hip.rotation.x,pose[channel],.35);
      leg.knee.rotation.x=T.MathUtils.lerp(leg.knee.rotation.x,pose[channel+1],.35);
@@ -396,7 +449,7 @@ function frame(now){
  }
  for(const [id,a] of actors){
    if(!current.has(id)){
-     a.root.removeFromParent();a.root.traverse(m=>m.geometry?.dispose());a.marker.remove();actors.delete(id);
+     a.rig?.dispose();a.root.removeFromParent();a.root.traverse(m=>m.geometry?.dispose());a.marker.remove();actors.delete(id);
    }else if(!visible.has(id)){a.root.visible=false;a.marker.hidden=true;}
  }
  if(now>feedbackUntil)$('feedback').textContent='';

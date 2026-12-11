@@ -1,5 +1,6 @@
+import {attachAdminAccess} from './admin-access.mjs';
 import {randomBytes} from 'node:crypto';
-import {arrival,checkpoint,command,newPlayer,newRun,step,view} from './public/expedition/game.mjs';
+import {arrival,checkpoint,command,grantItem,newPlayer,newRun,step,view} from './public/expedition/game.mjs';
 
 export function attachExpedition(namespace){
  const runs=new Map(),saved=new Map(),active=new Map();
@@ -16,6 +17,7 @@ export function attachExpedition(namespace){
    return code;
  }
  namespace.on('connection',socket=>{
+   attachAdminAccess(socket);
    let run,player,token;
    function leave(){
      if(!player)return;
@@ -45,6 +47,12 @@ export function attachExpedition(namespace){
      player.tour=run.code;
      run.players.set(player.id,player);active.set(token,socket);
      reply(callback,{state:view(run,player,Date.now())});
+   });
+   socket.on('expeditionGrant',(request,callback)=>{
+     if(!player||!socket.data.gameAdmin)return reply(callback,{error:'探索中に管理者認証が必要です'});
+     const amount=grantItem(player,request?.type,request?.quantity);
+     if(!amount)return reply(callback,{error:'種類・数量・持ち物の空きを確認してください'});
+     save(run,player,token);reply(callback,{amount,state:view(run,player,Date.now())});
    });
    socket.on('action',(data,callback)=>{
      if(!player)return;

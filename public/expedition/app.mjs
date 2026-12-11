@@ -1,7 +1,10 @@
+import {playStep} from '../footsteps.mjs';
 import {ammoTypes,weapons} from './features.mjs';
 import {explorationMusic} from './music.mjs';
 const music=explorationMusic();
 let spectatorHeight=2.12;
+let lastStepAt=null,stepTravel=0,localStepLevel=-1;
+const heardSteps=new Map();
 import {ammoStacks,bagSlots,checkpoint,command,newPlayer,newRun,playerStateText,slots,step,view} from './game.mjs';
 import {clamp,dist,lootItems,worldAt} from './world.mjs';
 import {expeditionScene} from './scene.mjs';
@@ -31,7 +34,7 @@ function token(){
 
 let scene,mode=null,run=null,solo=null,state=null,yaw=0,pitch=0,position=null,stamp=0;
 let started=false,joining=false,reconnecting=false,lastSave=0,lastHUD=0,lastNetwork=0,lastPacket=null;
-let bagSource=null,noticeUntil=0,oldShot=0,oldHit=0,lastFootstep=0,saveBlocked=false;
+let bagSource=null,noticeUntil=0,oldShot=0,oldHit=0,saveBlocked=false;
 let audio,heartbeatAt=0,nearbySoundAt=0,touch={x:0,z:0},touchId=null,lookId=null,lookPoint;
 const canvas=$('world');
 
@@ -152,6 +155,7 @@ async function exit(){
  heightSlider.hidden=true;roomSocket.disconnect();document.exitPointerLock?.();keys.clear();resetTouch();
  if(dialog.open)dialog.close();
  if(bag.open)bag.close();
+ if(supply.open)supply.close();
  if(embedded){parent.postMessage({type:'expedition-return'},location.origin);return;}
  $('game').hidden=true;$('home').hidden=false;updateSaves();
 }
@@ -215,6 +219,47 @@ function useSelected(){
  if(state?.me?.items[state.me.selected]?.type==='teleporter')openTeleport();
  else act('use',{yaw});
 }
+const supply=document.createElement('dialog');
+supply.className='inventory-dialog';
+document.body.append(supply);
+let unlockedSupply=false;
+roomSocket.on('disconnect',()=>{unlockedSupply=false;if(supply.open)supply.close();});
+function openSupply(){
+ if(mode!=='online'||state?.me.status!=='human'||dialog.open||bag.open||teleport.open)return;
+ if(supply.open){supply.close();return;}
+ document.exitPointerLock?.();
+ const title=document.createElement('h2');title.textContent='探索管理 · アイテム付与';
+ const status=document.createElement('p');status.setAttribute('role','status');
+ function renderItems(){
+   const item=document.createElement('select'),quantity=document.createElement('input');
+   item.setAttribute('aria-label','付与するアイテム');quantity.setAttribute('aria-label','数量');
+   quantity.type='number';quantity.min='1';quantity.max='15';quantity.value='1';
+   for(const [id,data] of Object.entries(lootItems)){
+     const option=document.createElement('option');option.value=id;option.textContent=data.name;item.append(option);
+   }
+   supply.replaceChildren(title,item,quantity,button('自分に付与',()=>{
+     roomSocket.timeout(4000).emit('expeditionGrant',{type:item.value,quantity:Number(quantity.value)},(error,result)=>{
+       if(result?.state)receive(result.state);
+       status.textContent=result?.error||(error?'接続できません':result.amount+'個付与しました');
+     });
+   }),status,button('閉じる',()=>supply.close()));
+ }
+ if(unlockedSupply)renderItems();
+ else{
+   const password=document.createElement('input');password.type='password';password.autocomplete='off';password.setAttribute('aria-label','管理者コード');
+   const form=document.createElement('form'),submit=document.createElement('button');submit.textContent='解除';
+   form.append(password,submit);form.onsubmit=e=>{
+     e.preventDefault();roomSocket.timeout(4000).emit('adminUnlock',password.value,(error,message)=>{
+       if(error||message){status.textContent=message||'接続できません';return;}
+       unlockedSupply=true;status.textContent='';renderItems();
+     });
+   };
+   supply.replaceChildren(title,form,status,button('閉じる',()=>supply.close()));
+ }
+ supply.showModal();
+}
+document.addEventListener('keydown',e=>{if(e.code==='F2'&&!e.repeat&&mode==='online'){e.preventDefault();openSupply();}});
+
 function aimedBody(s){
  const me=s.me,world=worldAt(me.level);
  return [...s.bodies,...world.bodies].find(q=>{
@@ -358,7 +403,7 @@ for(const [id,action] of [['touchReload',()=>act('reload')],['touchUse',()=>act(
 addEventListener('pagehide',saveCurrent);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){keys.clear();resetTouch();saveCurrent();}});
 function input(dt){
- const blocked=dialog.open||bag.open||teleport.open||reconnecting||state?.me?.ride||state?.me?.grab?.until>state.now;
+ const blocked=dialog.open||bag.open||teleport.open||supply.open||reconnecting||state?.me?.ride||state?.me?.grab?.until>state.now;
  if(!blocked)yaw+=(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))*dt*1.8;
  const x=blocked?0:Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+touch.x;
  const z=blocked?0:Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'))-touch.z;
@@ -418,9 +463,30 @@ function frame(ts){
  if(noticeUntil&&ts>noticeUntil){noticeUntil=0;$('notice').textContent='';}
  if(state.me.firedAt&&state.me.firedAt!==oldShot){oldShot=state.me.firedAt;noise('shot');}
  if(state.me.hitAt&&state.me.hitAt!==oldHit){oldHit=state.me.hitAt;noise('hurt');}
- if(Math.hypot(move.x,move.z)>.12&&ts>lastFootstep&&state.me.status==='human'){
-   lastFootstep=ts+(move.sprint?300:460);noise('foot');
+ const surface=map.style==='pool'||map.style==='archive'?'water':map.style==='wallpaper'&&map.maintenanceHeight(position.x,position.z)>-.8?'carpet':'metal';
+ if(localStepLevel!==state.me.level){localStepLevel=state.me.level;lastStepAt=null;stepTravel=0;heardSteps.clear();}
+ if(state.me.status==='human'&&lastStepAt){
+   const traveled=dist(lastStepAt,position);
+   if(traveled<.8)stepTravel+=traveled;else stepTravel=0;
+   const stride=move.sprint?1.77:1.24;
+   if(stepTravel>=stride){stepTravel%=stride;playStep(audio,surface,{volume:move.sprint?.20:.125});}
  }
+ lastStepAt={x:position.x,z:position.z};
+ const activeSteps=new Set();
+ for(const actor of [...state.players,...state.entities]){
+   const length=dist(position,actor);
+   if(length>16||actor.fallAt)continue;
+   activeSteps.add(actor.id);
+   const last=heardSteps.get(actor.id)||{x:actor.x,z:actor.z,walk:0};
+   const traveled=dist(last,actor);
+   const walk=last.walk+(traveled<2?traveled:0);
+   if(walk>=1.37){
+     const heading=Math.atan2(actor.x-position.x,actor.z-position.z)-yaw;
+     playStep(audio,surface,{volume:.13*(1-length/16)*(map.visible(position,actor)?1:.27),pan:Math.sin(heading)});
+   }
+   heardSteps.set(actor.id,{x:actor.x,z:actor.z,walk:walk%1.37});
+ }
+ for(const id of heardSteps.keys())if(!activeSteps.has(id))heardSteps.delete(id);
  const near=state.entities.some(actor=>dist(position,actor)<11)||state.players.some(actor=>actor.status==='entity'&&dist(position,actor)<11);
  if(state.me.status==='human'&&(near||state.me.infection>68)&&ts>heartbeatAt){
    heartbeatAt=ts+(near?820:1040);heartbeat(near?1:.63);
