@@ -90,24 +90,42 @@ try {
   if (serverError) throw new Error(serverError);
   console.log('Local game: ' + local);
   console.log('Waiting for a public HTTPS link. Keep this window open.');
-  const tunnel = launch(executable, ['tunnel', '--url', local, '--no-autoupdate'], {
-    stdio:['ignore', 'pipe', 'pipe']
-  });
-  let link = '';
-  let buffered = '';
-  function log(chunk) {
-    process.stdout.write(chunk);
-    if (link) return;
-    buffered = (buffered + chunk.toString()).slice(-8192);
-    const match = buffered.match(/https:\/\/[a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com\b/i);
-    if (!match) return;
-    link = match[0];
-    console.log('\nShare this link with your friends: ' + link + '\n');
+  const delays = [30000, 60000, 120000];
+  for (let attempt = 0; !stopping; attempt++) {
+    const tunnel = launch(executable, ['tunnel', '--url', local, '--no-autoupdate'], {
+      stdio:['ignore', 'pipe', 'pipe']
+    });
+    let link = '';
+    let buffered = '';
+    let rateLimited = false;
+    function log(chunk) {
+      process.stdout.write(chunk);
+      if (link) return;
+      buffered = (buffered + chunk.toString()).slice(-8192);
+      rateLimited ||= /(?:status(?: code)?[ :]+|HTTP[ /]+)429\b/i.test(buffered);
+      const match = buffered.match(/https:\/\/[a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com\b/i);
+      if (!match) return;
+      link = match[0];
+      console.log('\nShare this link with your friends: ' + link + '\n');
+    }
+    tunnel.child.stdout.on('data', log);
+    tunnel.child.stderr.on('data', log);
+    const exited = await Promise.race([
+      tunnel.result.then(reason => ({source:'Tunnel', reason})),
+      server.result.then(reason => ({source:'Game server', reason}))
+    ]);
+    if (stopping) break;
+    if (exited.source !== 'Tunnel' || link || !rateLimited) {
+      throw new Error(exited.source + ' stopped: ' + exited.reason);
+    }
+    const delay = delays[attempt];
+    if (delay === undefined) {
+      throw new Error('Cloudflare is still limiting new public links (HTTP 429). No public link was issued. Try again later.');
+    }
+    console.log('Cloudflare is limiting new links (HTTP 429). Retrying in ' + delay/1000 + ' seconds...');
+    const stopped = await Promise.race([wait(delay, undefined, {signal:abort.signal}), server.result]);
+    if (!stopping && stopped) throw new Error('Game server stopped: ' + stopped);
   }
-  tunnel.child.stdout.on('data', log);
-  tunnel.child.stderr.on('data', log);
-  const exited = await Promise.race([tunnel.result, server.result]);
-  if (!stopping) throw new Error('The game or tunnel stopped: ' + exited);
 } catch (error) {
   if (!stopping) {
     console.error(error.message);

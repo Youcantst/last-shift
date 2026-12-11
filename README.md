@@ -23,6 +23,8 @@
 2. `Start-Last-Shift-Online.cmd` を開きます。初回は依存関係と公式のCloudflare Tunnelをダウンロードします。
 3. 黒い画面に表示される `Share this link with your friends` のHTTPS URLを共有します。スマホの5Gや別のWi-Fiからも、同じURLをブラウザで開いて参加できます。
 
+HTTP 429が出た場合は30秒、60秒、120秒後に自動で再試行します。すべて失敗したら、時間をおいて起動し直してください。
+
 Quick Tunnelは無料の一時公開用です。起動し直すとURLが変わる場合があります。遊ぶ間はホストPCをスリープさせず、黒い画面を開いたままにします。Ctrl+Cで終了します。
 管理者パネルを使う場合は、起動前に自分専用の `GAME_ADMIN_CODE` を指定します。未指定時は公開セッション専用のランダム値を使います。通常のPC内起動には `Start-Last-Shift.cmd` を使えます。
 
