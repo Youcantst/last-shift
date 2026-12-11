@@ -67,7 +67,7 @@ function launch(command, args, options) {
   return {child, result};
 }
 
-async function publicLink(tunnel, pattern, local, server) {
+async function publicLink(tunnel, pattern, local, server, timeoutMs = 35000) {
   let buffered = '';
   let candidate;
   const announced = new Promise(resolve => { candidate = resolve; });
@@ -84,7 +84,7 @@ async function publicLink(tunnel, pattern, local, server) {
     server.result.then(reason => ({error:'Game server stopped: ' + reason}))
   ]);
   const validation = new AbortController();
-  const deadline = AbortSignal.any([abort.signal, validation.signal, AbortSignal.timeout(35000)]);
+  const deadline = AbortSignal.any([abort.signal, validation.signal, AbortSignal.timeout(timeoutMs)]);
   const timeout = new Promise(resolve => {
     deadline.addEventListener('abort', () => resolve({error:'Timed out waiting for a working public URL.'}), {once:true});
   });
@@ -153,13 +153,15 @@ try {
   }
   if (!result.url && !stopping) {
     console.log(result.error + ' Switching to Pinggy.');
+    console.log('If Pinggy asks for a password, press Enter without typing anything.');
     const ssh = launch('ssh', [
-      '-T', '-p', '443', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new',
+      '-T', '-p', '443', '-o', 'BatchMode=no', '-o', 'PreferredAuthentications=password',
+      '-o', 'NumberOfPasswordPrompts=1', '-o', 'StrictHostKeyChecking=accept-new',
       '-o', 'ConnectTimeout=12', '-o', 'ExitOnForwardFailure=yes',
       '-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=3',
       '-R', '0:' + loopback + ':' + port, 'free.pinggy.io'
-    ], options);
-    result = await publicLink(ssh, /https:\/\/[a-z0-9-]+\.(?:[a-z0-9-]+\.)*pinggy\.(?:link|io)\b/i, local, server);
+    ], {windowsHide:false, stdio:['inherit', 'pipe', 'pipe']});
+    result = await publicLink(ssh, /https:\/\/[a-z0-9-]+\.(?:[a-z0-9-]+\.)*pinggy\.(?:link|io)\b/i, local, server, 120000);
     if (result.url) console.log('Pinggy free links expire after 60 minutes.');
   }
   if (stopping) process.exitCode = 0;
