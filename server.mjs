@@ -1,3 +1,4 @@
+import {attachWho} from './who-server.mjs';
 import {attachFps} from './fps-server.mjs';
 import {cloakDuration,cloakCooldown,cloakWarning,mapVoteDuration,waitingPhase,loungeMove,movementSpeed,movementTick} from './public/shift-upgrade.mjs';
 import {partyPresence} from './party-presence.mjs';
@@ -25,6 +26,7 @@ app.get(['/expedition','/expedition/','/expedition/index.html'],(_req,res)=>res.
 app.get(['/build-lab','/build-lab/','/build-lab/index.html'],(_req,res)=>res.redirect('/?mode=fps'));
 app.use(express.static('public'));
 const fps=attachFps(io.of('/fps'));
+const who=attachWho(io.of('/who'));
 const games=new Map();
 const time=()=>Date.now();
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -53,7 +55,7 @@ function view(g,p,online,crew,now,mapTally) {
  const phase=p.spectator&&!p.watching&&g.phase!=='end'?'lobby':g.phase;
  const lobby=phase==='lobby';
  const hidden=q=>q!==p&&running(g)&&q.alive&&q.cloakUntil-now>cloakWarning;
- return {code:g.code,title:g.title,public:g.public,impostors:g.impostors,host:g.host,mode:g.mode||'shift',fpsActive:Boolean(g.fpsActive),fpsMap:g.fpsMap||0,phase,partyPhase:g.phase,spectator:p.spectator===true,end:g.end,introUntil:p.spectator?0:g.introUntil,
+ return {code:g.code,title:g.title,public:g.public,impostors:g.impostors,host:g.host,mode:g.mode||'shift',fpsActive:Boolean(g.fpsActive),whoActive:Boolean(g.whoActive),fpsMap:g.fpsMap||0,phase,partyPhase:g.phase,spectator:p.spectator===true,end:g.end,introUntil:p.spectator?0:g.introUntil,
    blackout:g.blackout,banana:g.banana,meeting:g.meeting,meetingLockedUntil:g.meetingLockedUntil,until:g.until,eligible:g.eligible?.length,
    stage:g.stage??0,mapChoices:g.phase==='mapVote'?g.mapChoices:undefined,mapVote:g.mapVotes?.get(p.id),mapTally,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now,vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,meetingShot:meetingPhase(g)?g.meetingShot:undefined,
    tasks:g.tasks,gateOpen:g.gateOpen===true,escapeBy:g.escapeBy,
@@ -178,6 +180,7 @@ io.on('connection',socket=>{
    g=game;p=player;p.debug=null;p.online=true;p.socket=socket.id;p.offline=0;
    socket.emit('joined',{code:g.code,token:p.token});emit(g);list();
    if(p.fpsSeat)socket.emit('fpsLaunch',p.fpsSeat);
+   if(p.whoSeat)socket.emit('whoLaunch',p.whoSeat);
  };
  const respond=(cb,result)=>{if(typeof cb==='function')cb(result)};
  function enterParty(game,name,suit,transfer){
@@ -219,7 +222,7 @@ io.on('connection',socket=>{
  }
  presence.attach(socket,()=>({
    party:g?.code,member:p?.id,host:g?.host===p?.id&&!!p,
-   status:p?.fpsSeat?'FPS対戦中':!g||g.phase==='lobby'||p?.spectator&&!p.watching?'ロビー':launchPhases.includes(g.phase)?'試合の待機場所':'試合中'
+   status:p?.whoSeat?'Who I AM 対戦中':p?.fpsSeat?'FPS対戦中':!g||g.phase==='lobby'||p?.spectator&&!p.watching?'ロビー':launchPhases.includes(g.phase)?'試合の待機場所':'試合中'
  }),code=>enterParty(games.get(code),p?.name,p?.suit,true),registerProfile);
 
  socket.on('enter',(req,cb)=>{
@@ -394,15 +397,15 @@ io.on('connection',socket=>{
    } else if(g.phase==='lobby'){
      if(req.type==='mode'){
        if(p.id!==g.host)return fail('ホストのみ操作できます');
-       if(!['shift','fps'].includes(req.mode))return fail('モードを選んでください');
-       if(g.fpsActive)return fail('FPS対戦中です');
+       if(!['shift','fps','who'].includes(req.mode))return fail('モードを選んでください');
+       if(g.fpsActive||g.whoActive)return fail('対戦中です');
        if((g.mode||'shift')!==req.mode){g.mode=req.mode;for(const q of members(g))q.ready=false;}
      }
      if(req.type==='fpsMap'&&p.id===g.host&&g.mode==='fps'&&!g.fpsActive&&[0,1].includes(req.map)){
        g.fpsMap=req.map;for(const q of members(g))q.ready=false;
      }
      if(req.type==='ready'){
-       if(g.fpsActive)return fail('FPS対戦中です');
+       if(g.fpsActive||g.whoActive)return fail('対戦中です');
        p.ready=!p.ready;
        const squad=connected(g);
        if(g.mode==='fps'&&squad.every(q=>q.ready)){
@@ -430,6 +433,22 @@ io.on('connection',socket=>{
      if(req.type==='start'&&p.id===g.host){
        const squad=connected(g);
        if(g.mode==='fps')return fail('FPSは全員が準備OKすると開始します');
+       if(g.whoActive)return fail('Who I AM は対戦中です');
+       if(g.mode==='who'){
+         if(![2,4].includes(squad.length))return fail('Who I AM は2人（1対1）か4人（2対2）で開始できます');
+         const currentGame=g;
+         const seats=who.register(squad,g.host,()=>{
+           currentGame.whoActive=false;
+           for(const q of members(currentGame)){q.whoSeat=null;q.ready=false;}
+           emit(currentGame);list();
+         });
+         if(!seats)return fail('対戦の開始に失敗しました');
+         g.whoActive=true;
+         for(const seat of seats){
+           const q=g.players.get(seat.id);q.whoSeat=seat;tell(q,'whoLaunch',seat);
+         }
+         emit(g);list();return respond(cb,null);
+       }
        if(squad.length<(g.impostors===2?6:4))return fail(g.impostors===2?'6人以上必要です':'4人以上必要です');
        for(const q of players(g).filter(q=>!q.online))remove(g,q);
        g.mapChoices=shuffled(stages.map(stage=>stage.id)).slice(0,3);g.mapVotes=new Map();

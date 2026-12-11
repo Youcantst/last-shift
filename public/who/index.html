@@ -1,0 +1,846 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#152a50" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>WHO AM I?</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #142b50;
+        color: white;
+        font: 15px system-ui;
+        overflow: hidden;
+      }
+      canvas {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        border: 0;
+        border-radius: 8px;
+        padding: 10px;
+        margin: 3px;
+        max-width: 100%;
+      }
+      button {
+        background: #325d9e;
+        color: white;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.45;
+      }
+      input {
+        background: #eef3ff;
+        color: #14233b;
+      }
+      #top {
+        position: fixed;
+        top: 12px;
+        left: 16px;
+        font-weight: 900;
+        font-size: 24px;
+      }
+      #menu {
+        position: fixed;
+        right: 12px;
+        top: 12px;
+      }
+      #left {
+        position: fixed;
+        left: 12px;
+        top: 55%;
+        width: 180px;
+      }
+      #left button {
+        display: block;
+        width: 100%;
+      }
+      #ready {
+        background: #f5d64d;
+        color: #222;
+        font-weight: bold;
+        font-size: 20px;
+      }
+      #panel {
+        position: fixed;
+        right: 0;
+        top: 0;
+        bottom: 0;
+        width: min(340px, 90vw);
+        background: #14243af5;
+        transform: translateX(100%);
+        transition: transform 0.22s;
+        padding: 16px;
+        overflow: auto;
+        z-index: 10;
+      }
+      #panel.open {
+        transform: none;
+      }
+      #panel button {
+        display: block;
+        width: 95%;
+      }
+      #match {
+        position: fixed;
+        top: 8%;
+        left: 50%;
+        transform: translateX(-50%);
+        text-align: center;
+        width: min(620px, 94vw);
+        pointer-events: none;
+      }
+      #controls {
+        position: fixed;
+        bottom: 18%;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(620px, 96vw);
+        text-align: center;
+      }
+      #controls input {
+        width: min(240px, 60vw);
+      }
+      #chat {
+        position: fixed;
+        bottom: 8px;
+        left: 10px;
+        width: min(350px, 95vw);
+        background: #10213bbb;
+        border-radius: 10px;
+        padding: 6px;
+      }
+      #messages {
+        height: 70px;
+        overflow: auto;
+        white-space: pre-wrap;
+        font-size: 12px;
+      }
+      #chat input {
+        width: 55%;
+        padding: 7px;
+      }
+      #toast {
+        position: fixed;
+        top: 55px;
+        left: 0;
+        z-index: 20;
+        pointer-events: none;
+      }
+      .notice {
+        background: #183b68;
+        padding: 10px;
+        margin: 5px;
+        animation: notice 3s both;
+      }
+      @keyframes notice {
+        0%,
+        100% {
+          transform: translateX(-110%);
+        }
+        10%,
+        90% {
+          transform: translateX(0);
+        }
+      }
+      dialog {
+        background: #1b304e;
+        color: white;
+        border: 1px solid #7186a5;
+        border-radius: 12px;
+        width: min(500px, 94vw);
+        max-height: 85vh;
+      }
+      #checks {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        font-size: 13px;
+      }
+      #checks input {
+        margin: 5px;
+      }
+      #labels {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+      .tag {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        background: #10213bc9;
+        padding: 4px 9px;
+        border-radius: 6px;
+        white-space: nowrap;
+      }
+      #history {
+        font-size: 13px;
+        white-space: pre-wrap;
+        text-shadow: 0 1px 3px black;
+      }
+      #invite {
+        position: fixed;
+        top: 12%;
+        right: 10px;
+        z-index: 12;
+        background: #183b68;
+        padding: 10px;
+        border-radius: 8px;
+      }
+      @media (max-width: 600px) {
+        #top {
+          font-size: 18px;
+        }
+        #left {
+          top: 48%;
+          width: 115px;
+        }
+        #left button {
+          font-size: 13px;
+        }
+        #chat {
+          width: 95vw;
+        }
+        #controls {
+          bottom: 23%;
+        }
+        #match {
+          top: 10%;
+        }
+        #history {
+          font-size: 11px;
+        }
+      }
+      #left {
+        top: 65px;
+        left: 12px;
+        width: 180px;
+        max-height: calc(100dvh - 65px - var(--chat-height, 150px) - 24px);
+        overflow: auto;
+        z-index: 2;
+      }
+      #left button {
+        margin: 3px 0;
+      }
+      #chat {
+        z-index: 3;
+        width: min(350px, calc(100vw - 20px));
+        padding: 8px;
+        max-height: 45dvh;
+        overflow: auto;
+      }
+      #chatHeader {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      #chatHeader button {
+        padding: 4px 9px;
+        margin: 0;
+      }
+      #chatBody {
+        min-width: 0;
+      }
+      #chatBody[hidden] {
+        display: none;
+      }
+      #chatEntry,
+      #voiceRow {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      #chatEntry input {
+        flex: 1;
+        min-width: 0;
+        width: auto;
+      }
+      #chatEntry select {
+        max-width: 38%;
+        padding: 7px;
+      }
+      #chatEntry button,
+      #voiceRow button {
+        flex-shrink: 0;
+        padding: 7px;
+      }
+      #voiceRow meter {
+        width: 65px;
+        flex-shrink: 0;
+      }
+      #messages {
+        height: clamp(25px, 10dvh, 70px);
+      }
+      #controls {
+        bottom: calc(var(--chat-height, 150px) + 18px);
+      }
+      @media (max-width: 600px) {
+        #left {
+          top: 52px;
+          width: 115px;
+          max-height: calc(100dvh - 52px - var(--chat-height, 150px) - 24px);
+        }
+        #chat {
+          width: min(350px, calc(100vw - 20px));
+        }
+      }
+      @media (max-height: 400px) {
+        #left {
+          top: 45px;
+        }
+        #left button {
+          padding: 5px;
+          font-size: 12px;
+        }
+        #chat {
+          max-height: 35dvh;
+        }
+      }
+      #left {
+        top: 55%;
+        left: 12px;
+        width: 180px;
+        max-height: none;
+        overflow: visible;
+      }
+      #chat {
+        left: auto;
+        right: 10px;
+        bottom: 8px;
+        width: min(350px, calc(100vw - 220px));
+      }
+      #controls {
+        bottom: 18%;
+      }
+      @media (max-width: 600px) {
+        #left {
+          top: 48%;
+          width: 115px;
+        }
+        #chat {
+          width: min(350px, calc(100vw - 145px));
+        }
+        #chatEntry {
+          flex-wrap: wrap;
+        }
+        #chatEntry input {
+          min-width: 70px;
+        }
+        #controls {
+          bottom: 23%;
+        }
+      }
+      #spectatorHUD {
+        position: fixed;
+        top: 55px;
+        left: 12px;
+        z-index: 2;
+        background: #173a4cbb;
+        padding: 8px;
+        border-radius: 8px;
+        pointer-events: none;
+      }
+      #walkButtons {
+        position: fixed;
+        bottom: 12px;
+        left: 12px;
+        z-index: 4;
+        touch-action: none;
+      }
+      #walkButtons button {
+        touch-action: none;
+        min-width: 42px;
+      }
+      #walkButtons[hidden],
+      #spectatorHUD[hidden] {
+        display: none;
+      }
+      button {
+        font-weight: 800;
+        background: linear-gradient(150deg, #527cc4, #243d75);
+        border: 1px solid #8da9dc;
+        box-shadow: 0 3px 0 #172a4a;
+        min-height: 42px;
+      }
+      button:active {
+        transform: translateY(2px);
+        box-shadow: none;
+      }
+      #controls {
+        z-index: 4;
+      }
+      #controls button {
+        padding: 12px 18px;
+      }
+      #ready {
+        background: linear-gradient(#fff17b, #e8b52d);
+        min-height: 55px;
+      }
+      #topic {
+        background: #14243edb;
+        border-radius: 10px;
+        padding: 10px;
+      }
+      #controls input {
+        font-size: 16px;
+      }
+      #teams button {
+        min-height: 35px;
+        padding: 5px;
+      }
+      #teams button[data-team='1'] {
+        background: #a83e50;
+      }
+      #teams[hidden] {
+        display: none;
+      }
+      #left {
+        top: 40%;
+      }
+      #speechBox {
+        position: fixed;
+        top: 15%;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(80vw, 540px);
+        padding: 12px 18px;
+        background: #10151aee;
+        border: 2px solid #70aaff;
+        border-radius: 12px;
+        color: white;
+        z-index: 7;
+        pointer-events: none;
+        text-align: center;
+      }
+      #speechBox small,
+      #speechBox strong {
+        display: block;
+      }
+      #speechBox strong {
+        font-size: clamp(17px, 3vw, 25px);
+      }
+      #speechBox[hidden] {
+        display: none;
+      }
+      #fpsMeter {
+        position: fixed;
+        top: 8px;
+        right: 70px;
+        color: white;
+        background: #0009;
+        padding: 4px;
+        pointer-events: none;
+      }
+      canvas {
+        touch-action: none;
+      }
+      #topic:empty,
+      #timer:empty,
+      #speechBox:empty {
+        display: none;
+      }
+      @media (pointer: coarse),
+        (max-height: 500px) and (orientation: landscape) {
+        body {
+          font-size: 12px;
+        }
+        #top {
+          top: max(6px, env(safe-area-inset-top));
+          left: max(8px, env(safe-area-inset-left));
+          font-size: 18px;
+        }
+        #menu {
+          top: max(5px, env(safe-area-inset-top));
+          right: max(8px, env(safe-area-inset-right));
+          margin: 0;
+          min-height: 32px;
+          padding: 5px 9px;
+          font-size: 12px;
+        }
+        #fpsMeter {
+          top: 9px;
+          right: calc(max(8px, env(safe-area-inset-right)) + 76px);
+          font-size: 11px;
+          padding: 3px;
+        }
+        #left {
+          top: auto;
+          bottom: max(8px, env(safe-area-inset-bottom));
+          left: max(8px, env(safe-area-inset-left));
+          width: clamp(100px, 21vw, 155px);
+          max-height: calc(100dvh - 52px - env(safe-area-inset-bottom));
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          scrollbar-width: thin;
+        }
+        #left button,
+        #teams button {
+          min-height: 28px;
+          padding: 4px 5px;
+          font-size: 12px;
+          margin: 2px 0;
+          box-shadow: 0 1px 0 #172a4a;
+        }
+        #left #ready {
+          min-height: 34px;
+          font-size: 14px;
+        }
+        #chat {
+          right: max(8px, env(safe-area-inset-right));
+          bottom: max(8px, env(safe-area-inset-bottom));
+          width: clamp(190px, 38vw, 330px);
+          max-height: calc(100dvh - 52px - env(safe-area-inset-bottom));
+          padding: 5px;
+          overflow-y: auto;
+        }
+        #chatHeader button,
+        #chatEntry button,
+        #voiceRow button {
+          min-height: 28px;
+          padding: 3px 6px;
+          font-size: 12px;
+          margin: 0;
+        }
+        #chatEntry,
+        #voiceRow {
+          gap: 3px;
+          flex-wrap: nowrap;
+        }
+        #chatEntry input,
+        #chatEntry select {
+          font-size: 12px;
+          padding: 4px;
+          margin: 0;
+          min-width: 0;
+        }
+        #chatEntry input {
+          flex: 1;
+          width: 0;
+        }
+        #chatEntry select {
+          max-width: 42%;
+        }
+        #messages {
+          height: clamp(20px, 8dvh, 42px);
+        }
+        #members {
+          max-height: 32px;
+          overflow: auto;
+        }
+        #controls {
+          bottom: max(8px, env(safe-area-inset-bottom));
+          width: 36vw;
+          max-height: 55dvh;
+          overflow: auto;
+        }
+        #controls button {
+          min-height: 30px;
+          padding: 4px 6px;
+          font-size: 12px;
+        }
+        #controls input {
+          width: 95%;
+          margin: 2px;
+        }
+        #match {
+          top: 38px;
+          width: 56vw;
+        }
+        #match h2 {
+          font-size: 16px;
+          margin: 4px;
+        }
+        #speechBox {
+          top: 45px;
+          width: 55vw;
+          padding: 5px 8px;
+        }
+        #speechBox strong {
+          font-size: 15px;
+        }
+        dialog {
+          max-height: calc(100dvh - 24px);
+          overflow: auto;
+        }
+        #walkButtons {
+          bottom: max(8px, env(safe-area-inset-bottom));
+          left: max(8px, env(safe-area-inset-left));
+        }
+      }
+      @media (pointer: coarse) and (orientation: portrait) {
+        #left {
+          width: 32vw;
+        }
+        #chat {
+          width: 60vw;
+        }
+        #controls {
+          bottom: calc(var(--chat-height, 100px) + 16px);
+          width: 90vw;
+        }
+        #match {
+          width: 90vw;
+        }
+      }
+      #shopBtn {
+        position: fixed;
+        top: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 8;
+        background: #77571d;
+        color: #fff4bf;
+      }
+      #shopBtn[hidden],
+      #resultCard[hidden] {
+        display: none;
+      }
+      #shopDialog {
+        width: min(680px, 94vw);
+      }
+      .shopGrid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+        gap: 5px;
+      }
+      .shopGrid button {
+        min-height: 48px;
+      }
+      .statusCard {
+        background: #14243ef2;
+        border: 1px solid #7194bf;
+        border-radius: 9px;
+        padding: 9px;
+        font-size: clamp(15px, 2vw, 23px);
+        font-weight: 800;
+        margin: 4px;
+        color: white;
+      }
+      #resultCard {
+        position: fixed;
+        left: 50%;
+        top: 45%;
+        transform: translate(-50%, -50%);
+        width: min(620px, 82vw);
+        background: #111c30f5;
+        border: 2px solid #e7c66c;
+        border-radius: 18px;
+        padding: 18px;
+        z-index: 9;
+        text-align: center;
+        font-size: clamp(20px, 4vw, 38px);
+        font-weight: 900;
+        box-shadow: 0 8px 40px #0008;
+      }
+      .answerTeam {
+        padding: 10px;
+        margin: 8px;
+        border-radius: 10px;
+        font-size: clamp(17px, 3vw, 28px);
+      }
+      .team0 {
+        background: #23518d;
+      }
+      .team1 {
+        background: #913a4c;
+      }
+      #timer:not(:empty) {
+        display: inline-block;
+        background: #152a50e8;
+        border-radius: 8px;
+        padding: 5px 12px;
+        font-size: 20px;
+      }
+      body:has(#resultCard:not([hidden])) #controls {
+        visibility: hidden;
+      }
+      @media (pointer: coarse) {
+        #shopBtn {
+          font-size: 12px;
+          min-height: 30px;
+          padding: 4px 8px;
+          top: 5px;
+        }
+        .statusCard {
+          font-size: 15px;
+          padding: 5px;
+        }
+        #resultCard {
+          padding: 10px;
+        }
+      }
+      #left,
+      #panel,
+      #menu,
+      #invite {
+        display: none !important;
+      }
+      #whoReturn {
+        position: fixed;
+        z-index: 12;
+        top: 8px;
+        right: 12px;
+        margin: 0;
+        min-height: 36px;
+        font-size: 13px;
+      }
+      #loading {
+        position: fixed;
+        z-index: 8;
+        top: 28%;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #122647;
+        padding: 0.6rem 1rem;
+        border-radius: 8px;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="whoReturn" type="button">ロビーに戻る</button>
+    <p id="loading" role="status">メンバーの接続を待っています</p>
+    <div
+      id="introName"
+      style="
+        position: fixed;
+        bottom: 35%;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 30px;
+        font-weight: 900;
+        z-index: 5;
+        pointer-events: none;
+      "
+    ></div>
+    <div id="labels"></div>
+    <div id="spectatorHUD" hidden><span id="safeStatus"></span></div>
+    <div id="walkButtons" hidden>
+      <div style="text-align: center"><button data-walk="KeyW">↑</button></div>
+      <button data-walk="KeyA">←</button><button data-walk="KeyS">↓</button
+      ><button data-walk="KeyD">→</button
+      ><button id="punchButton">パンチ</button>
+    </div>
+    <div id="top">WHO AM I? <small>2.5.1</small></div>
+    <button id="menu">☰ ESC</button>
+    <div id="left">
+      <button id="rules">ルール設定</button
+      ><button id="spectate">観戦に切替</button
+      ><button id="ready">準備OK</button><small id="count"></small>
+      <div id="teams">
+        <button data-team="0">青チーム</button
+        ><button data-team="1">赤チーム</button
+        ><button data-team="-1">観戦</button>
+      </div>
+    </div>
+    <div id="match">
+      <h2 id="topic"></h2>
+      <div id="secret"></div>
+      <h2 id="timer"></h2>
+      <div id="history"></div>
+    </div>
+    <div id="controls"></div>
+    <div id="chat">
+      <div id="chatHeader">
+        <strong>チャット</strong
+        ><button id="chatToggle" aria-expanded="true">−</button>
+      </div>
+      <div id="chatBody">
+        <div id="members"></div>
+        <div id="messages"></div>
+        <div id="chatEntry">
+          <select id="scope">
+            <option value="party">パーティー</option>
+            <option value="team">チーム</option></select
+          ><input id="message" placeholder="チャット" /><button id="send">
+            送信
+          </button>
+        </div>
+        <div id="voiceRow">
+          <meter
+            id="volume"
+            min="0"
+            max="1"
+            value="0"
+            style="width: 65px"
+          ></meter
+          ><button id="mic">🎙 OFF</button>
+        </div>
+      </div>
+    </div>
+    <aside id="panel">
+      <button id="close">閉じる</button>
+      <h3>オンライン</h3>
+      <div id="online"></div>
+      <div id="detail"></div>
+      <button id="leave">パーティー離脱</button>
+    </aside>
+    <div id="toast"></div>
+    <div id="invite" hidden></div>
+    <dialog id="login">
+      <h2>プレイヤー名</h2>
+      <input id="name" maxlength="24" /><button id="enter">開始</button>
+    </dialog>
+    <dialog id="settings">
+      <h2>ルール設定</h2>
+      <label><input type="checkbox" id="letters" />頭文字指定</label
+      ><select id="mode">
+        <option value="2">1vs1</option>
+        <option value="4">2vs2</option>
+      </select>
+      <div id="kana"></div>
+      <div id="checks"></div>
+      <button id="save">保存</button><button id="cancel">閉じる</button>
+    </dialog>
+    <dialog id="paper">
+      <h2 id="paperTitle">チームメモ</h2>
+      <textarea
+        id="memoText"
+        rows="10"
+        style="
+          width: 100%;
+          font: 18px system-ui;
+          background: #fffdf2;
+          color: #333;
+        "
+      ></textarea>
+      <pre id="tabletText" style="white-space: pre-wrap"></pre>
+      <button id="paperClose">閉じる</button>
+    </dialog>
+    <script>
+      ;(() => {
+        const chat = document.getElementById('chat'),
+          body = document.getElementById('chatBody'),
+          toggle = document.getElementById('chatToggle')
+        const measure = () =>
+          document.documentElement.style.setProperty(
+            '--chat-height',
+            chat.getBoundingClientRect().height + 'px',
+          )
+        toggle.onclick = () => {
+          body.hidden = !body.hidden
+          toggle.textContent = body.hidden ? '+' : '−'
+          toggle.setAttribute('aria-expanded', String(!body.hidden))
+          measure()
+        }
+        new ResizeObserver(measure).observe(chat)
+        measure()
+      })()
+    </script>
+    <script src="/socket.io/socket.io.js"></script>
+    <script type="module" src="./game.js"></script>
+  </body>
+</html>

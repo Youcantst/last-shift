@@ -393,15 +393,19 @@ function readyOrStart(){
 }
 const fpsFrame=$('fpsFrame');
 let fpsRequested=new URLSearchParams(location.search).get('mode')==='fps';
-socket.on('fpsLaunch',({match,access})=>{
+function launchMode(path,title,{match,access}){
  partyMenu.close();keys.clear();clearPad();document.exitPointerLock?.();
  if(!fpsFrame.hidden)return;
- voice.mute();fpsFrame.hidden=false;
- fpsFrame.src='/fps/#'+new URLSearchParams({match,access});
-});
+ voice.mute();fpsFrame.title=title;fpsFrame.hidden=false;
+ fpsFrame.src=path+'#'+new URLSearchParams({match,access});
+}
+socket.on('fpsLaunch',seat=>launchMode('/fps/','FPSチーム戦',seat));
+socket.on('whoLaunch',seat=>launchMode('/who/','Who I AM',seat));
 addEventListener('message',event=>{
- if(event.origin!==location.origin||event.source!==fpsFrame.contentWindow||event.data?.type!=='fps-return')return;
- fpsFrame.hidden=true;fpsFrame.removeAttribute('src');act('fpsReturn');
+ if(event.origin!==location.origin||event.source!==fpsFrame.contentWindow)return;
+ if(!['who-return','fps-return'].includes(event.data?.type))return;
+ fpsFrame.hidden=true;fpsFrame.removeAttribute('src');
+ if(event.data.type==='fps-return')act('fpsReturn');
 });
 $('lobbyMode').onchange=()=>act('mode',{mode:$('lobbyMode').value});
 $('fpsMap').onchange=()=>act('fpsMap',{map:Number($('fpsMap').value)});
@@ -416,7 +420,7 @@ function renderLobby(){
  if(fpsRequested&&host){fpsRequested=false;act('mode',{mode:'fps'});}
  $('lobbyMode').value=state.mode||'shift';
  $('lobbyMode').disabled=!host||state.spectator;
- $('hostSettings').hidden=state.mode==='fps';
+ $('hostSettings').hidden=state.mode!=='shift';
  $('fpsMapField').hidden=state.mode!=='fps';
  $('fpsMap').disabled=!host||state.fpsActive;
  $('fpsMap').value=String(state.fpsMap);
