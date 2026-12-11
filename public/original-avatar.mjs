@@ -1,3 +1,4 @@
+import {dressExpansion} from './avatar-shapes.mjs';
 import * as T from 'three';
 
 export function makeOriginalSuit(suit,design,color,{mat,box,rounded,sphere},skeleton=false){
@@ -39,6 +40,10 @@ export function makeOriginalSuit(suit,design,color,{mat,box,rounded,sphere},skel
    for(const x of [-.192,.192])capsule(.055,.29,0x777a77,x,1.47,-.314,suit);
    capsule(.22,.14,0x2c3f4b,0,.99,0,suit).scale.set(1.2,.68,.85);
    capsule(.095,.12,0x203440,0,1.79,0,suit);
+   if(design.variant){
+     dressExpansion(suit,design,{mat,box,rounded,sphere});
+     for(const part of suit.children)if(part.isMesh&&part.position.y>1.16&&part.position.y<1.8){part.position.x*=design.width;part.scale.x*=design.width;}
+   }else{
    const helmet=sphere(.241,shell,0,1.98,.007,suit);helmet.scale.set(.98,1.13,1);
    if(design.shape===1)rounded(.41,.09,.19,shell,0,2.108,.157,suit);
    if(design.shape===2){
@@ -71,6 +76,7 @@ export function makeOriginalSuit(suit,design,color,{mat,box,rounded,sphere},skel
      }
      box(.16,.025,.035,color,-.14,1.59,.24,suit,.27);
    }
+   }
    for(const part of [...suit.children]){
      if(!part.isMesh)continue;
      if(part.position.y>=1.82)moveParts(head,[part],yHead);
@@ -79,24 +85,25 @@ export function makeOriginalSuit(suit,design,color,{mat,box,rounded,sphere},skel
    }
    for(const s of [-1,1]){
      const side=s>0?'l':'r';
-     const leg=skeleton?bone('thigh_'+side,pelvis,s*.17,0,0):new T.Group();
-     if(!skeleton){leg.position.set(s*.17,1.02,0);suit.add(leg);}
-     capsule(.106,.27,shell,0,-.216,0,leg);
+     const width=design.width??1;
+     const leg=skeleton?bone('thigh_'+side,pelvis,s*.17*width,0,0):new T.Group();
+     if(!skeleton){leg.position.set(s*.17*width,1.02,0);suit.add(leg);}
+     capsule(.106*width,.27,shell,0,-.216,0,leg);
      const knee=skeleton?bone('calf_'+side,leg,0,-.43,0):new T.Group();if(!skeleton){knee.position.y=-.43;leg.add(knee);}
-     capsule(.087,.29,0x354b59,0,-.209,0,knee);
+     capsule(.087*width,.29,design.variant?shell:0x354b59,0,-.209,0,knee);
      box(.17,.16,.11,0x4f6473,0,.01,.073,knee);
      const ankle=skeleton?bone('foot_'+side,knee,0,-.456,0):new T.Group();if(!skeleton){ankle.position.y=-.456;knee.add(ankle);}
      if(skeleton)bone('ball_'+side,ankle,0,-.09,.18);
      rounded(.183,.145,.31,0x31383b,0,-.047,.083,ankle);
      rounded(.186,.031,.32,0x202322,0,-.124,.087,ankle);
      for(let bar=0;bar<3;bar++)box(.102,.012,.013,0x666a61,0,.02,.063+bar*.037,ankle);
-     const arm=skeleton?bone('upperarm_'+side,chest,s*.36,.20,0):new T.Group();if(!skeleton){arm.position.set(s*.36,1.67,0);suit.add(arm);}
+     const arm=skeleton?bone('upperarm_'+side,chest,s*.36*width,.20,0):new T.Group();if(!skeleton){arm.position.set(s*.36*width,1.67,0);suit.add(arm);}
      rounded(.239,.227,.29,shell,0,-.01,0,arm);
      box(.176,.028,.025,color,0,-.035,.152,arm,.22);
      capsule(.081,.19,trim,0,-.16,0,arm);
      const elbow=skeleton?bone('lowerarm_'+side,arm,0,-.31,0):new T.Group();if(!skeleton){elbow.position.y=-.31;arm.add(elbow);}
      if(skeleton)bone('hand_'+side,elbow,0,-.30,.028);
-     capsule(.069,.17,0x344d58,0,-.14,0,elbow);
+     capsule(.069*width,.17,design.variant?shell:0x344d58,0,-.14,0,elbow);
      capsule(.06,.08,0x172b37,0,-.30,.028,elbow);
      limbs.push({leg,knee,ankle,arm,elbow,s});
    }

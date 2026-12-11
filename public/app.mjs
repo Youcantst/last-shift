@@ -8,6 +8,7 @@ import {createVoice} from './voice.mjs';
 import {suits,suitIndex} from './rules.mjs';
 import {roles,rulesAt,newTasks,physicalTask,taskInteractionRange,taskTarget,maxPlayers,terminalChallenge} from './rules.mjs';
 import {stages,stageAt,gridSize,lowerOffset,deckOf,hallSpawn,roomSeat} from './deck.mjs';
+import {cloakDuration,cloakCooldown,loungeMove,waitingPhase} from './shift-upgrade.mjs';
 import {createScene} from './scene.mjs';
 
 const $=id=>document.getElementById(id);
@@ -45,6 +46,13 @@ roleToggle.onclick=toggleRole;
 const front=$('front'),hud=$('hud'),overlay=$('overlay'),dialog=$('dialog');
 const field=$('name'),clock=()=>Date.now()+offset;
 let state=null,offset=0,credentials,challenge=null,modal='',modeKey='',cut=null,toastTimer,hudToken='',messageCount=-1,jobSequence=[],audio;
+function qualityPicker(){
+ const label=node('label','グラフィック品質','field'),select=document.createElement('select');
+ for(const [value,name] of [['low','低'],['medium','中'],['high','高']])option(select,value,name);
+ select.value=localStorage.getItem('shift-quality')||(matchMedia('(pointer: coarse)').matches?'low':'medium');
+ select.onchange=()=>{localStorage.setItem('shift-quality',select.value);scene?.quality(select.value);};
+ label.append(select);return label;
+}
 let map=rulesAt(0),activeStage=0,emoteArm=0;
 let scene;
 function setStage(id){
@@ -119,7 +127,10 @@ function practice(type,data){
    state.messages.push({name:me.name,text:data.text});state.chatAt=now;
  }
  if(type==='skipTalk')state.phase='vote';
- if(type==='emote')me.emote=now;
+ if(type==='emote'&&now-(me.emote||0)>=3000)me.emote=now;
+ if(type==='cloak'&&state.phase==='play'&&me.alive&&state.me.role==='impostor'&&(state.me.cd.cloak||0)<=now){
+   state.me.cloakUntil=me.cloakUntil=now+cloakDuration;state.me.cd.cloak=now+cloakCooldown;
+ }
  if(type==='kill'&&target?.alive&&target.id!==me.id){
    if(state.me.used||(state.me.cd.kill||0)>now)return;
    target.alive=false;target.body=true;state.me.cd.kill=now+15000;
@@ -128,7 +139,7 @@ function practice(type,data){
    cut={attacker:me.id,target:target.id,...target.death};tone();
  }
  if(type==='scan'&&target&&!state.me.used){state.me.used=true;notify(target.name+'の役職はエージェントです');}
- if(type==='dark'&&(state.me.cd.dark||0)<=now){state.blackout=now+5000;state.me.cd.dark=now+80000;}
+ if(type==='dark'&&(state.me.cd.dark||0)<=now){state.blackout=now+(stageAt(state.stage).sabotage||5000);state.me.cd.dark=now+80000;}
  if(type==='banana'&&(state.me.cd.banana||0)<=now){state.banana=now+10000;state.me.cd.banana=now+90000;}
  if(type==='meeting'){
    state.phase='report';state.phaseAt=now;state.report={name:me.name,id:me.id};
@@ -170,6 +181,8 @@ const suitField=$('suit');
 const selectedSuit=()=>suitIndex(Number(suitField.value));
 
 const availableSuits=new Set();
+let preview,previewLoad;
+function updatePreview(){if($('skinPicker').open)preview?.show(selectedSuit());}
 function restoreSuit(){
  const stored=suitIndex(Number(localStorage.getItem('shift-suit')));
  suitField.value=String(availableSuits.has(stored)?stored:0);
@@ -182,7 +195,7 @@ function registerSuit(id){
    const card=button(suit.name,()=>{suitField.value=String(id);suitField.dispatchEvent(new Event('change'));});
    card.dataset.suit=id;
    const portrait=document.createElement('img');
-   portrait.src='/avatar-assets/'+(suit.asset||'original-'+id)+'.png';portrait.alt='';portrait.loading='lazy';
+   portrait.src=suit.variant?'/portraits/'+id+'.png':'/avatar-assets/'+(suit.asset||'original-'+id)+'.png';portrait.alt='';portrait.loading='lazy';
    card.prepend(portrait);$('avatarCards').append(card);
  }
 }
@@ -191,8 +204,10 @@ fetch('/avatar-options').then(r=>r.json()).then(ids=>{
  ids.forEach(registerSuit);restoreSuit();markSuit();
 }).catch(()=>{});
 function markSuit(){
+ updatePreview();
  for(const card of $('avatarCards').children)card.setAttribute('aria-pressed',String(card.dataset.suit===suitField.value));
 }
+$('freeStart').parentElement.append(qualityPicker());
 $('modeSwitch').onclick=()=>$('modeList').showModal();
 $('modeList').querySelector('a').onclick=e=>{
  if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
@@ -286,6 +301,26 @@ socket.on('taskStatus',value=>{
  if(value.done){challenge=null;modeKey='';notify(value.text);}else challenge.progress=value.progress;
  render();
 });
+const stepSounds=new Map();
+socket.on('footstep',({surface,gain,pan})=>{
+ if(!audio||audio.state!=='running'||state?.phase!=='play'||gain<.015)return;
+ if(!stepSounds.has(surface)){
+   const length=Math.floor(audio.sampleRate*.13),buffer=audio.createBuffer(1,length,audio.sampleRate);
+   const band=surface==='snow'?.25:surface==='deck'?.12:.56,data=buffer.getChannelData(0);
+   let smoothed=0;
+   for(let i=0;i<length;i++){
+     smoothed+=(Math.random()*2-1-smoothed)*band;
+     data[i]=Math.exp(-7*i/length)*(smoothed*.8+Math.sin(i*.017)*(surface==='metal'?.25:.48));
+   }
+   stepSounds.set(surface,buffer);
+ }
+ const source=audio.createBufferSource(),volume=audio.createGain(),panner=audio.createStereoPanner();
+ source.buffer=stepSounds.get(surface);volume.gain.value=gain*.31;panner.pan.value=pan;
+ source.connect(volume).connect(panner).connect(audio.destination);source.start();
+});
+document.addEventListener('pointerdown',()=>{
+ try{audio??=new AudioContext();audio.resume().catch(()=>{});}catch{}
+},{once:true});
 function tone(effect='kill'){
  try{
    if(!audio)audio=new AudioContext();
@@ -335,7 +370,11 @@ $('create').onsubmit=e=>{
  enter(requested?{mode:'join',code:requested}:{mode:'create'});
 };
 $('hostImp').onchange=()=>act('settings',{impostors:Number($('hostImp').value)});
-$('skinOpen').onclick=$('lobbySkin').onclick=()=>$('skinPicker').showModal();
+$('skinOpen').onclick=$('lobbySkin').onclick=()=>{
+ $('skinPicker').showModal();
+ previewLoad??=import('./suit-preview.mjs').then(({suitPreview})=>{preview=suitPreview($('suitPreview'));updatePreview();}).catch(()=>{$('suitPreview').hidden=true;});
+ updatePreview();
+};
 function readyOrStart(){
  if(state?.phase!=='lobby')return;
  $('lobbyError').textContent='';
@@ -398,9 +437,9 @@ document.addEventListener('contextmenu',event=>{
  if((touch||event.pointerType==='touch')&&(state||event.target.closest('button'))&&!event.target.closest('input,textarea,select,[contenteditable]'))event.preventDefault();
 });
 const revealing=()=>state?.phase==='play'&&state.introUntil>clock();
-const movingPhase=()=>['play','countdown'].includes(state?.phase);
+const movingPhase=()=>state?.phase==='play'||waitingPhase(state?.phase);
 const meetingPhase=()=>['talk','vote','result'].includes(state?.phase);
-const canLook=()=>!admin.open&&(movingPhase()||meetingPhase())&&!revealing()&&!modal&&!challenge&&chatForm.hidden;
+const canLook=()=>!admin.open&&(movingPhase()||meetingPhase())&&!revealing()&&(!modal||modal==='exploreVote')&&!challenge&&chatForm.hidden;
 function look(dx,dy){
  if(!Number.isFinite(dx)||!Number.isFinite(dy))return;
  const distance=Math.hypot(dx,dy);
@@ -460,9 +499,10 @@ addEventListener('keydown',e=>{
    return;
  }
  if(e.repeat&&['Digit6','Digit7','KeyF','KeyN','Escape','KeyL'].includes(e.code))return;
+ if(e.code==='Digit6')emoteArm=performance.now()+1100;
+ if(e.code==='Digit7'&&emoteArm>performance.now()){emoteArm=0;act('emote');}
  if(meetingPhase()){
-   if(e.code==='Digit6')emoteArm=performance.now()+1100;
-   if(e.code==='Digit7'&&emoteArm>performance.now()){emoteArm=0;act('emote');}
+   if(e.code==='KeyQ'&&!e.repeat)openScan();
    if(e.code==='KeyF'&&state.phase==='talk'&&point()?.alive){modal=modal==='speak'?'':'speak';render();}
    if(e.code==='Escape'&&modal){modal='';render();}
    return;
@@ -470,8 +510,10 @@ addEventListener('keydown',e=>{
  if(!chatForm.hidden)return;
 
  if(!movingPhase())return;
+ if(state.phase==='mapVote'&&e.code==='Escape'){document.exitPointerLock?.();modal=modal==='exploreVote'?'':'exploreVote';render();return;}
+ if(state.phase==='mapVote'&&modal!=='exploreVote')return;
  if(e.code==='KeyN'&&state.phase==='play'){mapFloor=null;modal=modal==='map'?'':'map';render();return;}
- if(motion.includes(e.code)){e.preventDefault();if(!modal&&!challenge)keys.add(e.code);return;}
+ if(motion.includes(e.code)){e.preventDefault();if((!modal||modal==='exploreVote')&&!challenge)keys.add(e.code);return;}
  if(e.code==='Escape'){openMenu();return;}
  if(e.code==='KeyR'){toggleView();return;}
  if(e.code==='Space'){e.preventDefault();if(!e.repeat&&!modal&&!challenge&&!revealing())act('jump');return;}
@@ -479,6 +521,7 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyE'&&!e.repeat)activity();
  if(e.code==='KeyK'&&!e.repeat)tryKill();
  if(!point()?.alive||modal||challenge)return;
+ if(state.me.role==='impostor'&&e.code==='KeyC'&&!e.repeat)act('cloak');
  if(state.me.role==='impostor'&&e.code==='KeyT'){act('dark');tone('sabotage');}
  if(state.me.role==='impostor'&&e.code==='KeyF'){act('banana');tone('sabotage');}
  if(e.code==='KeyQ')openScan();
@@ -486,12 +529,13 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>keys.delete(e.code));
 function openMenu(){
  if(!movingPhase())return;
+ if(state.phase==='mapVote'){document.exitPointerLock?.();modal='';render();return;}
 
  if(challenge){challenge=null;act('cancelTask');}else modal=modal?'':'pause';
  keys.clear();clearPad();modeKey='';render();
 }
 function openScan(){
- if(state.me.role==='seer'&&!state.me.used&&state.banana<=clock()&&state.blackout<=clock()){
+ if(['play','talk','vote'].includes(state.phase)&&point()?.alive&&state.me.role==='seer'&&!state.me.used&&state.banana<=clock()&&state.blackout<=clock()){
    modal='scan';keys.clear();clearPad();render();
  }
 }
@@ -527,6 +571,8 @@ tapControl('touchJump',()=>{if(chatForm.hidden&&!revealing())act('jump');});
 tapControl('touchChat',()=>toggleNearbyChat(chatForm.hidden));
 tapControl('touchKill',tryKill);
 tapControl('touchDark',()=>act('dark'));
+tapControl('touchCloak',()=>act('cloak'));
+tapControl('touchEmote',()=>act('emote'));
 tapControl('touchBanana',()=>act('banana'));
 tapControl('touchScan',openScan);
 tapControl('touchUse',activity);
@@ -550,7 +596,7 @@ function movementInput(turnCamera=false){
  if($('voiceSettings').open||state?.me.ventTrip||!movingPhase()||revealing()||!point()||(!free&&!socket.connected))return null;
  let x=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+pad.x;
  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+pad.z;
- if(admin.open||!chatForm.hidden||modal||challenge||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<(cut.kind==='counter'?counterDuration:2240)))x=z=0;
+ if(admin.open||!chatForm.hidden||(modal&&modal!=='exploreVote')||(state.phase==='mapVote'&&modal!=='exploreVote')||challenge||((cut?.attacker===state.me.id||cut?.target===state.me.id)&&clock()-cut.at<(cut.kind==='counter'?counterDuration:2240)))x=z=0;
  else if(turnCamera)yaw+=(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))*.085;
  const scale=Math.max(1,Math.hypot(x,z)), cos=Math.cos(yaw),sin=Math.sin(yaw);
  const sprint=z<=0&&(keys.has('ShiftLeft')||keys.has('ShiftRight')||(touch&&touchSprint));
@@ -644,6 +690,8 @@ function renderHud(){
  const ability=[];
  function cd(key,name,field){const rem=Math.ceil(((state.me.cd?.[field]||0)-now)/1000);ability.push([key,rem>0?`${name} ${rem}秒`:name]);}
  if(me.alive&&isImpostor){cd('左クリック','キル','kill');cd('T','停電','dark');cd('F','バナナ化','banana');}
+ const cloakLeft=Math.max(0,Math.ceil(((state.me.cloakUntil||0)-now)/1000));
+ if(me.alive&&isImpostor){if(cloakLeft)ability.push(['C',`透明化中 ${cloakLeft}秒`]);else cd('C','透明化','cloak');}
  if(me.alive&&role==='seer')ability.push(['Q',state.me.used?'鑑定済み':'役職を調べる']);
  if(me.alive&&role==='killer')ability.push(['左クリック',state.me.used?'使用済み':'キル（1回）']);
  const token=JSON.stringify([role,done,totalTasks,me.alive,ability,free,state.stage]);
@@ -657,6 +705,8 @@ function renderHud(){
  $('touchKill').hidden=!me.alive||(!isImpostor&&(role!=='killer'||state.me.used));
  $('touchDark').hidden=!isImpostor||!me.alive;
  $('touchBanana').hidden=!isImpostor||!me.alive;
+ $('touchCloak').hidden=state.phase!=='play'||!isImpostor||!me.alive;
+ $('touchEmote').hidden=!me.alive;
  $('touchScan').hidden=role!=='seer'||state.me.used||!me.alive;
  $('touchUse').disabled=!available()?.type;
  function touchCooldown(id, label, field){
@@ -665,6 +715,7 @@ function renderHud(){
    $(id).textContent=seconds>0?`${label} ${seconds}秒`:label;
  }
  if(isImpostor){touchCooldown('touchDark','停電','dark');touchCooldown('touchBanana','バナナ化','banana');}
+ if(isImpostor){touchCooldown('touchCloak','透明化','cloak');if(cloakLeft)$('touchCloak').textContent=`透明化中 ${cloakLeft}秒`;}
  if(isImpostor||role==='killer')touchCooldown('touchKill','キル','kill');
  drawMap(me);
 }
@@ -681,6 +732,8 @@ function heading(title,timer){
 function renderTalk(){
  $('discussionClock').textContent=`会議 ${Math.max(0,Math.ceil((state.until-clock())/1000))}秒`;
  $('speech').disabled=!point().alive;
+ $('meetingScan').hidden=!point().alive||state.me.role!=='seer'||state.me.used;
+ $('meetingEmote').hidden=!point().alive;
  const remaining=Math.max(0,Math.ceil((state.phaseAt+10000-clock())/1000));
  $('skipTalk').disabled=remaining>0||state.skipReady||!point().alive;
  $('skipTalk').textContent=remaining?`スキップまで ${remaining}秒`:`スキップ ${state.skipCount||0}/${state.eligible}`;
@@ -705,9 +758,11 @@ function renderTalk(){
  $('sendStatement').disabled=rest>0;$('sendStatement').textContent=rest?`次の発言まで ${rest}秒`:'発言する';
 }
 function renderVote(){
- pane('vote'+(state.vote||''),el=>{
+ pane('vote'+(state.vote||'')+(state.me.used?'used':''),el=>{
    el.append(heading('投票',true),node('p',`追放には ${Math.ceil(state.eligible/2)} 票以上が必要です。`));
    if(!point().alive){el.append(node('p','観戦中'));return;}
+   if(state.me.role==='seer'&&!state.me.used)el.append(button('鑑定 Q',openScan,'secondary'));
+   el.append(button('67',()=>act('emote'),'secondary'));
    if(state.vote){el.append(node('p','投票を受け付けました'));return;}
    for(const p of state.players.filter(q=>q.alive))el.append(button(p.name,()=>act('vote',{target:p.id}),'secondary choice'));
    el.append(button('投票しない',()=>act('vote',{target:'skip'}),'primary choice'));
@@ -823,27 +878,32 @@ function render(){
  $('phaseBanner').textContent=phase==='gateOpening'?'全タスク完了 · 脱出ゲート開放':phase==='evacLaunch'?state.escapeBy.name+' が脱出デッキから発進':cargoTimer?'貨物コンテナ　'+Math.ceil((cinematicTiming.burstAt-elapsed)/1000)+'秒':
    phase==='report'?`${state.report.name}が通報した！`:phase==='countdown'?`${stageAt(state.stage).name}　${Math.max(0,Math.ceil((state.until-clock())/1000))}`:'';
  $('guide').hidden=!state||revealing()||phase==='flight'||phase==='arrival';
- $('guide').textContent=meetingPhase()?'Y 発言　／　6 → 7 エモート':inLobby?'Esc オンライン　／　Y チャット': 'WASD 移動　／　Shift 走る　／　E 操作　／　N マップ　／　R 視点　／　Space ジャンプ　／　Y チャット';
+ $('guide').textContent=meetingPhase()?'Y 発言　／　Q 鑑定　／　6 → 7 エモート':inLobby?'Esc オンライン　／　Y チャット　／　6 → 7 エモート': 'WASD 移動　／　Shift 走る　／　E 操作　／　N マップ　／　R 視点　／　Space ジャンプ　／　Y チャット　／　6 → 7 エモート';
  $('blackout').hidden=phase!=='arrival';
  if(inLobby)renderLobby();
  if(play)renderHud();
  if(phase==='arrival')$('blackout').hidden=false;
- if(phase==='mapVote'){
-   pane('stageVote',el=>{
-     el.append(heading('ステージ投票',true));
-     for(const s of stages){
+ $('returnMapVote').hidden=phase!=='mapVote'||modal!=='exploreVote';
+ if(phase==='mapVote'&&modal==='exploreVote'){overlay.hidden=true;modeKey='';}
+ else if(phase==='mapVote'){
+   const choices=(state.mapChoices||[]).map(stageAt);
+   pane('stageVote'+choices.map(s=>s.id).join('-'),el=>{
+     el.append(heading('ステージ投票',true),node('p','', 'mapVoteClock'));
+     el.append(button('待機所を探索',()=>{modal='exploreVote';render();},'secondary'));
+     for(const s of choices){
        const b=button('',()=>act('mapVote',{choice:s.id}),'secondary stageChoice');
        b.id='stage'+s.id;b.append(node('strong',s.name),node('small',s.detail),node('span','','tally'));el.append(b);
      }
    });
-   for(const s of stages){
+   overlay.querySelector('.mapVoteClock').textContent=`投票終了まで ${Math.max(0,Math.ceil((state.until-clock())/1000))}秒`;
+   for(const s of choices){
      const b=$('stage'+s.id);b.classList.toggle('active',state.mapVote===s.id);b.querySelector('.tally').textContent=`${state.mapTally[s.id]}票`;
    }
  }
  else if(revealing())roleIntro();
  else if(meetingCut){overlay.hidden=true;modeKey='';}
- else if(state?.phase==='talk')renderTalk();
- else if(state?.phase==='vote')renderVote();
+ else if(state?.phase==='talk'&&modal!=='scan')renderTalk();
+ else if(state?.phase==='vote'&&modal!=='scan')renderVote();
  else if(state?.phase==='result')renderResult();
  else if(state?.phase==='end'&&!(cut&&clock()-cut.at<(cut.kind==='counter'?counterDuration:2400)&&(cut.attacker===state.me.id||cut.target===state.me.id)))renderEnd();
  else if(modal==='map'){
@@ -872,6 +932,7 @@ function render(){
  });
  else if(modal==='pause')pane('pause',el=>{
    el.append(heading(free?'フリーモード':'メニュー'));
+   el.append(qualityPicker());
    if(free){el.append(node('p','練習する役職'));rolePicker(el);}
    else{
      el.append(node('p','オンライン対戦は進行中です。'));
@@ -894,7 +955,7 @@ function render(){
    if(free)actions.append(button('練習をリセット',()=>{resetPractice(state.me.role);modal='';render();}));
    actions.append(button(touch?'PC操作に切替':'スマホ操作に切替',toggleTouch),button('退出',leave),button('戻る',()=>{modal='';render();},'primary'));el.append(actions);
  });
- else if(modal==='scan')pane('scan',el=>{
+ else if(modal==='scan')pane('scan'+state.players.filter(p=>p.alive).map(p=>p.id).join('-'),el=>{
    el.append(heading('役職を調べる'),node('p','この試合で1人だけ調べられます。結果は自分の画面に表示されます。'));
    for(const p of state.players.filter(q=>q.alive&&q.id!==state.me.id))el.append(button(p.name,()=>{act('scan',{target:p.id});modal='';render();},'secondary choice'));
    el.append(button('閉じる',()=>{modal='';render();}));
@@ -908,6 +969,9 @@ function render(){
 
 tapControl('lobbyReady',readyOrStart);
 $('skipTalk').onclick=()=>act('skipTalk');
+$('meetingScan').onclick=openScan;
+$('meetingEmote').onclick=()=>act('emote');
+$('returnMapVote').onclick=()=>{document.exitPointerLock?.();modal='';render();};
 $('speech').onclick=()=>{modal=modal==='speak'?'':'speak';render();};
 tapControl('touchMap',()=>{mapFloor=null;modal=modal==='map'?'':'map';render();});
 render();
@@ -936,7 +1000,7 @@ function playEjectionSound(){
 }
 function predictView(dt){
  const self=point(),move=movementInput();
- if(free||!self||!move||state.phase==='countdown'||
+ if(free||!self||!move||
     ((cut?.attacker===self.id||cut?.target===self.id)&&clock()-cut.at<(cut.kind==='counter'?counterDuration:2400))){
    localView=null;return null;
  }
@@ -949,7 +1013,7 @@ function predictView(dt){
  const speed=(move.sprint?5.73:3.66)*(state.phase==='play'&&!self.alive?1.65:1);
  const advance=(dx,dz)=>{
    if(state.phase==='play')map.movePlayer(localView,dx,dz);
-   else if(Math.hypot(localView.x+dx,localView.z+dz)<11.8){localView.x+=dx;localView.z+=dz;}
+   else loungeMove(localView,dx,dz);
  };
  advance(x,z);
  advance(move.x*speed*dt,move.z*speed*dt);

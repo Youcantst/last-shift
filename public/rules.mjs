@@ -1,5 +1,5 @@
 import {insideRefuge} from './escape.mjs';
-import {importedSuits,newOriginalSuits} from './avatar-library.mjs';
+import {importedSuits,newOriginalSuits,expansionSuits} from './avatar-library.mjs';
 import {stages,stageAt,maxPlayers,terminalPoint,localPoint} from './deck.mjs';
 export {maxPlayers};
 export const suits=[
@@ -10,10 +10,10 @@ export const suits=[
  {name:'救助隊員',shell:0xc9b67d,visor:0x474030,shape:2},
  {name:'通信士',shell:0x569194,visor:0x173e47,shape:0},
  ];
-for(const suit of [...importedSuits,...newOriginalSuits])suits[suit.id]=suit;
+for(const suit of [...importedSuits,...newOriginalSuits,...expansionSuits])suits[suit.id]=suit;
 const formerSuits={6:1,8:4,9:5,10:2,11:3,13:0};
 export const suitIndex=value=>Number.isInteger(value)?suits[value]?value:formerSuits[value]??0:0;
-export const roles={agent:'エージェント',seer:'シーア',killer:'キラー',impostor:'インポスター'};
+export const roles={agent:'エージェント',seer:'シーカー',killer:'キラー',impostor:'インポスター'};
 export const colors=['#53dcf7','#f87c72','#b293fb','#65deaa','#f4bf63','#ed89c0','#aabefa','#e3e9f1','#bdc975','#f6a47e','#8bb7bc','#c79594','#90dafa','#e9aa79','#c5b7ff','#95e9ba','#efd489','#d68fbe','#bdd1ff','#ffddc3','#b3dc80','#ebb9a0','#9ae0d7','#d2af86'];
 export const marks=['◆','●','▲','✚','★','■','✦','⬟','◉','✧','◈','◇','⬢','⬣','▣','✜','✸','▤','✿','▥','◎','✷','▰','◈'];
 const roomInfo = [
@@ -102,13 +102,13 @@ function clearAttack(a,b){
  const stations=stationRooms.map(room=>[-1.9,1.9].map(x=>localPoint(room,x,-2.55)));
  const terminals=Array.from({length:8},(_,pass)=>stationRooms.map((room,i)=>{
    const step=pass%room.jobs.length;
-   return {name:room.jobs[step]+(pass>=room.jobs.length?'（再点検）':''),room:i,step,
+   return {name:(stage.work&&step===0?room.name+'の設備を点検':room.jobs[step])+(pass>=room.jobs.length?'（再点検）':''),room:i,step,
      type:'terminal',points:[stations[i][step%2]]};
  })).flat();
  const physical=[
-   {name:'予備バッテリーを配電盤へ運ぶ',type:'carry',item:'バッテリー',points:[localPoint(rooms[10],-.25,.7),localPoint(rooms[0],0,2.8)]},
-   {name:'貨物ケースを格納棚へ運ぶ',type:'carry',item:'貨物ケース',points:[localPoint(rooms[9],0,1.4),localPoint(rooms[5],0,2.6)]},
-   {name:'送水バルブを順に開く',type:'valve',item:'バルブ',points:[localPoint(rooms[11],0,0),localPoint(rooms[8],0,1.2),localPoint(rooms[2],0,1.4)]},
+   {name:stage.work?.[0]||'予備バッテリーを配電盤へ運ぶ',type:'carry',item:'バッテリー',points:[localPoint(rooms[10],-.25,.7),localPoint(rooms[0],0,2.8)]},
+   {name:stage.work?.[1]||'貨物ケースを格納棚へ運ぶ',type:'carry',item:'貨物ケース',points:[localPoint(rooms[stage.id===1?2:9],0,1.4),localPoint(rooms[5],0,2.6)]},
+   {name:stage.work?.[2]||'送水バルブを順に開く',type:'valve',item:'バルブ',points:[localPoint(rooms[11],0,0),localPoint(rooms[8],0,1.2),localPoint(rooms[2],0,1.4)]},
  ];
  const tasks=[...physical,...terminals].slice(0,taskCountForPlayers(maxPlayers));
  const vents=[2,4,7,10,11].map(i=>({...localPoint(rooms[i],1.48,1.28),name:rooms[i].name}));

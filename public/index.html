@@ -22,6 +22,7 @@
 <dialog id="skinPicker" class="panel dialog">
  <h2>スキン選択</h2>
  <label class="field">キャラクター<select id="suit"></select></label>
+ <canvas id="suitPreview" aria-label="スキン試着。ドラッグまたは左右キーで回転"></canvas>
  <div id="avatarCards" class="avatarCards" aria-label="キャラクターの顔と名前"></div>
  <form method="dialog"><button class="secondary">戻る</button></form>
 </dialog>
@@ -53,13 +54,14 @@
 </aside>
 <div id="partyNotices" aria-live="polite"></div>
 <div id="phaseBanner" hidden></div><div id="guide" hidden></div>
-<aside id="meetingBar" hidden><strong id="discussionClock"></strong><div id="chatlog" role="log"></div><div class="inline"><button id="speech" class="primary">発言 Y</button><button id="skipTalk" class="secondary">スキップ</button></div></aside>
+<button id="returnMapVote" class="secondary" type="button" hidden>ステージ投票に戻る</button>
+<aside id="meetingBar" hidden><strong id="discussionClock"></strong><div id="chatlog" role="log"></div><div class="inline"><button id="speech" class="primary">発言 Y</button><button id="meetingScan" class="secondary" hidden>鑑定 Q</button><button id="meetingEmote" class="secondary" type="button">67</button><button id="skipTalk" class="secondary">スキップ</button></div></aside>
 <section id="hud" hidden><div class="status panel"><div class="role-line"><div class="eyebrow" id="role"></div><button id="toggleRole" class="secondary" type="button" aria-pressed="false" title="Hキーで切り替え">役職を隠す</button></div><div id="objective"></div><progress id="jobProgress" max="24" value="0"></progress></div>
 <div class="map panel" id="map"><div class="eyebrow">基地マップ</div><canvas id="minimap" width="180" height="180"></canvas><div id="position"></div></div>
 <div class="reticle" aria-hidden="true"></div><div class="abilities" id="abilities"></div><div id="hint" class="hint"></div><div class="keys">WASD 移動 <b>·</b> Shift 走る <b>·</b> マウス／← → 視点 <b>·</b> R 視点切り替え <b>·</b> E 操作 <b>·</b> Esc メニュー</div></section>
 <div id="touchControls" hidden>
  <div id="joystick" aria-label="移動パッド"><span id="stick"></span></div>
- <div id="touchActions"><button id="touchSprint" type="button" aria-pressed="false">ダッシュ</button><button id="touchView" type="button">三人称へ</button><button id="touchMap">マップ</button><button id="touchMenu">メニュー</button><button id="touchKill">キル</button><button id="touchDark">停電</button><button id="touchBanana">バナナ化</button><button id="touchScan">鑑定</button><button id="touchJump" type="button">ジャンプ</button><button id="touchChat" type="button">チャット</button><button id="touchUse">操作</button></div>
+ <div id="touchActions"><button id="touchSprint" type="button" aria-pressed="false">ダッシュ</button><button id="touchView" type="button">三人称へ</button><button id="touchMap">マップ</button><button id="touchMenu">メニュー</button><button id="touchKill">キル</button><button id="touchDark">停電</button><button id="touchBanana">バナナ化</button><button id="touchScan">鑑定</button><button id="touchCloak">透明化</button><button id="touchEmote">67</button><button id="touchJump" type="button">ジャンプ</button><button id="touchChat" type="button">チャット</button><button id="touchUse">操作</button></div>
 </div>
 <section id="overlay" class="center" hidden><div id="dialog" class="panel dialog"></div></section>
 <aside id="voiceHud"><button id="voiceButton" type="button" class="secondary">ボイス設定</button><meter id="micMeter" min="0" max="1" value="0" aria-label="自分のマイク音量"></meter></aside>

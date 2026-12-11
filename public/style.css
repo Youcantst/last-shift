@@ -130,3 +130,8 @@ body.party-lobby #top{background:linear-gradient(#102e52b8,transparent);border:0
 @media(max-height:600px){.party-left,#waitingBar.party-left{top:auto;bottom:10px;transform:none}.party-left .field{margin:.16rem 0}}
 .party-left,#waitingBar.party-left{max-height:calc(100dvh - 82px);overflow:auto}
 body.party-lobby #front{top:auto;bottom:clamp(14px,4vh,45px);transform:none}
+
+#suitPreview { display:block; width:min(100%, 15rem); aspect-ratio:1; margin:.4rem auto; cursor:grab; touch-action:none; }
+#suitPreview:active { cursor:grabbing; }
+
+#returnMapVote { position:fixed; z-index:7; top:1rem; left:50%; transform:translateX(-50%); }

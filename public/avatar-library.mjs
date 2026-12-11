@@ -20,3 +20,26 @@ const roster=[
  ['気象観測員',0x548990,0x264e5a,4,0xf7e8a4],
 ];
 export const newOriginalSuits=roster.map(([name,shell,visor,shape,accent],index)=>({id:14+index,name,shell,visor,shape,accent}));
+
+export const expansionSuits=[
+ ['ロボット','robot',0x8babb8,0x14252e,.93,0x4dfde4],
+ ['宇宙飛行士','astronaut',0xf2e9da,0xd5963b,1.06,0xec683a],
+ ['忍者','ninja',0x292b39,0x873f53,.88,0x9d3d51],
+ ['サイボーグ','cyborg',0x564a6c,0xd9a080,1,0xff625a],
+ ['エイリアン','alien',0x66b692,0x242b48,.78,0xcaffaa],
+ ['騎士','knight',0x92a5b6,0x232f3e,1.13,0x9d333b],
+ ['スケルトン','skeleton',0xe4dfc7,0x282525,.72,0xe4dfc7],
+ ['ゾンビ','zombie',0x617c62,0x465066,.91,0xafab71],
+ ['悪魔','demon',0xaa434c,0x41232b,1.03,0xffad53],
+ ['天使','angel',0xe7e1d7,0x4d5084,.91,0xffd779],
+ ['スライム','slime',0x28a9af,0x275665,1.21,0xbaf977],
+ ['サメ','shark',0x63839e,0xf0e2db,1.13,0x2e4867],
+ ['ペンギン','penguin',0x374a5d,0xf3ecdf,1.14,0xe3a14e],
+ ['恐竜','dino',0x7b9957,0xceaf67,1.12,0xb96441],
+ ['クマ','bear',0x936747,0xd4ae89,1.22,0x693935],
+ ['探偵','detective',0x777365,0xd7ab87,1.01,0x934b42],
+ ['カウボーイ','cowboy',0xaa764b,0xd7a171,1,0xb74636],
+ ['魔法使い','wizard',0x575089,0xc7a798,.96,0x72cedf],
+ ['ゴーレム','golem',0x777e6d,0x565d52,1.30,0x94fb91],
+ ['テレビ人間','tv',0x6c5d77,0x172938,.95,0x80f5b7],
+].map(([name,variant,shell,visor,width,accent],i)=>({id:29+i,name,variant,shell,visor,width,accent}));
