@@ -22,7 +22,14 @@ export function attachFps(io){
      for(const weapon of p.slots.filter(Boolean))p.ammo[weapon]=weapons[weapon].magazine;
    }
  }
+ function showPelletTotals(shot){
+   for(const hit of shot.hits.values()){
+     shot.owner.socket?.emit('fpsHit',{point:hit.point,damage:hit.damage});
+   }
+   shot.hits.clear();
+ }
  function finish(match,winner,now){
+   for(const shot of new Set(match.bullets.map(b=>b.shot).filter(Boolean)))showPelletTotals(shot);
    match.phase='result';match.winner=winner;match.bullets.length=0;
    if(winner){
      match.score[winner]++;
@@ -50,10 +57,16 @@ export function attachFps(io){
        hit.overShieldAt=now+overShieldDelay;
        const remaining=damage-overAbsorbed;
        const absorbed=Math.min(hit.shield,remaining);
-       hit.shield-=absorbed;hit.hp=Math.max(0,hit.hp-(remaining-absorbed));
+       const healthDamage=Math.min(hit.hp,remaining-absorbed);
+       hit.shield-=absorbed;hit.hp-=healthDamage;
        if(hit.heal)hit.heal=now+5000;
        hit.socket.emit('fpsImpact');
-       b.owner.socket?.emit('fpsHit',{point:end,damage});
+       const dealt=overAbsorbed+absorbed+healthDamage;
+       if(b.shot){
+         const total=b.shot.hits.get(hit.id);
+         if(total)total.damage+=dealt;
+         else b.shot.hits.set(hit.id,{point:end,damage:dealt});
+       }else b.owner.socket?.emit('fpsHit',{point:end,damage:dealt});
        if(!hit.hp){
          b.owner.cash+=150;match.kills[b.team]++;
          hit.heal=hit.reload=0;
@@ -61,7 +74,10 @@ export function attachFps(io){
        }
      }
      const flying=!hit&&b.left>0&&depth>=through-.0001;
-     if(!flying&&b.id)io.to(match.id).emit('fpsBulletStop',{id:b.id,distance:b.travel});
+     if(!flying){
+       if(b.id)io.to(match.id).emit('fpsBulletStop',{id:b.id,distance:b.travel});
+       if(b.shot&&!--b.shot.pending)showPelletTotals(b.shot);
+     }
      return flying;
    });
  }
@@ -170,6 +186,7 @@ export function attachFps(io){
      const clear=Math.min(reach,Math.max(0,obstacle(arena,view,fromEye)-.018));
      const origin=view.map((n,i)=>n+fromEye[i]*clear);
      const aimDistance=Math.max(.10,Math.min(w.range,obstacle(arena,view,forward)));
+     const shot=w.pellets>1?{owner:p,hits:new Map(),pending:0}:null;
      for(let i=0;i<w.pellets;i++){
        const r=Math.sqrt(Math.random())*w.spread*(p.aim?.5:1)*(p.slide?1.5:1),angle=Math.random()*Math.PI*2;
        const sight=direction(p.yaw+Math.cos(angle)*r,p.pitch+Math.sin(angle)*r);
@@ -178,7 +195,10 @@ export function attachFps(io){
        const vector=length>.001?flight.map(n=>n/length):sight;
        const id=i<4?++nextProjectile:0;
        const range=clear<reach?0:Math.min(w.range,obstacle(arena,origin,vector));
-       if(range>0)match.bullets.push({id,origin,vector,left:w.range,speed:w.speed,damage:w.damage,pellets:w.pellets,owner:p,team:p.team,travel:0});
+       if(range>0){
+         if(shot)shot.pending++;
+         match.bullets.push({id,shot,origin,vector,left:w.range,speed:w.speed,damage:w.damage,pellets:w.pellets,owner:p,team:p.team,travel:0});
+       }
        if(id&&range>0)traces.push({id,vector,length:range});
      }
      io.to(match.id).emit('fpsShot',{id:p.id,weapon:w.id,origin,traces});
