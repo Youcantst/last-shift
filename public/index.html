@@ -7,7 +7,7 @@
 <body><div id="world" aria-hidden="true"></div><div id="stunShade" hidden></div><div id="blackout" hidden></div><div id="shiftAssistCircle" hidden></div><div id="effects" aria-hidden="true"></div>
 <iframe id="fpsFrame" title="FPSチーム戦" allow="autoplay; fullscreen" hidden></iframe>
 <header id="top"><div class="brand"><span class="logo">◈</span> LAST SHIFT</div><div class="top-actions"><button id="modeSwitch" class="secondary" type="button">その他のモード</button><button class="secondary" id="touchToggle" type="button" aria-pressed="false">スマホ操作</button><span class="live"><i></i><span id="connection">接続中</span></span></div></header>
-<dialog id="modeList" class="panel dialog"><h2>モード選択</h2><form method="dialog"><button class="secondary">LAST SHIFT</button> <button id="fpsMenu" class="secondary">FPS · チーム戦</button><p><button disabled>GILLA</button> <small>ゲームデータ未接続</small></p></form></dialog>
+<dialog id="modeList" class="panel dialog"><h2>モード選択</h2><form method="dialog"><button class="secondary">LAST SHIFT</button> <button id="fpsMenu" type="button" class="secondary">FPS · チーム戦</button><p><button disabled>GILLA</button> <small>ゲームデータ未接続</small></p></form></dialog>
 <form id="nearbyChatForm" class="panel chat-compose" hidden><input id="nearbyMessage" maxlength="100" aria-label="近接チャット" placeholder="近くの人にメッセージ"><button class="primary">送信</button><button id="closeNearbyChat" class="secondary" type="button" aria-label="チャットを閉じる">閉じる</button></form>
 <main id="front" class="party-left">
  <form id="create" class="party-setup">
@@ -75,6 +75,5 @@
  <p id="micStatus" role="status">マイクをミュート中</p>
  <form method="dialog"><button class="primary">閉じる</button></form>
 </dialog>
-<div id="modeCurtain" hidden><strong>STREETLINE</strong><span>サバゲーアリーナ</span></div>
 <div id="toast" role="status" hidden></div>
 <script src="/socket.io/socket.io.js"></script><script type="module" src="/app.mjs"></script></body></html>

@@ -74,11 +74,6 @@ body.playing .status { top: max(56px, calc(env(safe-area-inset-top) + 46px)) }
 .avatarCards button { min-width:0; white-space:normal; padding:4px; font-size:10px; line-height:1.18 }
 .avatarCards button[aria-pressed=true] { border-color:var(--aqua); background:#143749 }
 .avatarCards img { display:block; width:100%; aspect-ratio:1; object-fit:cover; border-radius:4px; margin-bottom:4px; background:#1b303f }
-#modeCurtain { position:fixed; inset:0; display:grid; place-content:center; justify-items:center; pointer-events:none; z-index:9; background:#102835; color:#ffe0a5; transform:translateX(105%); transition:transform .64s cubic-bezier(.2,.8,.2,1) }
-#modeCurtain strong { font-size:clamp(40px,12vw,130px); letter-spacing:-.06em }
-.switchingMode #modeCurtain { transform:translateX(0) }
-.switchingMode #front,.switchingMode #top { transform:translateY(110dvh); transition:transform .58s ease-in }
-@media (prefers-reduced-motion:reduce){ #modeCurtain,.switchingMode #front,.switchingMode #top { transition:none } }
 .avatarCards { max-height:232px; overflow:auto; padding:2px; overscroll-behavior:contain; scrollbar-color:#4b798b transparent; }
 .avatarCards button { min-height:66px }
 .chat-compose{position:fixed;z-index:24;bottom:max(80px, 16vh);left:50%;transform:translateX(-50%);display:flex;gap:.55rem;width:min(480px,90vw);padding:.65rem}

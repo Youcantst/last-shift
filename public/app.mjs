@@ -213,14 +213,6 @@ function markSuit(){
 }
 $('freeStart').parentElement.append(qualityPicker());
 $('modeSwitch').onclick=()=>$('modeList').showModal();
-$('modeList').querySelector('a').onclick=e=>{
- if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
- e.preventDefault();
- $('modeList').close();$('modeCurtain').hidden=false;
- const next=e.currentTarget.href;
- requestAnimationFrame(()=>document.body.classList.add('switchingMode'));
- setTimeout(()=>location.assign(next),matchMedia('(prefers-reduced-motion: reduce)').matches?0:670);
-};
 const chatForm=$('nearbyChatForm'), chatInput=$('nearbyMessage');
 function canChatNearby(){
  return (state?.phase==='lobby'||state?.phase==='play'&&!revealing())&&!admin.open&&!modal&&!challenge;
@@ -413,7 +405,12 @@ addEventListener('message',event=>{
 });
 $('lobbyMode').onchange=()=>act('mode',{mode:$('lobbyMode').value});
 $('fpsMap').onchange=()=>act('fpsMap',{map:Number($('fpsMap').value)});
-$('fpsMenu').onclick=()=>{fpsRequested=true;if(state?.phase==='lobby')renderLobby();};
+$('fpsMenu').onclick=()=>{
+ $('modeList').close();
+ fpsRequested=true;
+ if(state?.phase==='lobby')renderLobby();
+ else if(!state)field.focus();
+};
 function renderLobby(){
  const host=state.host===state.me.id,me=state.players.find(p=>p.id===state.me.id);
  if(fpsRequested&&host){fpsRequested=false;act('mode',{mode:'fps'});}
