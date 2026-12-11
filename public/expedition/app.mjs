@@ -1,3 +1,7 @@
+import {ammoTypes,weapons} from './features.mjs';
+import {explorationMusic} from './music.mjs';
+const music=explorationMusic();
+let spectatorHeight=2.12;
 import {ammoStacks,bagSlots,checkpoint,command,newPlayer,newRun,playerStateText,slots,step,view} from './game.mjs';
 import {clamp,dist,lootItems,worldAt} from './world.mjs';
 import {expeditionScene} from './scene.mjs';
@@ -61,7 +65,7 @@ function chooseName(){
  return name;
 }
 function setup(value,nextMode){
- mode=nextMode;state=value;position={x:value.me.x,z:value.me.z,level:value.me.level};yaw=value.me.yaw;pitch=0;
+ spectatorHeight=2.12;mode=nextMode;state=value;position={x:value.me.x,z:value.me.z,level:value.me.level};yaw=value.me.yaw;pitch=0;
  keys.clear();touch={x:0,z:0};lastPacket=null;reconnecting=false;
  $('home').hidden=true;$('game').hidden=false;
  $('entryError').textContent='';$('roomCode').hidden=nextMode==='solo';$('roomCode').textContent=value.code||'';
@@ -89,7 +93,7 @@ async function startOnline(kind,code){
    setup(response.state,'online');
  }catch(error){
    $('entryError').textContent=error.message||'サーバーに接続できません';
-   if(embedded&&!reconnecting){$('loadingText').textContent=$('entryError').textContent;$('loadingBack').hidden=false;}
+   if(embedded&&!reconnecting){$('loadingText').textContent=$('entryError').textContent;$('loadingText').classList.add('failed');$('loadingBack').hidden=false;}
    if(reconnecting){notify(error.message,3500);window.setTimeout(()=>{if(reconnecting&&!joining)startOnline('resume');},2000);}
  }finally{joining=false;}
 }
@@ -144,7 +148,7 @@ async function exit(){
    }catch{}
  }
  saveCurrent();mode=null;run=null;solo=null;state=null;position=null;reconnecting=false;
- roomSocket.disconnect();document.exitPointerLock?.();keys.clear();resetTouch();
+ heightSlider.hidden=true;roomSocket.disconnect();document.exitPointerLock?.();keys.clear();resetTouch();
  if(dialog.open)dialog.close();
  if(bag.open)bag.close();
  if(embedded){parent.postMessage({type:'expedition-return'},location.origin);return;}
@@ -162,8 +166,8 @@ function slotButton(item,index,pressed,onClick){
 let inventoryKey='',barKey='';
 function inventory(){
  if(!bag.open||!state)return;
- const {items,ammo}=state.me;
- const value=JSON.stringify([items,ammo,bagSource]);
+ const {items,ammo,reserve}=state.me;
+ const value=JSON.stringify([items,ammo,reserve,bagSource]);
  if(value===inventoryKey)return;inventoryKey=value;
  const buttons=items.map((item,index)=>slotButton(item,index,bagSource===index,()=>{
    if(bagSource===null)bagSource=index;
@@ -175,7 +179,9 @@ function inventory(){
  }));
  $('bagQuick').replaceChildren(...buttons.slice(0,slots));
  $('bagStorage').replaceChildren(...buttons.slice(slots,slots+bagSlots));
- $('ammo').textContent=`ショットガン弾 ${ammo}発 · ${Math.ceil(ammo/lootItems.shell.stack)} / ${ammoStacks}スタック`;
+ const counts={...reserve,shell:ammo};
+ const stacks=Object.entries(ammoTypes).reduce((n,[id,data])=>n+Math.ceil((counts[id]||0)/data.stack),0);
+ $('ammo').textContent=Object.entries(ammoTypes).map(([id,data])=>data.name+' '+(counts[id]||0)+'発').join(' · ')+' · '+stacks+' / '+ammoStacks+'スタック';
 }
 function roster(){
  if(!dialog.open||!state)return;
@@ -184,21 +190,59 @@ function roster(){
    const name=document.createElement('li');name.textContent=`${player.name} · Lv.${player.level+1} · ${playerStateText(player.status)}`;return name;
  }));
 }
+const teleport=document.createElement('dialog');
+teleport.className='inventory-dialog';
+document.body.append(teleport);
+function openTeleport(){
+ if(!state||teleport.open)return;
+ document.exitPointerLock?.();
+ const title=document.createElement('h2');title.textContent='テレポーター';
+ const list=document.createElement('div');list.className='inventory-grid';
+ function choose(type){
+   list.replaceChildren();
+   if(type==='level'){
+     for(let level=0;level<10;level++)list.append(button('Lv.'+(level+1)+' '+worldAt(level).name,()=>{teleport.close();act('teleport',{level});}));
+   }else{
+     for(const target of state.rosterTargets)list.append(button(target.name,()=>{teleport.close();act('teleport',{target:target.id});}));
+     if(!list.childElementCount)list.textContent='同じ探索に生存中の仲間がいません';
+   }
+ }
+ teleport.replaceChildren(title,button('レベルを選ぶ',()=>choose('level')),button('プレイヤーを選ぶ',()=>choose('player')),list,button('キャンセル',()=>teleport.close()));
+ teleport.showModal();choose('level');
+}
+function useSelected(){
+ if(state?.me?.items[state.me.selected]?.type==='teleporter')openTeleport();
+ else act('use',{yaw});
+}
+function aimedBody(s){
+ const me=s.me,world=worldAt(me.level);
+ return [...s.bodies,...world.bodies].find(q=>{
+   const length=dist(me,q);
+   return length<2.65&&(length<.25||((q.x-me.x)*Math.sin(yaw)+(q.z-me.z)*Math.cos(yaw))/length>.62);
+ });
+}
 function expeditionHint(s){
  const me=s.me,map=worldAt(me.level);
- if(me.status==='dead')return 'WASDで観戦移動';
+ if(me.status==='dead')return '観戦 · Space/Ctrl またはホイールで上下';
  if(me.status==='escaped')return 'メニューから保存して退出';
  if(dist(me,map.exit)<2.7&&me.status==='human')return me.level===9?'E　脱出する':'E　次のレベルへ';
  if(dist(me,map.floorBreach)<2.2&&me.level<9)return 'E　不自然な床に踏み込む';
  if(dist(me,map.wallBreach)<1.8)return 'E　揺れる壁を抜ける';
  if(me.status==='entity')return '左クリック　近くの探索者を捕食';
+ const feature=s.features.find(q=>dist(me,q)<2.65);
+ if(feature)return 'E　'+feature.name;
+ const body=aimedBody(s);
+ if(body)return 'E　'+(body.name?body.name+'の死体':'放浪者の死体')+'を調べる';
  const nearby=s.loot.find(p=>dist(me,p)<2.5&&map.visible(me,p));
  if(nearby)return 'E　'+lootItems[nearby.type].name+'を拾う';
  if(me.grab?.until>state.now)return '捕まった';
  if(me.reloadAt)return '装填中…';
  const current=me.items[me.selected];
  if(current?.type==='flashlight')return `懐中電灯 · 電池 ${Math.ceil(me.charge)}%`;
- if(current?.type==='shotgun')return `${current.loaded} / 5  ·  弾薬 ${me.ammo}`;
+ if(me.level===6&&s.pursuit)return '追跡中 · 汚染レベル +1％／秒';
+ const gun=weapons[current?.type];
+ if(gun?.ammo)return `${current.loaded} / ${gun.capacity}  ·  弾薬 ${gun.ammo==='shell'?me.ammo:me.reserve[gun.ammo]}`;
+ if(me.level===6)return '危険 · 感染度 +1％／秒';
  return '';
 }
 function renderHUD(force=false){
@@ -217,6 +261,7 @@ function renderHUD(force=false){
    barKey=value;$('hotbar').replaceChildren(...me.items.slice(0,slots).map((item,i)=>slotButton(item,i,i===me.selected,()=>act('select',{slot:i}))));
  }
  $('hotbar').hidden=me.status!=='human';
+ heightSlider.hidden=me.status!=='dead';heightSlider.value=String(spectatorHeight);
  $('crosshair').hidden=me.status==='escaped';
  inventory();roster();
 }
@@ -243,7 +288,7 @@ function heartbeat(strength){
    osc.connect(gain).connect(audio.destination);osc.start(start);osc.stop(start+.18);
  }
 }
-document.addEventListener('pointerdown',()=>{try{audio??=new AudioContext();audio.resume().catch(()=>{});}catch{}},{once:true});
+document.addEventListener('pointerdown',()=>{music.unlock();try{audio??=new AudioContext();audio.resume().catch(()=>{});}catch{}},{once:true});
 function rotate(dx,dy){
  if(!Number.isFinite(dx)||!Number.isFinite(dy)||Math.hypot(dx,dy)>190)return;
  yaw=Math.atan2(Math.sin(yaw-dx*.0035),Math.cos(yaw-dx*.0035));
@@ -255,9 +300,20 @@ canvas.addEventListener('pointerdown',e=>{
    lookId=e.pointerId;lookPoint={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);return;
  }
  if(e.button!==0)return;
- if(document.pointerLockElement===canvas)act('use',{yaw});
+ if(document.pointerLockElement===canvas){
+   if(state?.me.status==='human'&&aimedBody(state))act('inspect',{yaw});else useSelected();
+ }
  else canvas.requestPointerLock?.()?.catch(()=>{});
 });
+canvas.addEventListener('wheel',e=>{
+ if(state?.me?.status!=='dead')return;
+ e.preventDefault();spectatorHeight=clamp(spectatorHeight-e.deltaY*.018,.32,22);
+},{passive:false});
+const heightSlider=document.createElement('input');
+heightSlider.type='range';heightSlider.min='.32';heightSlider.max='22';heightSlider.step='.05';heightSlider.value=String(spectatorHeight);
+heightSlider.className='spectator-height';heightSlider.setAttribute('aria-label','観戦カメラの高さ');heightSlider.hidden=true;
+heightSlider.oninput=()=>{spectatorHeight=Number(heightSlider.value);};
+document.body.append(heightSlider);
 document.addEventListener('pointermove',e=>{
  if(document.pointerLockElement===canvas)rotate(e.movementX,e.movementY);
  else if(lookId===e.pointerId&&lookPoint){rotate(e.clientX-lookPoint.x,e.clientY-lookPoint.y);lookPoint={x:e.clientX,y:e.clientY};}
@@ -271,7 +327,8 @@ document.addEventListener('keydown',e=>{
  if(e.repeat||bag.open||dialog.open)return;
  if(e.code==='KeyE')act('interact');
  if(e.code==='KeyR')act('reload');
- if(e.code==='KeyF')act('use',{yaw});
+ if(state?.me?.status==='dead'&&['Space','ControlLeft','ControlRight'].includes(e.code)){e.preventDefault();keys.add(e.code);return;}
+ if(e.code==='KeyF')useSelected();
  if(e.code==='Escape'&&!document.pointerLockElement)openMenu();
  if(/^Digit[1-5]$/.test(e.code))act('select',{slot:Number(e.code.at(-1))-1});
 });
@@ -292,11 +349,15 @@ $('join').onsubmit=e=>{e.preventDefault();startOnline('join',$('code').value);};
 $('roomCode').onclick=async()=>{try{await navigator.clipboard.writeText(state.code);notify('探索コードをコピーした');}catch{notify('探索コード '+state.code);}};
 $('menuOpen').onclick=openMenu;$('leave').onclick=exit;$('continue').onclick=()=>dialog.close();
 $('bagClose').onclick=()=>bag.close();$('touchBag').onclick=toggleBag;
-$('touchReload').onclick=()=>act('reload');$('touchUse').onclick=()=>act('interact');$('touchFire').onclick=()=>act('use',{yaw});
+for(const [id,action] of [['touchReload',()=>act('reload')],['touchUse',()=>act('interact')],['touchFire',useSelected]]){
+ const element=$(id);let touchedAt=-Infinity;
+ element.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;e.preventDefault();touchedAt=performance.now();action();});
+ element.addEventListener('click',()=>{if(performance.now()-touchedAt>420)action();});
+}
 addEventListener('pagehide',saveCurrent);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){keys.clear();resetTouch();saveCurrent();}});
 function input(dt){
- const blocked=dialog.open||bag.open||reconnecting;
+ const blocked=dialog.open||bag.open||teleport.open||reconnecting||state?.me?.ride||state?.me?.grab?.until>state.now;
  if(!blocked)yaw+=(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))*dt*1.8;
  const x=blocked?0:Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+touch.x;
  const z=blocked?0:Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'))-touch.z;
@@ -321,9 +382,12 @@ function frame(ts){
  const dt=Math.min(.075,(ts-(stamp||ts-16))/1000);stamp=ts;
  if(document.hidden)return;
  if(!state){
-   if(!started){scene?.update(backdrop,ts,1.17,-.04,explorer);if(ts>1800)started=true;}
+   if(!started&&!embedded){scene?.update(backdrop,ts,1.17,-.04,explorer);if(ts>1800)started=true;}
    return;
  }
+ music.update(state.pursuit&&state.me.status==='human');
+ const dirt=Math.max(0,1-(state.now-(state.me.soiledAt||0))/5000);
+ $('world').style.setProperty('--dirt',String(dirt));
  const now=Date.now(),move=input(dt),map=worldAt(state.me.level);
  if(mode==='solo'){
    // Solo pauses with the menu open. The same simulation is used online.
@@ -363,6 +427,9 @@ function frame(ts){
    nearbySoundAt=ts+1490;noise('foot');
  }
  $('impact').style.opacity=state.me.grab?.until>state.now?.48:state.me.caughtAt&&now-state.me.caughtAt<950?.72:oldHit?Math.max(0,.65-(now-oldHit)/540):0;
- scene?.update(state,ts,yaw,pitch,position);
+ if(state.me.status==='dead'){
+   spectatorHeight=clamp(spectatorHeight+dt*5.5*(Number(keys.has('Space'))-Number(keys.has('ControlLeft')||keys.has('ControlRight'))),.32,22);
+ }
+ scene?.update(state,ts,yaw,pitch,position,spectatorHeight);
 }
 requestAnimationFrame(frame);

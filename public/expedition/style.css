@@ -72,3 +72,15 @@ dialog h2{margin:0 0 .45rem}dialog h3{font-size:.83rem;margin-bottom:.45rem}dial
 #loading { display:none; }
 .party-expedition #loading { display:grid; gap:1rem; justify-content:center; }
 .party-expedition .entry-panel,.party-expedition .back { display:none; }
+
+.party-expedition #loading strong { font-size:0; }
+.party-expedition #loading strong::after { content:'合流中';font-size:.75rem;opacity:.66;animation:wait 0s 1.1s both; }
+@keyframes wait { from { visibility:hidden } to { visibility:visible } }
+.party-expedition #home { background:#070a09; }
+#world::after { content:''; position:absolute; inset:0; z-index:1; pointer-events:none; opacity:var(--dirt,0); background:radial-gradient(ellipse 14% 22% at 8% 47%,#060b08 22%,transparent 78%),radial-gradient(ellipse 8% 11% at 23% 63%,#141a12 35%,transparent 66%),radial-gradient(ellipse 9% 16% at 13% 76%,#0b100c 30%,transparent 72%),radial-gradient(ellipse 19% 10% at 91% 77%,#030603 19%,transparent 74%); }
+.inventory-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.42rem;margin:1rem 0;}
+#stickPad,.touch-actions,.touch-actions button {touch-action:none;user-select:none;}
+
+.party-expedition #loading strong.failed {font-size:.9rem} .party-expedition #loading strong.failed::after {content:none}
+
+.spectator-height {position:fixed;z-index:12;right:1rem;top:36%;width:36px;height:36vh;writing-mode:vertical-lr;direction:rtl;touch-action:none;}

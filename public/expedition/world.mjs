@@ -1,3 +1,4 @@
+import {ammoTypes,levelFeatures,weapons} from './features.mjs';
 export const expeditionLevels=[
  {name:'黄色い迷宮',subtitle:'蛍光灯の音が途切れる先に',size:22,tile:16,ceiling:3.55,wall:0xafa15e,floor:0x78694a,light:0xffedbe,accent:0xdac884,style:'wallpaper',opening:4.8,block:3},
  {name:'地下プール',subtitle:'反響する水音と上下に重なる回廊',size:21,tile:18,ceiling:10.4,wall:0x3d6663,floor:0x567575,light:0xccebed,accent:0xc2e9dc,style:'pool',opening:6.8,block:3},
@@ -11,15 +12,16 @@ export const expeditionLevels=[
  {name:'脱出ターミナル',subtitle:'非常灯の先に白い扉が見える',size:24,tile:17,ceiling:7.2,wall:0x828b8a,floor:0x717ab0,light:0xe7f8ff,accent:0x89c2e7,style:'terminal',opening:6.2,block:4}
 ];
 export const lootItems={
- shotgun:{name:'ショットガン',icon:'shotgun'},
+ ...weapons,
+ ...ammoTypes,
+ teleporter:{name:'テレポーター',icon:'teleporter'},
  water:{name:'アーモンドウォーター',icon:'water'},
  tin:{name:'缶詰',icon:'tin'},
  flashlight:{name:'懐中電灯',icon:'flashlight'},
  battery:{name:'交換用電池',icon:'battery'},
- marker:{name:'蛍光マーカー',icon:'marker'},
- shell:{name:'ショットガン弾',icon:'shell',stack:12}
+ marker:{name:'蛍光マーカー',icon:'marker'}
 };
-const lootTable=['water','tin','battery','shell','shell','battery','marker','shotgun','tin','shell'];
+const lootTable=['water','tin','battery','shell','shell','pistolAmmo','rifleAmmo','marker','shotgun','pistol','rifle','smg','sniper','knife','axe','shell'];
 export const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 export const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const mod=(n,d)=>((n%d)+d)%d;
@@ -82,8 +84,17 @@ export function worldAt(level){
    if(x<size-1&&(basin&&x%4<2||style==='station'&&z%5===2||x%block<block-2&&z%block===1||rng()<.16))link(x,z,x+1,z);
    if(z<size-1&&(basin&&z%4<2||style==='street'&&x%4===1||z%block<block-2&&x%block===1||rng()<.16))link(x,z,x,z+1);
  }
+ // Early junctions offer forward and backward routes before the deep maze.
+ for(let j=0;j<4;j++){
+   for(let i=0;i<4;i++){
+     if(i<3)link(i,j,i+1,j);
+     if(j<3)link(i,j,i,j+1);
+   }
+ }
+ const features=levelFeatures(level,center);
  function passageWidth(x,z,i,j){
    if(!open(x,z,i,j))return 0;
+   if(Math.max(x,z,i,j)<=3)return tile*.88;
    const place=vicinity(x,z);
    if(place&&vicinity(i,j)===place)return tile*.91;
    if((style==='pool'||style==='archive')&&Math.floor(x/4)===Math.floor(i/4)&&Math.floor(z/4)===Math.floor(j/4)&&
@@ -149,12 +160,13 @@ export function worldAt(level){
    if(i===size-1&&j===size-1||!i&&!j)continue;
    const p=center(i,j),code=index(i,j),roll=rng();
    if(roll<.29)loot.push({id:code,type:lootTable[Math.floor(rng()*lootTable.length)],x:p.x+tile*.19,z:p.z-tile*.17});
-   if(roll>=.31&&roll<.355)bodies.push({id:code,x:p.x-tile*.21,z:p.z+tile*.19});
+   if(roll>=.31&&roll<.355)bodies.push({id:'b'+code,x:p.x-tile*.38,z:p.z+tile*.27,yaw:Math.PI/2,pose:code%4,items:[code%2?'shell':'water',code%3?'shell':'battery']});
    if(roll>.88)hazards.push({id:code,x:p.x,z:p.z});
-   if((i+j)>7&&(i*7+j*11)%37===0)nests.push({id:code,...p});
+   if(level===6?(i+j>2&&(i*7+j*11)%9===0):(i+j)>7&&(i*7+j*11)%37===0)nests.push({id:code,...p});
  }
- loot.unshift(...['water','tin','battery','shotgun','shell'].map((type,i)=>({id:-i-1,type,x:entry.x+2.1+i*.75,z:entry.z+1.9})));
- const levelWorld={...data,level,region,overVoid,center,cellAt,neighbors,open,passageWidth,height,safe,visible,move,entry,exit,floorBreach,wallBreach,loot,bodies,hazards,nests};
+ loot.unshift(...['water','tin','battery','shotgun','shell','shell','shell'].map((type,i)=>({id:-i-1,type,x:entry.x+2.1+i*.75,z:entry.z+1.9})));
+ loot.push({id:'rare',type:'teleporter',...center(Math.floor(size*.55),size-5)});
+ const levelWorld={...data,level,features,region,overVoid,center,cellAt,neighbors,open,passageWidth,height,safe,visible,move,entry,exit,floorBreach,wallBreach,loot,bodies,hazards,nests};
  worlds.set(level,levelWorld);
  return levelWorld;
 }

@@ -1,3 +1,4 @@
+import {ammoTypes,weapons} from './features.mjs';
 import {clamp,dist,expeditionLevels,lootItems,worldAt} from './world.mjs';
 
 export const slots=5,bagSlots=5,ammoStacks=15;
@@ -18,14 +19,14 @@ function readInventory(data){
  const items=emptyInventory();
  if(Array.isArray(data))for(let i=0;i<items.length;i++){
    const item=data[i],type=item?.type;
-   if(Object.hasOwn(lootItems,type)&&type!=='shell'&&!items.some(item=>item?.type===type))items[i]={type,...type==='shotgun'?{loaded:Math.floor(bounded(item.loaded,0,5,0))}:{}};
+   if(Object.hasOwn(lootItems,type)&&!ammoTypes[type]&&!items.some(item=>item?.type===type))items[i]={type,...weapons[type]?.ammo?{loaded:Math.floor(bounded(item.loaded,0,weapons[type].capacity,0))}:{}};
  }
  return items;
 }
 
 export function checkpoint(p){
- const {level,x,z,yaw,items,ammo,health,hunger,thirst,infection,status,selected,entitySeconds,tour,charge}=p;
- return {version:1,level,x,z,yaw,items:items.map(item=>item&&{...item}),ammo,health,hunger,thirst,infection,status,selected,entitySeconds,tour,charge};
+ const {level,x,z,yaw,items,ammo,health,hunger,thirst,infection,status,selected,entitySeconds,tour,charge,reserve}=p;
+ return {version:1,level,x,z,yaw,items:items.map(item=>item&&{...item}),ammo,health,hunger,thirst,infection,status,selected,entitySeconds,tour,charge,reserve:{...reserve}};
 }
 
 export function newPlayer(id,name,save,spawn){
@@ -39,6 +40,7 @@ export function newPlayer(id,name,save,spawn){
  return {
    id,name,level,x:point.x,z:point.z,yaw:bounded(input.yaw,-Math.PI*2,Math.PI*2,0),pitch:0,
    items,ammo:Math.floor(bounded(input.ammo,0,ammoStacks*lootItems.shell.stack,0)),
+   reserve:{pistolAmmo:Math.floor(bounded(input.reserve?.pistolAmmo,0,360,0)),rifleAmmo:Math.floor(bounded(input.reserve?.rifleAmmo,0,360,0))},
    health:bounded(input.health,0,100,100),hunger:bounded(input.hunger,0,100,100),thirst:bounded(input.thirst,0,100,100),
    infection:bounded(input.infection,0,100,0),status,selected:Math.floor(bounded(input.selected,0,4,0)),
    entitySeconds:bounded(input.entitySeconds,0,86400,status==='entity'?40:0),
@@ -49,7 +51,7 @@ export function newPlayer(id,name,save,spawn){
 }
 
 export function newRun(code){
- return {code,players:new Map(),claimed:new Set(),corpses:new Map(),marks:new Map(),entities:new Map(),updated:Date.now()};
+ return {code,players:new Map(),claimed:new Set(),corpses:new Map(),marks:new Map(),entities:new Map(),switches:new Set(),splashes:new Map(),updated:Date.now()};
 }
 export function arrival(run){
  const buddy=[...run.players.values()].find(player=>player.status==='human');
@@ -67,7 +69,7 @@ export function arrival(run){
 
 function bodyAt(run,p){
  const id='p:'+p.id;
- run.corpses.set(id,{id,level:p.level,x:p.x,z:p.z});
+ run.corpses.set(id,{id,level:p.level,x:p.x,z:p.z,name:p.name,yaw:p.yaw,pose:0,items:p.items.filter(item=>item&&item.type!=='teleporter').map(item=>item.type).concat(p.ammo?'shell':[])});
 }
 function die(run,p){
  if(p.status!=='entity')bodyAt(run,p);
@@ -75,16 +77,65 @@ function die(run,p){
 }
 const emptySlot=p=>p.items.indexOf(null);
 
+function rounds(p,type){return type==='shell'?p.ammo:p.reserve[type];}
+function setRounds(p,type,value){if(type==='shell')p.ammo=value;else p.reserve[type]=value;}
 function collect(p,type){
- if(type==='shell'){
-   if(p.ammo>=ammoStacks*lootItems.shell.stack)return false;
-   p.ammo=Math.min(ammoStacks*lootItems.shell.stack,p.ammo+lootItems.shell.stack);
+ if(ammoTypes[type]){
+   const {stack}=ammoTypes[type],occupied=Object.entries(ammoTypes).filter(([key])=>key!==type).reduce((sum,[key,data])=>sum+Math.ceil(rounds(p,key)/data.stack),0);
+   const limit=Math.max(0,ammoStacks-occupied)*stack,current=rounds(p,type);
+   if(current>=limit)return false;
+   setRounds(p,type,Math.min(limit,current+stack*(type==='shell'?2:1)));
  }else{
    if(p.items.some(item=>item?.type===type))return false;
    const index=emptySlot(p);if(index===-1)return false;
-   p.items[index]={type,...type==='shotgun'?{loaded:0}:{}};
+   p.items[index]={type,...weapons[type]?.ammo?{loaded:weapons[type].capacity}:{}};
  }
  return true;
+}
+
+function inspectBody(run,p,world){
+ const body=[...run.corpses.values(),...world.bodies].find(q=>(q.level??p.level)===p.level&&dist(p,q)<2.65&&aiming(p,q,.30));
+ if(!body)return;
+ const record=run.corpses.get(body.id);
+ const items=record?.items||body.items;
+ if(!items)return;
+ const index=items.findIndex((type,i)=>type&&!run.claimed.has(key(p.level,body.id+':'+i))&&collect(p,type));
+ if(index<0)return (body.name?body.name+'の死体':'放浪者の死体')+' · 取れる物資はありません';
+ run.claimed.add(key(p.level,body.id+':'+index));
+ const found=lootItems[items[index]].name;
+ if(record)record.items[index]=null;
+ return (body.name?body.name+'の死体':'放浪者の死体')+'から'+found+'を回収';
+}
+
+function activate(run,p,feature,now){
+ const id=key(p.level,feature.name),off=run.switches.has(id);
+ const {kind,value}=feature;
+ if(kind==='portal'||kind==='wall'||kind==='drop'){if(value==='escape')p.status='escaped';else transfer(p,value);return;}
+ if(kind==='switch'){
+   const linked=key(p.level,value);
+   if(run.switches.has(linked))run.switches.delete(linked);else run.switches.add(linked);
+   return value+'の状態を切り替えた';
+ }
+ if(kind==='stash'){
+   if(run.claimed.has(id))return '回収済みです';
+   if(collect(p,value)){run.claimed.add(id);return lootItems[value].name+'を回収';}
+   return '持ち物を確認してください';
+ }
+ if(kind==='slide'){
+   p.ride={at:now,until:now+2900,level:value,x:feature.x,z:feature.z,safe:off};
+   return;
+ }
+ if(kind==='hazard'){
+   if(off)return '停止中';
+   p.health-=value;p.hitAt=now;if(p.health<=0)die(run,p);
+   return feature.name+'から離れてください';
+ }
+ if(kind==='refuge'){
+   if(run.claimed.has(id))return 'ここで物音を立てずに休める';
+   run.claimed.add(id);p.infection=Math.max(0,p.infection-value);return '落ち着きを取り戻した';
+ }
+ for(const e of run.entities.values())if(e.level===p.level&&dist(e,p)<55)e.alert={x:feature.x+value,z:feature.z,until:now+7000};
+ return '機械音が響いた';
 }
 
 function transfer(p,level){
@@ -121,7 +172,23 @@ export function command(run,p,data,now=Date.now()){
    if(p.selected===from||p.selected===to)p.reloadAt=0;
    [p.items[from],p.items[to]]=[p.items[to],p.items[from]];return;
  }
+ if(p.ride?.until>now)return;
+ if(data.type==='teleport'&&p.status==='human'&&p.items[p.selected]?.type==='teleporter'&&!p.gate){
+   const member=run.players.get(data.target);
+   const human=member&&member!==p&&member.status==='human';
+   if(data.target&&!human)return 'その探索者には移動できません';
+   if(!human&&(!Number.isInteger(data.level)||data.level<0||data.level>maxLevel))return;
+   const level=human?member.level:data.level,distWorld=worldAt(level);
+   const x=p.x+Math.sin(p.yaw)*1.5,z=p.z+Math.cos(p.yaw)*1.5;
+   if(!world.safe(x,z))return 'ゲートを開ける場所へ移動してください';
+   p.gate={x,z,yaw:p.yaw,level,to:human?{x:member.x,z:member.z}:distWorld.entry,target:human?member.id:null,at:now,until:now+5550};
+   p.gesture={kind:'slash',at:now,until:now+850};p.nextUse=now+850;
+   return;
+ }
+ if(data.type==='inspect'&&p.status==='human'){if(Number.isFinite(data.yaw))p.yaw=Math.atan2(Math.sin(data.yaw),Math.cos(data.yaw));return inspectBody(run,p,world);}
  if(data.type==='interact'){
+   const feature=world.features.find(q=>dist(p,q)<2.45);
+   if(feature)return activate(run,p,feature,now);
    if(dist(p,world.exit)<2.7&&p.status==='human'){
      if(p.level===maxLevel)p.status='escaped';else transfer(p,p.level+1);
      return;
@@ -134,14 +201,16 @@ export function command(run,p,data,now=Date.now()){
      Object.assign(p,world.wallBreach.to);return;
    }
    if(p.status!=='human')return;
+   const inspected=inspectBody(run,p,world);if(inspected)return inspected;
    const item=world.loot.find(item=>dist(p,item)<2.5&&!run.claimed.has(key(p.level,item.id))&&world.visible(p,item));
    if(!item)return;
-   if(item.type!=='shell'&&p.items.some(held=>held?.type===item.type))return '同じアイテムを所持しています';
+   if(!ammoTypes[item.type]&&p.items.some(held=>held?.type===item.type))return '同じアイテムを所持しています';
    if(!collect(p,item.type))return item.type==='shell'?'弾薬欄が満杯です':'アイテム欄が満杯です';
    run.claimed.add(key(p.level,item.id));return lootItems[item.type].name+'を拾った';
  }
- if(data.type==='reload'&&p.status==='human'&&p.items[p.selected]?.type==='shotgun'&&!p.reloadAt){
-   if(p.ammo&&p.items[p.selected].loaded<5)p.reloadAt=gesture(p,'reload',now);
+ if(data.type==='reload'&&p.status==='human'&&!p.reloadAt){
+   const selected=p.items[p.selected],gun=weapons[selected?.type];
+   if(gun?.ammo&&rounds(p,gun.ammo)&&selected.loaded<gun.capacity)p.reloadAt=gesture(p,'reload',now);
    return;
  }
  if(data.type!=='use'||now<p.nextUse)return;
@@ -155,18 +224,27 @@ export function command(run,p,data,now=Date.now()){
    return;
  }
  const item=p.items[p.selected];if(!item)return;
- if(item.type==='shotgun'){
+ const weapon=weapons[item.type];
+ if(weapon){
    if(p.reloadAt)return;
-   p.nextUse=now+840;
-   if(!item.loaded)return '弾切れ　Rでリロード';
-   item.loaded--;p.firedAt=now;
-   const target=rayTarget(run,p,18,.94,q=>q.kind==='npc'||q.status==='entity');
+   p.nextUse=now+weapon.delay;
+   if(weapon.ammo){
+     if(!item.loaded)return '弾切れ　Rでリロード';
+     item.loaded--;p.firedAt=now;
+   }else p.gesture={kind:'slash',at:now,until:now+weapon.delay};
+   const target=rayTarget(run,p,weapon.range,weapon.aim,q=>q.kind==='npc'||q.status==='entity');
    if(target){
-     target.health-=dist(p,target)<6?85:42;target.hitAt=now;
-     if(target.health<=0){if(target.kind==='npc'){target.deadUntil=now+50000;}else die(run,target);}
+     const distance=dist(p,target),hit=p.pitch>.15?'head':p.pitch<-.15?'leg':'chest';
+     target.health-=(item.type==='shotgun'&&distance>6?42:weapon.damage)*(hit==='head'?1.18:1);
+     target.hitAt=now;target.hitZone=hit;target.hitSide=Math.sin(p.yaw-target.yaw)>=0?1:-1;
+     if(target.health<=0){
+       if(target.kind==='npc'){
+         target.deadUntil=now+50000;target.fallAt=now;
+         run.splashes.set(target.id,{id:target.id,level:target.level,x:target.x,z:target.z,at:now,until:now+1150,hit:new Set()});
+       }else die(run,target);
+     }
    }
-   // Other entities nearby hear the discharge even around a corner.
-   for(const entity of run.entities.values())if(entity.level===p.level&&dist(entity,p)<34)entity.alert={x:p.x,z:p.z,until:now+4500};
+   if(weapon.ammo)for(const e of run.entities.values())if(e.level===p.level&&dist(e,p)<34)e.alert={x:p.x,z:p.z,until:now+4500};
    return;
  }
  p.nextUse=now+350;
@@ -211,6 +289,7 @@ function route(world,a,target){
 
 export function step(run,now,dt){
  run.updated=now;
+ for(const [id,spill] of run.splashes)if(now-spill.at>5300)run.splashes.delete(id);
  const humans=[...run.players.values()].filter(p=>p.status==='human');
  for(const p of run.players.values()){
    const world=worldAt(p.level);
@@ -226,12 +305,38 @@ export function step(run,now,dt){
      if(p.entitySeconds<=0){die(run,p);continue;}
    }
    if(p.status==='escaped')continue;
+   if(p.ride){
+     if(now<p.ride.until)continue;
+     if(p.ride.safe)transfer(p,p.ride.level);else{p.caughtAt=now;p.slideDeath={...p.ride,at:now};p.z+=4.68;die(run,p);}
+     p.ride=null;continue;
+   }
+   if(p.gate){
+     const gate=p.gate;
+     const target=run.players.get(gate.target);
+     if(now>=gate.until||gate.target&&target?.status!=='human')p.gate=null;
+     else if(now-gate.at>920&&dist(p,gate)<.80){
+       const index=p.items.findIndex(i=>i?.type==='teleporter');
+       if(index!==-1){
+         p.items[index]=null;transfer(p,target?.level??gate.level);
+         const to=target?arrival({players:new Map([[target.id,target]]),entities:run.entities}):gate.to;
+         if(to&&worldAt(p.level).safe(to.x,to.z)){p.x=to.x;p.z=to.z;}
+       }
+       p.gate=null;continue;
+     }
+   }
+   for(const splash of run.splashes.values()){
+     if(p.status==='human'&&p.level===splash.level&&dist(p,splash)<3.1&&!splash.hit.has(p.id)&&now<splash.until){
+       splash.hit.add(p.id);p.infection=Math.min(100,p.infection+15);p.soiledAt=now;
+     }
+   }
    if(now-p.lastInput<=550&&!(p.grab?.until>now)&&!(p.pendingBite?.at>now)){
      const sprint=p.input.sprint&&p.hunger>12&&p.thirst>12;
      const speed=p.status==='dead'?8:p.status==='entity'?5.3:sprint?6.1:3.65;
      world.move(p,p.input.x*speed*dt,p.input.z*speed*dt);
      if(p.status!=='dead'&&Math.hypot(p.input.x,p.input.z)>.15){
        const breach=world.floorBreach;
+       const special=world.features.find(q=>['wall','drop','slide','portal'].includes(q.kind)&&dist(p,q)<.69);
+       if(special){activate(run,p,special,now);continue;}
        if(dist(p,breach)<.69&&p.level<maxLevel){
          transfer(p,Math.min(maxLevel,p.level+(p.level===2?5:1)));continue;
        }
@@ -254,8 +359,8 @@ export function step(run,now,dt){
      p.consuming=null;
    }
    if(p.reloadAt&&now>=p.reloadAt){
-     const item=p.items[p.selected];
-     if(item?.type==='shotgun'){const count=Math.min(5-item.loaded,p.ammo);item.loaded+=count;p.ammo-=count;}
+     const item=p.items[p.selected],gun=weapons[item?.type];
+     if(gun?.ammo){const reserve=rounds(p,gun.ammo),count=Math.min(gun.capacity-item.loaded,reserve);item.loaded+=count;setRounds(p,gun.ammo,reserve-count);}
      p.reloadAt=0;
    }
    p.hunger=Math.max(0,p.hunger-dt*.045);
@@ -264,7 +369,7 @@ export function step(run,now,dt){
    const hostile=[...run.players.values(),...run.entities.values()].some(q=>q.level===p.level&&(q.kind==='npc'?q.health>0:q.status==='entity')&&dist(q,p)<9&&world.visible(q,p));
    const corpses=world.bodies.some(body=>dist(body,p)<4.2)||[...run.corpses.values()].some(body=>body.level===p.level&&dist(body,p)<4.2);
    const area=world.hazards.some(zone=>dist(zone,p)<4.8)||p.level===6||p.level===8;
-   p.infection=clamp(p.infection+dt*((hostile?1.95:0)+(corpses?1.35:0)+(area?.34:0)),0,100);
+   p.infection=clamp(p.infection+dt*((hostile?1.95:0)+(corpses?1.35:0)+(p.level===6?1:area?.34:0)),0,100);
    if(p.infection>=100){p.status='entity';p.entitySeconds=40;p.health=100;p.reloadAt=0;}
  }
  for(const p of humans){
@@ -281,11 +386,29 @@ export function step(run,now,dt){
      continue;
    }
    const world=worldAt(e.level);
-   const near=humans.filter(p=>p.status==='human'&&p.level===e.level&&dist(p,e)<35).sort((a,b)=>dist(a,e)-dist(b,e));
-   if(near.length)e.seenAt=now;
+   const near=humans.filter(p=>p.status==='human'&&p.level===e.level&&dist(p,e)<35&&((e.target===p.id&&e.awareUntil>now)||world.visible(e,p))).sort((a,b)=>dist(a,e)-dist(b,e));
+   if(near.length){
+     e.seenAt=now;e.awareUntil=now+3500;
+     if(e.target!==near[0].id){e.target=near[0].id;e.noticeAt=now;e.watchUntil=now+620;delete e.carry;}
+   }else if(now>=(e.awareUntil||0))e.target=null;
    else if(now-e.seenAt>18000){run.entities.delete(id);continue;}
    const patrol=e.alert?.until>now?e.alert:{x:e.home.x+Math.sin(now*.00029+e.home.id)*4.2,z:e.home.z+Math.cos(now*.00031+e.home.id)*4.2};
+   if(!near.length){
+     const body=[...run.corpses.values()].find(body=>body.level===e.level&&!body.eaten&&dist(body,e)<13);
+     if(body&&!e.carry&&!e.feed){
+       if(dist(body,e)<1.6){e.carry=body.id;e.dragUntil=now+1800;}
+       else {patrol.x=body.x;patrol.z=body.z;}
+     }
+     const dragged=run.corpses.get(e.carry);
+     if(dragged){dragged.x=e.x-Math.sin(e.yaw)*.85;dragged.z=e.z-Math.cos(e.yaw)*.85;}
+     if(e.carry&&now>=e.dragUntil){
+       e.feed={id:e.carry,until:now+2600};e.gesture={kind:'bite',at:now,until:now+2600};delete e.carry;
+     }
+     if(e.feed&&now<e.feed.until)continue;
+     if(e.feed){const remains=run.corpses.get(e.feed.id);if(remains)remains.eaten=true;delete e.feed;}
+   }else delete e.feed;
    const target=near[0]||patrol;
+   if(e.watchUntil>now&&near.length){e.yaw=Math.atan2(target.x-e.x,target.z-e.z);continue;}
    const visible=world.visible(e,target);
    if(!visible&&now>=(e.routeAt||0)){e.route=route(world,e,target);e.routeAt=now+210;}
    const goal=visible?target:e.route;
@@ -293,7 +416,7 @@ export function step(run,now,dt){
      const d=dist(e,goal);
      if(d>.9){
        e.yaw=Math.atan2(goal.x-e.x,goal.z-e.z);
-       const speed=e.attack?.hit>now?.57:near.length?[2.85,2.14,3.36][e.variant]:1.1;
+       const speed=e.attack?.hit>now?.57:near.length?[4.35,6.3,4.9][e.variant]:1.1;
        world.move(e,Math.sin(e.yaw)*speed*dt,Math.cos(e.yaw)*speed*dt);
      }
    }
@@ -317,13 +440,17 @@ export function step(run,now,dt){
 export function view(run,p,now){
  const level=p.level,world=worldAt(level);
  const near=q=>q.level===level&&dist(p,q)<78;
- const actor=q=>({id:q.id,name:q.name,x:q.x,z:q.z,yaw:q.yaw,status:q.status,kind:q.kind,variant:q.variant,gesture:q.gesture,grab:q.grab,hitAt:q.hitAt,light:q.light});
+ const actor=q=>({id:q.id,name:q.name,x:q.x,z:q.z,yaw:q.yaw,status:q.status,kind:q.kind,variant:q.variant,gesture:q.gesture,grab:q.grab,hitAt:q.hitAt,hitZone:q.hitZone,hitSide:q.hitSide,fallAt:q.fallAt,carry:q.carry,light:q.light});
  return {
-   now,code:run.code,me:{...checkpoint(p),id:p.id,light:p.light,reloadAt:p.reloadAt,firedAt:p.firedAt,hitAt:p.hitAt,gesture:p.gesture,grab:p.grab,caughtAt:p.caughtAt,fedAt:p.fedAt},
+   now,code:run.code,me:{...checkpoint(p),id:p.id,light:p.light,reloadAt:p.reloadAt,firedAt:p.firedAt,hitAt:p.hitAt,gesture:p.gesture,grab:p.grab,caughtAt:p.caughtAt,fedAt:p.fedAt,ride:p.ride,slideDeath:p.slideDeath,gate:p.gate,soiledAt:p.soiledAt},
    players:[...run.players.values()].filter(q=>q!==p&&near(q)&&q.status!=='escaped'&&q.status!=='dead').map(actor),
-   entities:[...run.entities.values()].filter(q=>q.health>0&&near(q)).map(actor),
+   entities:[...run.entities.values()].filter(q=>(q.health>0||now-q.fallAt<15000)&&near(q)).map(actor),
    loot:world.loot.filter(item=>dist(p,item)<58&&!run.claimed.has(key(level,item.id))),
-   bodies:[...run.corpses.values()].filter(near),
+   bodies:[...run.corpses.values()].filter(near).map(({items,...body})=>body),
+   features:world.features.filter(q=>dist(p,q)<70),
+   pursuit:[...run.entities.values()].some(e=>e.health>0&&e.target===p.id&&e.awareUntil>now),
+   rosterTargets:[...run.players.values()].filter(q=>q!==p&&q.status==='human').map(q=>({id:q.id,name:q.name})),
+   splashes:[...run.splashes.values()].filter(near).map(({hit,...splash})=>splash),
    marks:[...run.marks.values()].filter(near),
    roster:[...run.players.values()].map(q=>({name:q.name,level:q.level,status:q.status}))
  };

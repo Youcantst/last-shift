@@ -78,6 +78,33 @@ export function itemModel(type){
  const g=new T.Group();
  switch(type){
  case 'shotgun':shotgun(g);break;
+ case 'pistol':
+ case 'rifle':
+ case 'smg':
+ case 'sniper': {
+   const compact=type==='pistol',length=compact?.25:type==='smg'?.49:type==='rifle'?.78:1.02;
+   mesh(g,'round',darkSteel,0,.027,-length*.28,.086,.085,length*.76);
+   tube(g,black,0,.038,-length*.67,.042,length*.58,.042).rotation.x=Math.PI/2;
+   mesh(g,'round',wood,0,-.078,.013,.070,.16,.086).rotation.x=-.21;
+   if(!compact){
+     mesh(g,'round',black,0,-.08,-length*.29,.071,type==='smg'?.23:.18,.095).rotation.x=.19;
+     cube(g,darkSteel,0,0,.17,.072,.085,.29);
+   }
+   if(type==='sniper')tube(g,black,0,.11,-.26,.083,.26,.083).rotation.x=Math.PI/2;
+   break;}
+ case 'knife':
+   mesh(g,'round',black,0,0,.025,.044,.047,.16);
+   mesh(g,'round',steel,0,0,-.16,.064,.019,.21);break;
+ case 'axe':
+   mesh(g,'round',wood,0,0,-.12,.046,.046,.56);
+   mesh(g,'round',steel,0,.073,-.32,.042,.19,.19);break;
+ case 'teleporter': {
+   mesh(g,'round',darkSteel,0,0,.03,.082,.083,.21);
+   const purple=new T.MeshStandardMaterial({color:0xb879ff,emissive:0x7e33c8,emissiveIntensity:1.3});
+   cube(g,purple,0,.047,.018,.047,.013,.135);
+   const blade=mesh(g,'round',purple,0,0,-.19,.045,.016,.28);blade.visible=false;g.userData.blade=blade;
+   g.userData.privateMaterial=purple;break;}
+
  case 'flashlight':
    tube(g,black,0,0,0,.084,.25,.084).rotation.x=Math.PI/2;
    for(let i=0;i<9;i++)tube(g,darkSteel,0,0,.078-i*.017,.088,.008,.088).rotation.x=Math.PI/2;
@@ -99,6 +126,8 @@ export function itemModel(type){
    g.userData.tab=cube(g,steel,0,.097,.014,.042,.007,.049);
    label(g,'FOOD','#814b39','#f6e9c7',.11,.055,0,.045,.072);
    break;
+ case 'pistolAmmo':
+ case 'rifleAmmo':
  case 'shell':
    for(let i=0;i<4;i++){
      const x=(i-1.5)*.027;
@@ -117,7 +146,32 @@ export function itemModel(type){
  return g;
 }
 
+function creatureModel(variant){
+ const g=new T.Group(),arms=[],legs=[],stalker=variant===1;
+ const hide=material(stalker?0x4c4e39:0x34423a,0,.88),rib=material(stalker?0x757765:0x536451,0,.67);
+ const height=stalker?.93:.36,span=stalker?.75:.58;
+ ball(g,hide,0,height,-.08,.58,stalker?.59:.36,1.21);
+ ball(g,hide,0,height+.02,.50,.41,.34,.47);
+ ball(g,black,0,height-.04,.69,.26,.14,.25);
+ for(const side of [-1,1]){
+   ball(g,rib,side*.148,height+.11,.61,.084,.049,.048);
+   for(let i=0;i<4;i++){
+     const ridge=cap(g,rib,side*.20,height+.15,-.39+i*.18,.16,.27,.115);ridge.rotation.z=side*.77;
+   }
+   for(let row=0;row<(stalker?2:4);row++){
+     const leg=new T.Group(),z=(row-(stalker?.5:1.5))*span*(stalker?1:.48);
+     leg.position.set(side*.22,height-.12,z);g.add(leg);
+     cap(leg,hide,side*.15,-height*.23,0,.19,height*.57,.17).rotation.z=side*.89;
+     cap(leg,rib,side*(stalker?.34:.43),-height*.67,.11,.13,height*.65,.16).rotation.z=-side*.32;
+     ball(leg,black,side*(stalker?.37:.46),-height*.94,.18,.19,.082,.23);
+     (row%2?legs:arms).push(leg);
+   }
+ }
+ return {g,arms,legs};
+}
+
 export function actorModel(kind,variant=0){
+ if(kind==='npc'&&variant>0)return creatureModel(variant);
  const g=new T.Group(),arms=[],legs=[];
  const isHuman=kind==='human',skin=isHuman?material(0x836e4f,0,.71):bone;
  const cloth=isHuman?olive:[shade,material(0x504138,0,.9),material(0x333849,0,.78)][variant];
@@ -185,5 +239,6 @@ export function handsModel(entity=false){
 
 export function disposeModel(root){
  root.traverse(part=>{if(part.userData.uniqueGeometry)part.geometry.dispose();});
+ root.userData.privateMaterial?.dispose();
  root.removeFromParent();
 }
