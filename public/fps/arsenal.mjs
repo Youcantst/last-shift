@@ -12,9 +12,25 @@ export const groups=families.map(([family,label])=>({family,label}));
 export const weapons=Object.fromEntries(families.flatMap(([family,,rows])=>rows.map(([id,price,damage,interval,magazine,length,reload],variant)=>{
  const handgun=family==='hg',shotgun=family==='sg',sniper=family==='sr';
  return [id,{id,price,damage,interval,magazine,length,reload:reload*1000,family,variant,magnified:family==='ar'&&[1,6,11].includes(variant),recoil:recoilBase[family]*(.82+damage/170+interval/4300),pellets:shotgun?9:1,
-   range:shotgun?30:handgun?70:sniper?160:95,speed:shotgun?95:sniper?236:handgun?108:family==='smg'?122:166,
+   range:shotgun?30:handgun?70:sniper?160:95,speed:shotgun?380:sniper?472:handgun?216:family==='smg'?244:332,
    spread:shotgun?.082:sniper?.004:family==='smg'?.024:.012,auto:id===starter||family==='ar'||family==='smg'||shotgun&&variant===4}];
 })));
 
+// These variants have dedicated silhouettes and action behavior in weapon-model.mjs.
+const additional=[
+ [ 'Timber','sg','wood-pump',575,14,840,5,.86,2.87,9,30,.078,false ],
+ [ 'Crosscut','sg','twin-barrel',640,16,520,2,.66,1.68,10,25,.091,false ],
+ [ 'Kiln','sg','box-fed',685,11,360,9,.74,2.46,8,28,.087,true ],
+ [ 'Kestrel','ar','bullpup',365,32,132,28,.68,1.85,1,95,.013,true ],
+ [ 'Coil','smg','helical',345,17,77,42,.39,2.04,1,92,.026,true ],
+ [ 'Northstar','sr','precision',790,102,1300,3,1.39,3.12,1,160,.003,false ],
+ [ 'Brassline','hg','revolver',190,47,620,5,.36,2.12,1,70,.014,false ]
+];
+for(const [id,family,model,price,damage,interval,magazine,length,reload,pellets,range,spread,auto] of additional){
+ const variant=Object.values(weapons).filter(w=>w.family===family).length;
+ const speed={sg:380,ar:332,smg:244,sr:472,hg:216}[family];
+ weapons[id]={id,family,model,price,damage,interval,magazine,length,reload:reload*1000,pellets,range,spread,auto,variant,speed,
+   recoil:recoilBase[family]*(.82+damage/170+interval/4300),magnified:model==='bullpup'};
+}
 Object.assign(weapons,meleeWeapons);
 groups.push({family:'melee',label:'近接'});

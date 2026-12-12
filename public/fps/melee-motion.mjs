@@ -7,13 +7,19 @@ const profiles={
  Atlas:[[.29,-.29,-.56,.55,-.29,.48],[.27,-.03,-.47,1.48,-.16,.35],[.02,-.36,-.72,-.53,.24,.10],455],
  Vector:[[.26,-.23,-.49,.37,-.18,.24],[.36,-.19,-.37,.72,-.80,.80],[.03,-.19,-.70,-.07,.53,-.65],325],
  Ember:[[.30,-.27,-.52,.60,-.28,.44],[.38,-.04,-.39,1.27,-.67,.73],[-.15,-.31,-.68,-.40,.89,-.45],415],
- Thread:[[.26,-.24,-.50,.28,-.24,.28],[.35,-.19,-.37,.54,-.96,.70],[-.20,-.18,-.65,-.03,1.16,-.36],370]
+ Thread:[[.26,-.24,-.50,.28,-.24,.28],[.35,-.19,-.37,.54,-.96,.70],[-.20,-.18,-.65,-.03,1.16,-.36],370],
+ Orbit:[[.29,-.25,-.45,.50,-.32,.42],[.36,-.10,-.37,.67,-1.0,.56],[-.17,-.21,-.65,.13,1.2,-.23],365],
+ Pike:[[.28,-.26,-.44,.36,-.19,.18],[.33,-.21,-.36,.43,-.32,.26],[.08,-.22,-.80,.06,.15,-.08],390]
 };
 const guard=[.075,-.21,-.48,.39,.47,-1.11];
 const smooth=t=>{const a=Math.max(0,Math.min(1,t));return a*a*(3-2*a);};
 const blend=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t);
-export function meleePose(id,elapsed,special,blocking,draw){
- const [idle,wind,cut,duration]=profiles[id];
+export function meleePose(id,elapsed,special,blocking,draw,combo=0){
+ const [idle,start,finish,duration]=profiles[id]||profiles.Prism;
+ const sweeping=id!=='Pike'&&id!=='Volta';
+ const horizontal=sweeping&&combo===1&&!special, vertical=sweeping&&combo===2;
+ const wind=vertical?[.22,.01,-.47,1.52,-.12,.23]:horizontal?[-.19,-.16,-.47,.31,1.14,-.52]:start;
+ const cut=vertical?[.07,-.43,-.73,-.51,.15,-.12]:horizontal?[.39,-.25,-.60,-.02,-1.04,.48]:finish;
  const t=Math.max(0,elapsed/(duration*(special?1.16:1)));
  let pose;
  if(t<.25)pose=blend(idle,wind,smooth(t/.25));

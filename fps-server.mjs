@@ -21,10 +21,10 @@ export function attachFps(io){
  function effect(match,kind,point,extra={}){
    io.to(match.id).emit('fpsEffect',{kind,point,...extra});
  }
- function projectile(match,owner,w,origin,vector,range=w.range,damage=w.damage){
+ function projectile(match,owner,w,origin,vector,range=w.range,damage=w.damage,options={}){
    const id=++nextProjectile;
-   match.bullets.push({id,origin,vector,left:range,speed:w.speed,damage,pellets:1,owner,team:owner.team,travel:0});
-   io.to(match.id).emit('fpsShot',{id:owner.id,weapon:w.id,origin,traces:[{id,vector,length:range,speed:w.speed}]});
+   match.bullets.push({id,origin,vector,left:range,speed:w.speed,damage,pellets:1,owner,team:owner.team,travel:0,...options});
+   if(!options.silent)io.to(match.id).emit('fpsShot',{id:owner.id,weapon:w.id,origin,traces:[{id,vector,length:range,speed:w.speed}]});
  }
  function angle(p,data){
    if(!Number.isFinite(data?.yaw)||!Number.isFinite(data?.pitch))return false;
@@ -34,7 +34,9 @@ export function attachFps(io){
  }
  function meleeStrike(match,p,w,now,special){
    const origin=center(p),vector=direction(p.yaw,p.pitch);
-   effect(match,special?'special':'slash',origin,{vector,color:w.color,player:p.id});
+   const combo=special?2:(p.comboWeapon===w.id&&now-p.comboAt<950?(p.combo+1)%3:0);
+   if(!special)Object.assign(p,{combo,comboAt:now,comboWeapon:w.id});
+   effect(match,special?'special':'slash',origin,{vector,color:w.color,player:p.id,combo});
    if(!special){
      projectile(match,p,{...w,speed:55},origin,vector);return;
    }
@@ -44,6 +46,39 @@ export function attachFps(io){
        projectile(match,p,w,origin,direction(p.yaw+side*spread,p.pitch),w.specialRange,Math.ceil(w.specialDamage/3));
      }
    }else projectile(match,p,w,origin,vector,w.specialRange,w.specialDamage);
+ }
+ function gloveBeam(match,p,w){
+   const origin=center(p),vector=direction(p.yaw,p.pitch),arena=arenaFor(match.map);
+   let distance=Math.min(24,obstacle(arena,origin,vector));
+   for(const enemy of roster(match)){
+     if(!active(enemy)||enemy.team===p.team)continue;
+     distance=Math.min(distance,rayBox(origin,vector,[enemy.x-.33,enemy.y,enemy.z-.33],[enemy.x+.33,eye(enemy)+.18,enemy.z+.33]));
+   }
+   const end=origin.map((n,i)=>n+vector[i]*distance);
+   effect(match,'volta',origin,{end,vector,player:p.id});
+   projectile(match,p,w,origin,vector,distance+.025,w.specialDamage,{speed:1400,silent:true,pellets:0});
+ }
+ function meleeAction(match,p,w,now){
+   if(w.id==='Volta'){meleeStrike(match,p,w,now,true);return;}
+   const origin=center(p),vector=direction(p.yaw,p.pitch);
+   if(['Crescent','Twin Blades','Orbit'].includes(w.id)){
+     const range=Math.min(w.specialRange,obstacle(arenaFor(match.map),origin,vector));
+     effect(match,'boomerang',origin,{vector,range,color:w.color,player:p.id,weapon:w.id});
+     if(range>.04)projectile(match,p,w,origin,vector,range,w.specialDamage,{returns:true,silent:true,pellets:0});
+   }else if(w.id==='Atlas'){
+     effect(match,'ground-slam',[p.x,p.y,p.z],{vector,color:w.color,player:p.id});
+     for(const target of roster(match)){
+       if(!active(target)||target.team===p.team)continue;
+       const aim=[target.x-p.x,target.y+1-origin[1],target.z-p.z],d=Math.hypot(...aim);
+       if(d>.05&&d<6)projectile(match,p,w,origin,aim.map(n=>n/d),d+.1,w.specialDamage,{silent:true,pellets:0,targetId:target.id});
+     }
+   }else if(w.id==='Pike'){
+     effect(match,'special',origin,{vector,color:w.color,player:p.id});
+     projectile(match,p,{...w,speed:71},origin,vector,w.specialRange,w.specialDamage);
+   }else if(w.id==='Thread'||w.id==='Ember'){
+     effect(match,'sweep',origin,{vector,color:w.color,player:p.id});
+     for(const a of [-.35,0,.35])projectile(match,p,w,origin,direction(p.yaw+a,p.pitch),w.specialRange,Math.ceil(w.specialDamage/2));
+   }else meleeStrike(match,p,w,now,true);
  }
  function targets(match,now){
    for(const p of roster(match)){
@@ -159,7 +194,7 @@ export function attachFps(io){
      const through=Math.min(b.speed*dt,b.left),[x,y,z]=b.origin;
      let depth=Math.min(through,obstacle(arena,b.origin,b.vector)),hit=null;
      for(const enemy of roster(match)){
-       if(!active(enemy)||enemy.team===b.team)continue;
+       if(!active(enemy)||enemy.team===b.team||(b.targetId&&b.targetId!==enemy.id))continue;
        const distance=rayBox(b.origin,b.vector,[enemy.x-.33,enemy.y,enemy.z-.33],[enemy.x+.33,eye(enemy)+.18,enemy.z+.33]);
        if(distance<depth){depth=distance;hit=enemy;}
      }
@@ -207,6 +242,14 @@ export function attachFps(io){
        }
      }
      const flying=!hit&&b.left>0&&depth>=through-.0001;
+     if(!flying&&b.returns&&active(b.owner)){
+       const [dx,dy,dz]=center(b.owner).map((n,i)=>n-end[i]),distance=Math.hypot(dx,dy,dz);
+       if(distance>.08){
+         const vector=[dx/distance,dy/distance,dz/distance];
+         effect(match,'boomerang-return',end,{player:b.owner.id,range:distance});
+         reflected.push({...b,origin:end.map((n,i)=>n+vector[i]*.045),vector,left:distance,speed:27,returns:false,travel:0});
+       }
+     }
      if(!flying){
        if(b.id)io.to(match.id).emit('fpsBulletStop',{id:b.id,distance:b.travel});
        if(b.shot&&!--b.shot.pending)showPelletTotals(b.shot);
@@ -342,6 +385,21 @@ export function attachFps(io){
      if(p&&Object.hasOwn(gadgets,id)&&(match.training||['warmup','buy'].includes(match.phase)))p.gadget=id;
    });
    socket.on('fpsGadget',data=>{if(live()&&!p.heal)useGadget(match,p,data,Date.now());});
+   socket.on('fpsMeleeAction',data=>{
+     if(!live()||p.heal||p.guardAt)return;
+     const w=weapons[p.slots[p.slot]],now=Date.now();
+     if(w?.family!=='melee'||now<Math.max(p.disarmedUntil,p.specialUntil)||!angle(p,data))return;
+     p.specialUntil=now+w.cooldown;meleeAction(match,p,w,now);
+   });
+   socket.on('fpsVoltaCharge',data=>{
+     if(!p)return;
+     if(data?.cancel){p.voltaAt=0;return;}
+     const w=weapons[p.slots[p.slot]],now=Date.now();
+     if(!live()||p.heal||p.guardAt||w?.id!=='Volta'||now<Math.max(p.disarmedUntil,p.specialUntil))return;
+     if(!data?.release){p.voltaAt=now;return;}
+     const ready=p.voltaAt&&now-p.voltaAt>=485;p.voltaAt=0;
+     if(ready&&angle(p,data)){p.specialUntil=now+w.cooldown;gloveBeam(match,p,w);}
+   });
    socket.on('fpsGuard',data=>{
      if(!p)return;
      const w=weapons[p.slots[p.slot]],now=Date.now();
@@ -368,7 +426,7 @@ export function attachFps(io){
      }else p.crouch=true;
    });
    socket.on('fpsSwitch',slot=>{
-     if(p?.hp>0&&!p.heal&&Number.isInteger(slot)&&p.slots[slot]){p.slot=slot;p.reload=0;p.guardAt=0;}
+     if(p?.hp>0&&!p.heal&&Number.isInteger(slot)&&p.slots[slot]){p.slot=slot;p.reload=0;p.guardAt=0;p.voltaAt=0;}
    });
    socket.on('fpsEquip',(request,reply)=>{
      const {weapon,slot}=request||{};
@@ -378,7 +436,7 @@ export function attachFps(io){
      const oldSlot=p.slots.indexOf(weapon);
      if(oldSlot===slot)return reply(null);
      if(oldSlot>=0)p.slots[oldSlot]=p.slots[slot];
-     p.slots[slot]=weapon;p.slot=slot;p.reload=0;p.guardAt=0;return reply(null);
+     p.slots[slot]=weapon;p.slot=slot;p.reload=0;p.guardAt=0;p.voltaAt=0;return reply(null);
    });
    socket.on('fpsHeal',reply=>{
      const feedback=typeof reply==='function'?reply:()=>{};
@@ -386,7 +444,7 @@ export function attachFps(io){
      if(p.heal)return feedback('回復中です');
      if(!p.meds)return feedback('回復アイテムがありません');
      if(p.hp===100&&p.shield===100)return feedback('体力とシールドは満タンです');
-     p.heal=Date.now()+5000;p.reload=0;p.aim=false;p.guardAt=0;feedback(null);
+     p.heal=Date.now()+5000;p.reload=0;p.aim=false;p.guardAt=0;p.voltaAt=0;feedback(null);
    });
    socket.on('fpsShopClose',()=>{if(p&&match.phase==='buy')p.shopClosed=true;});
    socket.on('fpsBuy',(req,reply)=>{
@@ -405,7 +463,7 @@ export function attachFps(io){
      if(!live()||p.reload||p.heal)return;
      const w=weapons[p.slots[p.slot]];
      if(w.family!=='melee'&&p.ammo[w.id]<w.magazine){
-       p.reloadDuration=w.family==='sg'?(w.magazine-p.ammo[w.id])*w.reload/5:w.reload;
+       p.reloadDuration=w.family==='sg'&&!['twin-barrel','box-fed'].includes(w.model)?(w.magazine-p.ammo[w.id])*w.reload/5:w.reload;
        p.reload=Date.now()+p.reloadDuration;
      }
    });
@@ -413,7 +471,7 @@ export function attachFps(io){
      if(!live()||p.reload||p.heal)return;
      const now=Date.now(),w=weapons[p.slots[p.slot]];
      if(w.family==='melee'){
-       if(now<p.disarmedUntil||p.guardAt||now-p.lastShot<w.interval||!angle(p,aiming))return;
+       if(w.id==='Volta'||now<p.disarmedUntil||p.guardAt||now-p.lastShot<w.interval||!angle(p,aiming))return;
        p.lastShot=now;meleeStrike(match,p,w,now,false);return;
      }
      if(!p.ammo[w.id]||now-p.lastShot<w.interval)return;

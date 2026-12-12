@@ -418,7 +418,7 @@ function readyOrStart(){
 }
 const fpsFrame=$('fpsFrame');
 const lobbyMusicButton=$('lobbyMusic'),lobbyMusic=new Audio('/audio/lobby.mp3');
-lobbyMusic.loop=true;lobbyMusic.preload='none';lobbyMusic.volume=.45;
+lobbyMusic.loop=true;lobbyMusic.preload='none';lobbyMusic.volume=.135;
 let musicEnabled=localStorage.getItem('shift-lobby-music')!=='off',musicUnlocked=false;
 function syncLobbyMusic(){
  const lobby=(!state||state.phase==='lobby')&&fpsFrame.hidden;

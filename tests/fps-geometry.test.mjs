@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {maps,move,spawn,obstacle,heightStep,solidAt,arenaBounds,sampleGround,respawnLocation} from '../public/fps/arena.mjs';
 import {weapons} from '../public/fps/arsenal.mjs';
 
-test('weapon families ship with 38 named profiles',()=>{
+test('weapon families ship with 45 named profiles',()=>{
  const entries=Object.values(weapons).filter(w=>w.family!=='melee');
- assert.equal(entries.length,38);
- assert.deepEqual(['ar','sg','sr','hg','smg'].map(f=>entries.filter(w=>w.family===f).length),[12,7,4,7,8]);
- assert.equal(new Set(entries.map(w=>w.reload)).size,38);
+ assert.equal(entries.length,45);
+ assert.deepEqual(['ar','sg','sr','hg','smg'].map(f=>entries.filter(w=>w.family===f).length),[13,10,5,8,9]);
+ assert.equal(new Set(entries.map(w=>w.reload)).size,45);
 });
 for(const arena of maps.slice(0,2)){
  test(arena.name+' supports an upper route, a passable underside, and protected staging',()=>{

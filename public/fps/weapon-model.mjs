@@ -104,15 +104,18 @@ export function weaponModel(w,onReady){
  if(w.family==='melee')return meleeModel(w.id,onReady);
  if(w.id==='Pip')return pipModel();
  const root=new T.Group(),bolt=new T.Group(),mag=new T.Group(),fore=new T.Group(),stock=new T.Group();
- const v=w.variant,hand=w.family==='hg',pump=w.family==='sg',scope=w.family==='sr',compact=w.family==='smg';
+ const wooden=w.model==='wood-pump',double=w.model==='twin-barrel',boxFed=w.model==='box-fed';
+ const v=wooden?0:w.variant,hand=w.family==='hg',pump=w.family==='sg'&&!double&&!boxFed,scope=w.family==='sr',compact=w.family==='smg';
  const wBody=(hand?.051:.072)+(v%4)*.006,hBody=(pump?.080:hand?.061:.097)+(v%3)*.009;
  const receiverLength=w.length*(hand?.68:pump?.34:scope?.40:.51),barrel=w.length;
  const finish=[dark,steel,dark,trim][v%4],handle=pump&&v%3===0?wood:v%4===3?polymer:grip;
- const action=pump?'tube':scope?'bolt':hand&&v===6?'cylinder':'box';
+ const action=pump?'tube':double?'break':scope?'bolt':hand&&(v===6||w.model==='revolver')?'cylinder':'box';
  root.add(bolt,mag,fore,stock);
+ const barrels=double?new T.Group():root;
+ if(double)root.add(barrels);
  receiver(root,finish,wBody,hBody,receiverLength,v);
  box(root,steel,0,-.044,-receiverLength*.44,wBody*.78,.035,receiverLength*.82);
- const muzzle=tube(root,dark,0,.012,-barrel+.032,hand?.013:.021,.06,hand?.017:.026,true);
+ const muzzle=tube(barrels,dark,0,.012,-barrel+.032,hand?.013:.021,.06,hand?.017:.026,true);
  for(const side of [-1,1]){
    box(root,trim,side*wBody*.51,-hBody*.30,-receiverLength*.40,.003,.008,receiverLength*.70);
    for(let j=0;j<3+v%5;j++)box(root,dark,side*wBody*.53,hBody*.23,-.022-j*.011,.005,.022,.0035).rotation.x=.27;
@@ -132,7 +135,13 @@ export function weaponModel(w,onReady){
  const triggerGuard=ring(root,finish,0,-.059,-.081,.034,.004);
  triggerGuard.rotation.y=Math.PI/2;triggerGuard.scale.y=.71;
  box(root,trim,0,-.043,-.071,.006,.029,.013).rotation.x=.25;
- tube(root,steel,0,.012,-(receiverLength+barrel)*.5,hand?.011:.015,barrel-receiverLength);
+ if(double){
+   for(const x of [-.018,.018]){
+     tube(barrels,dark,x,.012,-(receiverLength+barrel)*.5,.015,barrel-receiverLength);
+     ring(barrels,steel,x,.012,-barrel,.016,.003);
+   }
+   box(barrels,wood,0,-.022,-barrel*.61,.072,.041,.23);
+ }else tube(root,steel,0,.012,-(receiverLength+barrel)*.5,hand?.011:.015,barrel-receiverLength);
  ring(root,trim,0,.012,-barrel-.003,hand?.012:.017,.003);
  if(v%3===1){
    tube(root,finish,0,.012,-barrel+.07,.023+(v%5)*.002,.145);
@@ -143,7 +152,7 @@ export function weaponModel(w,onReady){
  const handleMesh=box(root,handle,0,-.105,-.035,wBody*.77,hand?.106:.12,.063+(v%4)*.006);
  handleMesh.rotation.x=-.22-v%4*.04;
  if(!hand){
-   const depth=.115+(v%5)*.014;
+   const depth=wooden?.25:.115+(v%5)*.014;
    if(pump&&v%3===0){
      const shoulder=new T.Mesh(new T.CapsuleGeometry(.039,depth*.87,8,20),wood);
      shoulder.scale.set(.85,1,1.35);shoulder.rotation.set(Math.PI/2-.18,0,0);
@@ -173,6 +182,24 @@ export function weaponModel(w,onReady){
      const a=j*Math.PI/3;
      tube(bolt,dark,.024*Math.cos(a),.006+.024*Math.sin(a),-.055,.0045,.003);
    }
+ }
+ if(wooden){
+   box(root,wood,0,-.067,.135,.089,.10,.19).rotation.x=.18;
+   box(root,dark,0,-.061,.247,.086,.121,.027);
+ }
+ if(w.model==='bullpup'){
+   box(root,trim,0,-.017,.128,.078,.101,.25);
+   box(root,grip,0,-.044,.254,.075,.11,.034);
+   for(const part of mag.children)part.position.z+=receiverLength*.72+.11;
+ }
+ if(w.model==='helical'){
+   tube(fore,steel,0,-.044,-.19,.034,.30);
+   for(let j=0;j<12;j++)ring(fore,dark,0,-.044,-.325+j*.022,.034,.004);
+   for(const part of mag.children)part.visible=false;
+ }
+ if(w.model==='precision'){
+   tube(root,steel,0,.014,-barrel*.78,.028,barrel*.39);
+   for(const x of [-1,1])box(root,dark,x*.05,-.064,-barrel*.67,.016,.13,.043).rotation.z=x*.51;
  }
  const shell=new T.Group();shell.visible=false;root.add(shell);
  tube(shell,brass,0,0,.020,.008,.016);
@@ -243,5 +270,5 @@ export function weaponModel(w,onReady){
 
  const flash=new T.Mesh(new T.IcosahedronGeometry(.060,1),new T.MeshBasicMaterial({color:0xffbc69,transparent:true,opacity:.91}));
  flash.position.set(0,.012,-barrel-.028);flash.scale.z=2.15;flash.visible=false;root.add(flash);
- return {root,bolt,mag,fore,flash,muzzle,opticY,magnified:w.magnified,compact,pump,hand,action,shell};
+ return {root,bolt,mag,fore,barrels:double?barrels:null,flash,muzzle,opticY,magnified:w.magnified,compact,pump,hand,action,shell};
 }

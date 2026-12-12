@@ -13,7 +13,9 @@ const profiles=[
  ['Atlas','ハンマー',76,2.9,64,9,4900,false,0xf39664],
  ['Vector','トンファー',45,2.5,38,13,2800,true,0x65dfbb],
  ['Ember','斧',67,2.75,55,17,4100,false,0xf58168],
- ['Thread','ワイヤーブレード',49,3.5,42,23,3500,true,0xc7a1ff]
+ ['Thread','ワイヤーブレード',49,3.5,42,23,3500,true,0xc7a1ff],
+ ['Orbit','旋回刃',48,2.45,58,24,4200,false,0x70ddff],
+ ['Pike','パルス槍',54,4.2,61,19,3900,false,0xffb565]
 ];
 export const meleeWeapons=Object.fromEntries(profiles.map(([id,label,damage,range,specialDamage,specialRange,cooldown,doubleJump,color],variant)=>[id,{
  id,label,damage,range,specialDamage,specialRange,cooldown,doubleJump,color,variant,

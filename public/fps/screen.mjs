@@ -369,7 +369,7 @@ function arm(side){
  const thumb=joint(-side*.025,-.009,.010,.010,.026,hand);
  thumb.rotation.set(-.55,side*.58,side*.25);
  joint(0,0,-.025,.008,.016,thumb).rotation.x=-.45;
- return {bundle,limb,cuff,hand,digits,fabric,side};
+ return {bundle,limb,cuff,hand,digits,thumb,fabric,side};
 }
 const right=arm(1),left=arm(-1);gunMount.add(right.bundle,left.bundle);
 const healing=createMedAnimation(gunMount);
@@ -399,8 +399,9 @@ function setWeapon(id){
    disposeGear(gun.root);
  }
  if(guarding){guarding=false;socket.emit('fpsGuard',{down:false});}
- held=id;gun=id?weaponModel(weapons[id]):null;drawnAt=performance.now();swingAt=-1000;guardBlend=0;
- if(gun)gunMount.add(gun.root);
+ held=id;gun=id?weaponModel(weapons[id]):null;drawnAt=performance.now();swingAt=-1000;guardBlend=0;voltaCharge=0;throwAway=0;
+ $('crosshair').dataset.weapon=id?weapons[id].family:'';
+ if(gun){if(id==='Volta')gun.root.userData.wear();gunMount.add(gun.root);}
 }
 const gearChoice=$('gadgetChoice'),effects=[];
 function wing(){
@@ -415,7 +416,7 @@ const gearModels=Object.fromEntries(Object.keys(gadgets).map(id=>{
 const trajectoryGeometry=new T.BufferGeometry();
 const trajectoryPoints=new Float32Array(200*3);
 trajectoryGeometry.setAttribute('position',new T.BufferAttribute(trajectoryPoints,3).setUsage(T.DynamicDrawUsage));
-const projectedPath=new T.Points(trajectoryGeometry,new T.PointsMaterial({color:0x70caff,size:.105,map:smokeTexture,transparent:true,opacity:.93,depthWrite:false}));
+const projectedPath=new T.Line(trajectoryGeometry,new T.LineBasicMaterial({color:0x70caff,transparent:true,opacity:.75,depthWrite:false}));
 const projectedLanding=new T.Mesh(new T.RingGeometry(.36,.54,48),new T.MeshBasicMaterial({color:0x69caff,transparent:true,opacity:.82,side:T.DoubleSide,depthWrite:false}));
 projectedPath.frustumCulled=false;projectedLanding.rotation.x=-Math.PI/2;
 scene.add(projectedPath,projectedLanding);projectedPath.visible=projectedLanding.visible=false;
@@ -427,7 +428,7 @@ function updateThrowPreview(now){
  const velocity=throwVelocity(direction(yaw,pitch),throwSpeed((now-gearCharge)/850));
  let count=0;
  for(let i=0;i<200;i++){
-   if(i%3===0){trajectoryPoints.set(point,count*3);count++;}
+   trajectoryPoints.set(point,count*3);count++;
    if(stepThrow(arena,point,velocity,.025)){
      projectedLanding.position.set(point[0],point[1]+.018,point[2]);projectedLanding.visible=true;break;
    }
@@ -435,7 +436,7 @@ function updateThrowPreview(now){
  trajectoryGeometry.setDrawRange(0,count);
  trajectoryGeometry.attributes.position.needsUpdate=true;
 }
-let gearArmed=false,gearCharge=0,guarding=false,swingAt=-1000,landAt=-1000,specialSwing=false,guardBlend=0,gearDraw=0,wingDraw=0;
+let gearArmed=false,gearCharge=0,guarding=false,swingAt=-1000,landAt=-1000,specialSwing=false,guardBlend=0,gearDraw=0,wingDraw=0,swingCombo=0,voltaCharge=0,voltaFlash=0,throwAway=0;
 const weaponAnchor=new T.Vector3(),inverseMount=new T.Matrix4();
 const heldMelee=()=>weapons[held]?.family==='melee';
 for(const [id,gear] of Object.entries(gadgets))gearChoice.add(new Option(gear.name,id));
@@ -451,6 +452,12 @@ function shootDown(){
    if(['shock','pearl'].includes(state.me.gadget)){gearCharge=performance.now();return;}
    releaseGear(0);return;
  }
+ if(held==='Volta'){
+   if(!voltaCharge&&!guarding&&!me.disarmed&&state.me.specialUntil<=Date.now()+clockOffset){
+     voltaCharge=performance.now();socket.emit('fpsVoltaCharge',{});
+   }
+   return;
+ }
  fire=true;fireNow();
 }
 function releaseGear(charge){
@@ -460,6 +467,7 @@ function releaseGear(charge){
 }
 function shootUp(cancel=false){
  fire=false;
+ if(voltaCharge){voltaCharge=0;socket.emit('fpsVoltaCharge',{cancel:true});}
  if(gearCharge&&!cancel)releaseGear(limit((performance.now()-gearCharge)/850,0,1));
  gearCharge=0;
 }
@@ -468,13 +476,38 @@ function guard(down){
  guarding=down;
  socket.emit('fpsGuard',{down,yaw,pitch});
 }
-function showEffect({kind,point,end,vector,speed,color,gear,player}){
- const cue=effectAudio[kind];
+function meleeOrReload(){
+ if(heldMelee()){
+   if(canFire()&&!gearArmed&&!guarding)socket.emit('fpsMeleeAction',{yaw,pitch});
+ }else weaponAction('fpsReload');
+}
+function showEffect({kind,point,end,vector,speed,color,gear,player,combo=0,range,weapon}){
+ if(kind==='boomerang-return'){
+   const item=effects.find(e=>e.kind==='boomerang'&&e.player===player);
+   if(item){item.returnPoint=point;item.at=performance.now();item.ttl=range/27*1000;if(player===me?.id)throwAway=item.at+item.ttl;}
+   return;
+ }
+ const cue=effectAudio[kind==='ground-slam'?'land':kind==='sweep'?'special':kind];
  if(cue)sound(cue[0],cue[1],player===me?.id&&!['land','shock','pearl'].includes(kind)?undefined:point);
- if(kind==='slash'||kind==='special'){
-   const at=performance.now(),special=kind==='special';
-   if(player===me?.id){swingAt=at;specialSwing=special;}
-   else if(actors.has(player))Object.assign(actors.get(player),{swingAt:at,specialSwing:special});
+ if(kind==='volta'){
+   sound('energy-slash',.58,player===me?.id?undefined:point);
+   if(player===me?.id)voltaFlash=performance.now()+360;
+   electricBeams(point,end,vector,player);
+   return;
+ }
+ if(kind==='boomerang'){
+   sound('swing',.56,player===me?.id?undefined:point);
+   const model=weaponModel(weapons[weapon]).root;
+   model.position.set(...point);scene.add(model);
+   const outbound=Math.max(.08,range/weapons[weapon].speed);
+   if(player===me?.id){throwAway=performance.now()+(outbound+range/27)*1000;swingAt=performance.now();swingCombo=2;specialSwing=true;}
+   effects.push({node:model,kind,at:performance.now(),ttl:(outbound+range/27)*1000,point,vector,range,outbound,player});
+   return;
+ }
+ if(['slash','special','sweep','ground-slam'].includes(kind)){
+   const at=performance.now(),special=kind!=='slash';
+   if(player===me?.id){swingAt=at;specialSwing=special;swingCombo=special?2:combo;}
+   else if(actors.has(player))Object.assign(actors.get(player),{swingAt:at,specialSwing:special,swingCombo:combo});
  }
  if(kind==='lift'){if(player===me?.id)wingDraw=0;return;}
  const tone=color??(kind==='shock'?0x8c82ff:kind==='reflect'?0xe6fdff:kind==='pearl'||gear==='pearl'?0x8df2cc:0x9fdcff);
@@ -495,9 +528,9 @@ function showEffect({kind,point,end,vector,speed,color,gear,player}){
    geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(lines,3));
    ttl=3000;
    if(player===me?.id)landAt=performance.now();
- }else if(kind==='shock'||kind==='pearl'){
+ }else if(kind==='shock'||kind==='pearl'||kind==='ground-slam'){
    geometry=new T.TorusGeometry(1,.044,6,56);ttl=630;
- }else if(kind==='special'||kind==='slash'){
+ }else if(kind==='special'||kind==='sweep'||kind==='slash'){
    if(kind==='slash'){material.dispose();return;}
    geometry=new T.TorusGeometry(.61,.034,6,30,Math.PI*.77);ttl=840;
  }else geometry=new T.IcosahedronGeometry(.15,0);
@@ -508,8 +541,8 @@ function showEffect({kind,point,end,vector,speed,color,gear,player}){
  if(path){
    node.position.copy(path.from).lerp(path.to,.5);
    node.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),path.axis.normalize());
- }else if(kind==='shock'||kind==='pearl')node.rotation.x=-Math.PI/2;
- else if(kind==='special')node.rotation.set(Math.PI/2,-Math.atan2(vector[0],-vector[2]),.25);
+ }else if(kind==='shock'||kind==='pearl'||kind==='ground-slam')node.rotation.x=-Math.PI/2;
+ else if(kind==='special'||kind==='sweep')node.rotation.set(Math.PI/2,-Math.atan2(vector[0],-vector[2]),.25);
  if(kind==='shock'){
    const spikes=[];
    for(let n=0;n<13;n++){
@@ -528,6 +561,16 @@ function showEffect({kind,point,end,vector,speed,color,gear,player}){
  }
  effects.push({node,kind,at:performance.now(),ttl,point:[...point],velocity:kind==='throw'?throwVelocity(vector,speed):null,stepped:0,vector});scene.add(node);
 }
+function electricBeams(point,end,vector,player){
+ for(const [index,color] of [0x55e9ff,0x9e73ff,0xff64a6,0xffde68,0x64ff9c].entries()){
+   const shape=new T.BufferGeometry();
+   shape.setAttribute('position',new T.BufferAttribute(new Float32Array(51),3));
+   const line=new T.Line(shape,new T.LineBasicMaterial({color,transparent:true,blending:T.AdditiveBlending}));
+   line.frustumCulled=false;scene.add(line);
+   effects.push({node:line,kind:'beam',at:performance.now(),ttl:360,point,end,vector,player,index});
+ }
+}
+const beamStart=new T.Vector3(),beamEnd=new T.Vector3(),beamSide=new T.Vector3();
 function animateEffects(now){
  for(let i=effects.length-1;i>=0;i--){
    const effect=effects[i],{node,kind,at,ttl,point,vector}=effect,t=(now-at)/ttl,u=(now-at)/1000;
@@ -535,9 +578,41 @@ function animateEffects(now){
      disposeGear(node);node.material?.dispose();effects.splice(i,1);continue;
    }
    if(node.material)node.material.opacity=kind==='land'?Math.min(.8,(1-t)*2):.85*(1-t);
-   if(kind==='shock'||kind==='shock-arc')node.scale.setScalar(.4+t*(kind==='shock'?7:5));
+   if(kind==='beam'){
+     const {end,player,index}=effect;
+     beamStart.set(...point);
+     if(player===me?.id&&held==='Volta'){
+       const finger=index===4?right.thumb:right.digits[index].tip;
+       finger.localToWorld(beamStart.set(0,0,-.014));
+     }else{
+       beamSide.set(-vector[2],0,vector[0]).multiplyScalar((index-2)*.055);
+       beamStart.add(beamSide);beamStart.y-=.15;
+     }
+     beamEnd.set(...end);
+     const coordinates=node.geometry.attributes.position;
+     for(let j=0;j<17;j++){
+       const f=j/16,k=Math.sin(Math.PI*f)*.18;
+       coordinates.setXYZ(j,T.MathUtils.lerp(beamStart.x,beamEnd.x,f)+Math.sin(j*8+index*3+now*.07)*k,
+         T.MathUtils.lerp(beamStart.y,beamEnd.y,f)+Math.cos(j*4+index*9+now*.08)*k,
+         T.MathUtils.lerp(beamStart.z,beamEnd.z,f));
+     }
+     coordinates.needsUpdate=true;
+   }else if(kind==='boomerang'){
+     const distance=Math.min(effect.range,u*effect.range/effect.outbound);
+     node.position.set(...point).addScaledVector(soundPoint.set(...vector),distance);
+     if(effect.returnPoint){
+       node.position.set(...effect.returnPoint);
+       const owner=state?.players.find(p=>p.id===effect.player);
+       if(owner)node.position.lerp(soundPoint.set(owner.x,owner.y+1.4,owner.z),t);
+     }else if(u>effect.outbound){
+       const owner=state?.players.find(p=>p.id===effect.player);
+       if(owner)node.position.lerp(soundPoint.set(owner.x,owner.y+1.4,owner.z),limit((u-effect.outbound)/(ttl/1000-effect.outbound),0,1));
+     }
+     node.rotation.set(u*7,u*20,.2);
+   }else if(kind==='ground-slam')node.scale.setScalar(.25+t*6);
+   else if(kind==='shock'||kind==='shock-arc')node.scale.setScalar(.4+t*(kind==='shock'?7:5));
    else if(kind==='pearl')node.scale.setScalar(.3+t*2);
-   else if(kind==='special'){
+   else if(kind==='special'||kind==='sweep'){
      node.position.set(...point).addScaledVector(soundPoint.set(...vector),u*22);
      node.scale.setScalar(.60+t);
    }else if(kind==='throw'){
@@ -567,7 +642,7 @@ function animateGun(now,dt){
  if(w.family==='melee'){
    const draw=1-zoom(limit((now-drawnAt)/320,0,1));
    guardBlend+=(Number(guarding)-guardBlend)*(1-Math.exp(-dt*19));
-   const pose=meleePose(held,now-swingAt,specialSwing,guardBlend,draw);
+   const pose=meleePose(held,now-swingAt,specialSwing,guardBlend,draw,swingCombo);
    muzzle.intensity=0;
    camera.fov+=(73-camera.fov)*(1-Math.exp(-dt*13));camera.updateProjectionMatrix();
    gunMount.position.set(pose[0],pose[1],pose[2]);gunMount.rotation.set(pose[3],pose[4],pose[5]);
@@ -575,8 +650,13 @@ function animateGun(now,dt){
    const inverse=inverseMount.copy(gunMount.matrix).invert();
    const elbow=(x,y,z)=>weaponAnchor.set(x,y,z).applyMatrix4(inverse).toArray();
    left.bundle.visible=right.bundle.visible=gun.root.visible=true;
-   poseArm(right,[.005,-.029,.011],elbow(.40,-.49,.12),1.43,false,[.40,.12,.84]);
-   const dual=held==='Twin Blades',heavy=['Atlas','Ember'].includes(held);
+   gun.root.visible=now>=throwAway;
+   if(held==='Volta'){
+     const open=Boolean(voltaCharge||now<voltaFlash);
+     poseArm(right,[.005,-.014,.011],elbow(.39,-.45,.08),open?.23:.96,false,[open?-.62:.27,.08,.14]);
+     right.hand.updateMatrix();gun.root.matrix.copy(right.hand.matrix);gun.root.matrixAutoUpdate=false;
+   }else poseArm(right,[.005,-.029,.011],elbow(.40,-.49,.12),1.43,false,[.40,.12,.84]);
+   const dual=held==='Twin Blades',heavy=['Atlas','Ember','Pike'].includes(held);
    if(dual){
      const elapsed=now-swingAt,off=meleePose(held,elapsed-85,false,guardBlend,draw);
      const goal=weaponAnchor.set(-off[0],off[1]-.057,off[2]+.06).applyMatrix4(inverse);
@@ -593,11 +673,12 @@ function animateGun(now,dt){
    return;
  }
  ads+=(Number(aim&&!state.me.reload)-ads)*(1-Math.exp(-dt*13));
- camera.fov+=(73-(sniper?38:gun.magnified?45:15)*ads-camera.fov)*(1-Math.exp(-dt*13));camera.updateProjectionMatrix();
+ camera.fov+=(73-(sniper?73-(11+w.variant%4*3):gun.magnified?45:15)*ads-camera.fov)*(1-Math.exp(-dt*13));camera.updateProjectionMatrix();
  $('scope').hidden=!(ads>.85&&sniper&&canFire());
  const t=state.me.reload?limit(1-(state.me.reload-(Date.now()+clockOffset))/(state.me.reloadDuration||w.reload),0,1):0;
  const phase=(time,a,b)=>zoom(limit((time-a)/(b-a),0,1));
  const reloading=Boolean(state.me.reload);
+ if(gun.barrels)gun.barrels.rotation.x=reloading?Math.sin(Math.PI*t)*-.48:0;
  const ammoNeeded=w.magazine-state.me.ammo[held];
  const insertion=(t*ammoNeeded)%1;
  const draw=1-zoom(Math.min(1,(now-drawnAt)/280)),swing=Math.sin(Math.PI*Math.max(0,t));
@@ -635,7 +716,8 @@ function animateGun(now,dt){
      leftGoal=[gun.shell.position.x-.027,gun.shell.position.y-.019,gun.shell.position.z];
    }
  }else if(state.me.reload){
-   if(gun.action==='cylinder')leftGoal=[-.035-release*.042,-.085-release*.05,-.095];
+   if(gun.action==='break')leftGoal=[-.041,-.049,-w.length*.53];
+   else if(gun.action==='cylinder')leftGoal=[-.035-release*.042,-.085-release*.05,-.095];
    else{
      const handAtMag=[gun.mag.position.x-.024,-.104+gun.mag.position.y,-w.length*(gun.hand?.12:.37)];
      leftGoal=leftGoal.map((n,i)=>T.MathUtils.lerp(n,handAtMag[i],reach));
@@ -1031,7 +1113,7 @@ function updateActors(dt){
      actor.mount.position.set(-.11,1.20+actor.model.frame.position.y-slide*.21,forward);
      actor.mount.rotation.set(other.aim?0:-.12,Math.PI,other.aim?0:.10,'YXZ');
      if(weapon.family==='melee'){
-       const pose=meleePose(weapon.id,performance.now()-(actor.swingAt??-1000),actor.specialSwing,Number(other.guarding),0);
+       const pose=meleePose(weapon.id,performance.now()-(actor.swingAt??-1000),actor.specialSwing,Number(other.guarding),0,actor.swingCombo);
        actor.mount.position.set(-pose[0]*.68,1.51+pose[1]+actor.model.frame.position.y-slide*.20,-pose[2]*.75);
        actor.mount.rotation.set(pose[3],Math.PI+pose[4],pose[5],'YXZ');
        if(weapon.id==='Twin Blades'){
@@ -1114,7 +1196,7 @@ socket.on('fpsState',next=>{
  state=next;me=own();if(!me)return;
  renderResult(state);
  if(state.me.heal){
-   aim=false;fire=false;gearArmed=false;gearCharge=0;guarding=false;
+   aim=false;fire=false;gearArmed=false;gearCharge=0;guarding=false;voltaCharge=0;
    document.querySelector('[data-action="aim"]').setAttribute('aria-pressed','false');
  }
  if(sleeveSuit!==me.suit){sleeveSuit=me.suit;right.fabric.color.setHex(suits[suitIndex(me.suit)].shell).lerp(new T.Color(0x263039),.64);left.fabric.color.copy(right.fabric.color);}
@@ -1192,7 +1274,7 @@ document.addEventListener('keydown',e=>{
  if(e.code==='Space'){e.preventDefault();socket.emit('fpsJump');if(view&&canFire()&&!me.gliding&&!me.airborne&&Math.abs(view.y-me.y)<.15&&!view.vy)view.vy=5.9;}
  if(e.code==='KeyF')changeStance();
  if(e.code==='KeyE')armGear();
- if(e.code==='KeyR')weaponAction('fpsReload');
+ if(e.code==='KeyR')meleeOrReload();
  if(e.code==='KeyQ'&&!e.repeat)useMed();
  if(/^Digit[123]$/.test(e.code))weaponAction('fpsSwitch',Number(e.code.at(-1))-1);
 });
@@ -1214,7 +1296,7 @@ surface.addEventListener('mousedown',e=>{
  if(e.button===0)shootDown();
 });
 document.addEventListener('mouseup',e=>{if(e.button===0)shootUp();if(e.button===2){if(guarding)guard(false);aim=false;}});
-document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement){keys.clear();aim=fire=false;gearCharge=0;if(guarding){guarding=false;socket.emit('fpsGuard',{down:false});}}});
+document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement){keys.clear();aim=fire=false;shootUp(true);if(guarding){guarding=false;socket.emit('fpsGuard',{down:false});}}});
 document.addEventListener('contextmenu',e=>e.preventDefault());
 document.addEventListener('selectstart',e=>e.preventDefault());
 document.addEventListener('dragstart',e=>e.preventDefault());
@@ -1255,7 +1337,7 @@ for(const button of $('touchActions').querySelectorAll('button')){
    else if(action==='aim'&&canFire()&&!gearArmed){aim=!aim;button.setAttribute('aria-pressed',String(aim));}
    if(action==='jump')socket.emit('fpsJump');
    if(action==='stance')changeStance();
-   if(action==='reload')weaponAction('fpsReload');
+   if(action==='reload')meleeOrReload();
    if(action==='sprint'){touchSprint=!touchSprint;button.setAttribute('aria-pressed',String(touchSprint));}
  };
  for(const type of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(type,()=>{if(button.dataset.action==='shoot')shootUp(type!=='pointerup');if(button.dataset.action==='aim'&&guarding)guard(false);});
@@ -1345,6 +1427,11 @@ function frame(now){
        poseArm(left,hand,[-.19,-.31,-.34],.82);
      });
    }else if(gunMount.visible&&!tool&&!me.gliding)animateGun(now,dt);else $('scope').hidden=true;
+   if(voltaCharge&&now-voltaCharge>=500){
+     voltaCharge=0;
+     if(canFire()&&held==='Volta'&&!gearArmed){voltaFlash=now+380;socket.emit('fpsVoltaCharge',{release:true,yaw,pitch});}
+     else socket.emit('fpsVoltaCharge',{cancel:true});
+   }
    if(fire&&weapons[held]?.auto)fireNow(now);
    updateActors(dt);
  }
