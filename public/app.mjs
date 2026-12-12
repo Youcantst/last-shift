@@ -264,6 +264,7 @@ function act(type,data={}){
  });
 }
 socket.on('connect',()=>{
+ if($('connection').textContent==='接続中')$('frontError').textContent='';
  resetMovementPrediction();
  $('connection').textContent='オンライン';$('connection').parentElement.classList.remove('off');
  if(free)return;

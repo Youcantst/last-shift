@@ -106,7 +106,15 @@ async function publicLink(tunnel, pattern, local, server, {timeoutMs = 45000, ke
         });
         lastStatus = response.status;
         if (response.ok) {
-          if (/^0\{"sid":/.test(await response.text())) return {url};
+          if (/^0\{"sid":/.test(await response.text())) {
+            const asset = await fetch(url + '/app.mjs', {
+              signal:AbortSignal.any([deadline, AbortSignal.timeout(4500)]),
+              redirect:'error'
+            });
+            const loads = asset.ok && /javascript/i.test(asset.headers.get('content-type') || '');
+            await asset.body?.cancel();
+            if (loads) return {url};
+          }
         } else {
           await response.body?.cancel();
         }
@@ -174,8 +182,8 @@ try {
       '-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=3',
       '-R', '0:' + loopback + ':' + port, 'free.pinggy.io'
     ], {windowsHide:false, stdio:['inherit', 'pipe', 'pipe']});
-    result = await publicLink(ssh, /https:\/\/[a-z0-9-]+\.(?:[a-z0-9-]+\.)*pinggy\.(?:link|io)\b/i, local, server, {timeoutMs:120000});
-    if (result.url) console.log('Pinggy free links expire after 60 minutes.');
+    result = await publicLink(ssh, /https:\/\/[a-z0-9-]+\.(?:[a-z0-9-]+\.)*pinggy(?:\.(?:link|io|net)|-free\.link)\b/i, local, server, {timeoutMs:120000});
+    if (result.url) console.log('Pinggy free links expire after 60 minutes. If the browser shows a Pinggy notice, use its continue button.');
   }
   if (stopping) process.exitCode = 0;
   else if (result.url || result.pendingUrl) {

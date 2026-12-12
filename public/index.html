@@ -81,4 +81,20 @@
  <form method="dialog"><button class="primary">閉じる</button></form>
 </dialog>
 <div id="toast" role="status" hidden></div>
-<script src="/socket.io/socket.io.js"></script><script type="module" src="/app.mjs"></script></body></html>
+<script>
+const startupError=document.getElementById('frontError');
+const startupStatus=document.getElementById('connection');
+function showStartupProblem(message){
+ if(startupStatus.textContent==='オンライン')return;
+ startupError.textContent=message;
+}
+window.addEventListener('error',event=>{
+ if(event.target.id==='gameModule'||event.target.id==='socketClient'){
+   showStartupProblem('ゲームの読み込みに失敗しました。公開リンクの案内画面を通過してから、ページを再読み込みしてください。');
+ }
+},true);
+setTimeout(()=>{
+ if(!startupError.textContent)showStartupProblem('接続に時間がかかっています。公開リンクが有効か確認し、ページを再読み込みしてください。');
+},18000);
+</script>
+<script id="socketClient" src="/socket.io/socket.io.js"></script><script id="gameModule" type="module" src="/app.mjs"></script></body></html>
