@@ -6,11 +6,10 @@ export function viewMotion(state,along,side,sprint,dt){
  const effort=pace*(along>.08?.37:sprint?1.56:.80);
  state.weight+=(effort-state.weight)*(1-Math.exp(-dt*11));
  state.side+=(side-state.side)*(1-Math.exp(-dt*10));
- state.sprint+=(Number(sprint&&pace>.1)-state.sprint)*(1-Math.exp(-dt*9));
  state.phase+=dt*(sprint?16.5:10.8)*pace;
  const sine=Math.sin(state.phase), rise=Math.sin(state.phase*2);
- return [sine*.017*state.weight-state.side*.015,rise*.014*state.weight-state.sprint*.073,
-   sine*.011*state.weight,rise*.032*state.weight+state.sprint*.24,sine*.026*state.weight,-state.side*.062+sine*.042*state.weight];
+ return [sine*.017*state.weight-state.side*.015,rise*.014*state.weight,
+   sine*.011*state.weight,rise*.032*state.weight,sine*.026*state.weight,-state.side*.062+sine*.042*state.weight];
 }
 const reloadPoses={
  box:[-.105,-.048,.13,-.32,.32,.78],
@@ -23,4 +22,10 @@ export function reloadPose(action,t,variant){
  const lift=smooth(t/.19)*(1-smooth((t-.76)/.24));
  const snap=Math.sin(Math.PI*smooth((t-.69)/.26))*lift;
  return (reloadPoses[action]||reloadPoses.box).map((value,i)=>lift*value*(.92+(variant%5)*.045)+(i===1?snap*.045:i===3?snap*.18:0));
+}
+
+
+export function sprintCarry(state,sprinting,dt){
+ state.carry+=(Number(sprinting)-state.carry)*(1-Math.exp(-dt*(sprinting?10:17)));
+ return smooth(state.carry);
 }

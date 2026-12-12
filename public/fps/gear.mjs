@@ -6,6 +6,7 @@ export const gadgets={
  pearl:{name:'エンダーパール',description:'長押しで狙い、放して投げる。落下地点に移動'}
 };
 export const gadgetCooldown=25000;
+const normalReach=range=>Math.round(range*1300)/1000;
 const profiles=[
  ['Twin Blades','双刃',42,2.6,38,16,2400,true,0xb5e7f7],
  ['Crescent','小鎌',57,3.1,46,20,3400,false,0xe16eac],
@@ -19,12 +20,12 @@ const profiles=[
  ['Pike','パルス槍',54,4.2,61,19,3900,false,0xffb565]
 ];
 export const meleeWeapons=Object.fromEntries(profiles.map(([id,label,damage,range,specialDamage,specialRange,cooldown,doubleJump,color],variant)=>[id,{
- id,label,damage,range,specialDamage,specialRange,cooldown,doubleJump,color,variant,
+ id,label,damage,range:normalReach(range),specialDamage,specialRange,cooldown,doubleJump,color,variant,
  family:'melee',price:150+variant*25,interval:320+variant*41,magazine:1,length:.32,reload:0,recoil:0,pellets:1,speed:30+variant*3
 }]));
 
 for(const [index,[id,label,model,ability,damage,range,specialDamage,specialRange,cooldown,color]] of meleeAdditions.entries()){
- meleeWeapons[id]={id,label,model,ability,damage,range,specialDamage,specialRange,cooldown,color,variant:profiles.length+index,
+ meleeWeapons[id]={id,label,model,ability,damage,range:normalReach(range),specialDamage,specialRange,cooldown,color,variant:profiles.length+index,
   doubleJump:['wing','dagger','claw','rings'].includes(model),family:'melee',price:180+index*12,
   interval:Math.round(180+damage*4.6),magazine:1,length:range*.122,reload:0,recoil:0,pellets:1,speed:35+index%5*4};
 }

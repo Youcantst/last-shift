@@ -1,5 +1,5 @@
 import {weaponThumbnail,discardWeaponThumbnails} from './weapon-thumbnails.mjs';
-import {jumpVelocity,viewMotion,reloadPose} from './handling.mjs';
+import {jumpVelocity,viewMotion,reloadPose,sprintCarry} from './handling.mjs';
 import {gearModel,disposeGear} from './gear-models.mjs';
 import {meleePose} from './melee-motion.mjs';
 import {throwSpeed,throwVelocity,stepThrow} from './throw-motion.mjs';
@@ -754,7 +754,7 @@ function updateBladeTrail(w,now){
  bladeTrail.material.color.setHex(w.color);bladeTrail.material.opacity=.38*(1-age/duration);
  bladeTrail.visible=bladeHistory.length>1;
 }
-function animateGun(now,dt,motionOffset){
+function animateGun(now,dt,motionOffset,carry){
  if(!gun||!state)return;
  const w=weapons[held],v=w.variant,sniper=w.family==='sr';
  if(w.family==='melee'){
@@ -805,8 +805,12 @@ function animateGun(now,dt,motionOffset){
  const cycle=now<flashUntil+590?Math.max(0,1-(flashUntil+590-now)/590):0;
  const [dx,dy,dz,rx,ry,rz]=motionOffset.map(n=>n*(1-ads*.82));
  const load=reloadPose(gun.action,t,v);
- gunMount.position.set(.205*(1-ads)+dx+load[0],-.232*(1-ads)-gun.opticY*ads-.11*draw+dy+load[1],-.50+(gun.magnified?.32*ads:0)+recoil*.20+dz+load[2]);
- gunMount.rotation.set(.04*(1-ads)+draw*.57+recoil*.22+rx+load[3],recoilSide*.15+ry+load[4],rz+load[5]);
+ const carryX=-.01-Math.min(w.length,.94)*.37;
+ gunMount.position.set(T.MathUtils.lerp(.205*(1-ads),carryX,carry)+dx+load[0],
+   -.232*(1-ads)-gun.opticY*ads-.11*draw+dy+load[1]-.055*carry,
+   -.50+(gun.magnified?.32*ads:0)+recoil*.20+dz+load[2]-.095*carry);
+ gunMount.rotation.set(.04*(1-ads)+draw*.57+recoil*.22+rx+load[3]-.09*carry,
+   recoilSide*.15+ry+load[4]-carry*(gun.hand?1.03:1.16),rz+load[5]-.17*carry,'YXZ');
  gun.flash.visible=now<flashUntil;muzzle.intensity=gun.flash.visible?8:0;
  muzzle.position.set(gunMount.position.x,gunMount.position.y,-.58-w.length);
  gun.bolt.position.x=0;gun.bolt.position.z=recoil*(w.family==='hg'?.048:.025);
@@ -857,8 +861,22 @@ function animateGun(now,dt,motionOffset){
      leftGoal=leftGoal.map((n,i)=>T.MathUtils.lerp(n,handAtBolt[i],rack));
    }
  }
- poseArm(right,gun.pip?[.026,-.083,.021]:[.036,-.11,.01],[.122,-.25,.22],.86,gun.pip);
- poseArm(left,leftGoal,[-.175,-.25,.24],state.me.reload?.54:1.02,gun.pip);
+ const rightGrip=gun.pip?[.026,-.083,.021]:[.036,-.11,.01];
+ if(carry>.001){
+   gunMount.updateMatrix();
+   const inverse=inverseMount.copy(gunMount.matrix).invert();
+   const elbow=(usual,x,y,z)=>{
+     const anchored=weaponAnchor.set(x,y,z).applyMatrix4(inverse);
+     return usual.map((n,i)=>T.MathUtils.lerp(n,anchored.getComponent(i),carry));
+   };
+   const support=gun.hand?[-.019,-.114,.021]:[-.025,-.087,-w.length*.43];
+   leftGoal=leftGoal.map((n,i)=>T.MathUtils.lerp(n,support[i],carry));
+   poseArm(right,rightGrip,elbow([.122,-.25,.22],.38,-.46,.05),.86,gun.pip);
+   poseArm(left,leftGoal,elbow([-.175,-.25,.24],-.36,-.43,.03),state.me.reload?.54:1.02,gun.pip);
+ }else{
+   poseArm(right,rightGrip,[.122,-.25,.22],.86,gun.pip);
+   poseArm(left,leftGoal,[-.175,-.25,.24],state.me.reload?.54:1.02,gun.pip);
+ }
  gun.root.visible=$('scope').hidden;left.bundle.visible=right.bundle.visible=$('scope').hidden;
  $('crosshair').hidden=!canFire()||!$('scope').hidden||(gun.magnified&&ads>.65);
 }
@@ -889,7 +907,7 @@ function inspectWeapon(id){
  $('shopName').textContent=isMed?'回復 ×1':id;
  $('shopStats').textContent=isMed
    ?'体力・シールド 最大70回復 · 使用に5秒'
-   :w.family==='melee'?w.label+' · '+w.damage+' ダメージ · 特殊 '+w.specialDamage+' · '+w.cooldown/1000+'秒'+(w.doubleJump?' · 二段ジャンプ':'')
+   :w.family==='melee'?w.label+' · '+w.damage+' ダメージ · 通常射程 '+w.range+' m · 特殊 '+w.specialDamage+' · '+w.cooldown/1000+'秒'+(w.doubleJump?' · 二段ジャンプ':'')
    :[w.damage+(w.pellets>1?' × '+w.pellets:'')+' ダメージ',w.magazine+'発',Math.round(60000/w.interval)+' 発/分',(w.reload/1000).toFixed(2)+'秒 装填',w.speed+' m/s 弾速',w.range+' m 射程'].join('　·　');
  $('shopBuy').textContent=state.training?'無料で装備':owned?'購入済み':isMed?'回復を購入':'購入してバッグへ';
  $('shopBuy').disabled=state.training?Boolean(state.me.heal):isMed?state.me.meds>=3||state.me.cash<medPrice:owned||state.me.cash<w.price;
@@ -1483,7 +1501,7 @@ for(const button of $('touchActions').querySelectorAll('button')){
  };
  for(const type of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(type,()=>{if(button.dataset.action==='shoot')shootUp(type!=='pointerup');if(button.dataset.action==='aim'&&guarding)guard(false);});
 }
-const handlingMotion={weight:0,side:0,sprint:0,phase:0};
+const handlingMotion={weight:0,side:0,phase:0,carry:0};
 let stride=0,mouseVector={x:0,z:0};
 function moveIntent(){
  const turn=Math.sin(yaw),forward=Math.cos(yaw);
@@ -1507,6 +1525,7 @@ function frame(now){
    const sprint=Boolean((keys.has('ShiftLeft')||keys.has('ShiftRight')||touchSprint)&&along<-.08&&!aim&&!state.me.heal);
    const lateral=x*Math.cos(yaw)-z*Math.sin(yaw);
    const motionOffset=viewMotion(handlingMotion,along,lateral,sprint,dt);
+   const carry=sprintCarry(handlingMotion,sprint&&!heldMelee()&&!fire&&!state.me.reload&&!gearArmed&&!me.gliding&&now>flashUntil,dt);
    if(me.hp>0&&['warmup','buy','fight'].includes(state.phase)){
      $('spectatorControls').hidden=true;watchedMount.visible=false;watchedId=null;
      if(now>nextInput){nextInput=now+33;socket.volatile.emit('fpsInput',{...mouseVector,yaw:yaw+recoilSide*.105,pitch:pitch+recoil*.098,aim,sprint});}
@@ -1571,7 +1590,7 @@ function frame(now){
        poseArm(right,wrist,[.16,-.26,-.29],.35);
        poseArm(left,hand,[-.19,-.31,-.34],.82);
      });
-   }else if(gunMount.visible&&!tool&&!me.gliding)animateGun(now,dt,motionOffset);else $('scope').hidden=true;
+   }else if(gunMount.visible&&!tool&&!me.gliding)animateGun(now,dt,motionOffset,carry);else $('scope').hidden=true;
    if(voltaCharge&&now-voltaCharge>=500){
      voltaCharge=0;
      if(canFire()&&held==='Volta'&&!gearArmed){voltaFlash=now+380;socket.emit('fpsVoltaCharge',{release:true,yaw,pitch});}
