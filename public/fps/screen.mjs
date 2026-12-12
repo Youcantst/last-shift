@@ -898,7 +898,10 @@ socket.on('fpsHit',({point,damage,shieldDamage=0,healthDamage=damage})=>{
  markersRoot.append(el);markers.push({el,point,start:performance.now()});
 });
 document.addEventListener('keydown',e=>{
- if(e.code==='Tab'&&!e.repeat&&(backpack.open||!e.target.closest('button, input, select, textarea'))&&state&&!state.me.spectator){e.preventDefault();toggleBag();return;}
+ if(e.code==='Tab'&&!e.repeat&&me?.hp&&!state.me.spectator&&(backpack.open||
+    (state.phase==='fight'&&$('shop').hidden&&!tacticalMap.open))){
+   e.preventDefault();toggleBag();return;
+ }
  if(backpack.open)return;
  if(!me?.hp&&e.code==='ArrowLeft'){cycleWatch(-1);return;}
  if(!me?.hp&&e.code==='ArrowRight'){cycleWatch(1);return;}
