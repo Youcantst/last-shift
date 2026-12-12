@@ -18,7 +18,7 @@ export function deathEffects(scene){
    const body={root,ash,started:performance.now(),elapsed:0,removed:false,origin:new T.Vector3(x,y,z)};
    bodies.push(body);
    if(bodies.length>10){const old=bodies.shift();old.removed=true;remove(old);}
-   const impulse={x:event.vector[0]*6.6,y:1.9,z:event.vector[2]*6.6};
+   const impulse={x:event.vector[0]*9.6,y:2.35,z:event.vector[2]*9.6};
    const terrain={height:(px,pz)=>sampleGround(arena,px,pz,y+.45),overVoid:()=>false};
    const boxes=arena.solids.filter(q=>Math.abs(q.x-x)<q.w/2+4&&Math.abs(q.z-z)<q.d/2+4).map(q=>({
      position:new T.Vector3(q.x,q.base+q.h/2,q.z),size:new T.Vector3(q.w,q.h,q.d),rotation:identity

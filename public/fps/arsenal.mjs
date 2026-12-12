@@ -14,7 +14,7 @@ export const weapons=Object.fromEntries(families.flatMap(([family,,rows])=>rows.
  const handgun=family==='hg',shotgun=family==='sg',sniper=family==='sr';
  return [id,{id,price,damage,interval,magazine,length,reload:reload*1000,family,variant,magnified:family==='ar'&&[1,6,11].includes(variant),recoil:recoilBase[family]*(.82+damage/170+interval/4300),pellets:shotgun?9:1,
    range:shotgun?30:handgun?70:sniper?160:95,speed:shotgun?380:sniper?472:handgun?216:family==='smg'?244:332,
-   spread:shotgun?.082:sniper?.004:family==='smg'?.024:.012,auto:id===starter||family==='ar'||family==='smg'||shotgun&&variant===4}];
+   spread:shotgun?.082:sniper?.004:family==='smg'?.024:.012,auto:handgun||family==='ar'||family==='smg'||shotgun&&variant===4}];
 })));
 
 // These variants have dedicated silhouettes and action behavior in weapon-model.mjs.
@@ -43,7 +43,7 @@ for(const [family,rows] of Object.entries(gunAdditions)){
      speed:{sg:380,sr:472,hg:216,smg:244,ar:332}[family],
      spread:shotgun?.074+index*.002:sniper?.003+index*.00017:family==='smg'?.021+index*.001:.009+index*.00065,
      recoil:recoilBase[family]*(.72+damage/135+length*.14+(index%3)*.09),
-     auto:['ar','smg'].includes(family)&&model!=='marksman'||shotgun&&feed,
+     auto:family==='hg'||['ar','smg'].includes(family)&&model!=='marksman'||shotgun&&feed,
      magnified:['bullpup','marksman','optic-pistol'].includes(model)&&!shotgun};
  }
 }

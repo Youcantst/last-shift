@@ -25,7 +25,7 @@ export function attachFps(io){
  function projectile(match,owner,w,origin,vector,range=w.range,damage=w.damage,options={}){
    const id=++nextProjectile;
    match.bullets.push({id,origin,vector,left:range,speed:w.speed,damage,pellets:1,owner,team:owner.team,travel:0,...options});
-   if(!options.silent)io.to(match.id).emit('fpsShot',{id:owner.id,weapon:w.id,origin,traces:[{id,vector,length:range,speed:w.speed}]});
+   if(!options.silent&&w.family!=='melee')io.to(match.id).emit('fpsShot',{id:owner.id,weapon:w.id,origin,traces:[{id,vector,length:range,speed:w.speed}]});
  }
  function angle(p,data){
    if(!Number.isFinite(data?.yaw)||!Number.isFinite(data?.pitch))return false;
@@ -39,7 +39,7 @@ export function attachFps(io){
    if(!special)Object.assign(p,{combo,comboAt:now,comboWeapon:w.id});
    effect(match,special?'special':'slash',origin,{vector,color:w.color,player:p.id,combo});
    if(!special){
-     projectile(match,p,{...w,speed:55},origin,vector,w.range,w.damage,{melee:true});return;
+     projectile(match,p,{...w,speed:55},origin,vector,w.range,w.damage,{melee:true,pellets:0,silent:true});return;
    }
    if([0,1,4,6].includes(w.variant)){
      const spread=w.variant===4?.33:.14;
@@ -205,7 +205,7 @@ export function attachFps(io){
      if(hit){
        const critical=end[1]>eye(hit)-.12;
        const damage=Math.max(1,Math.round(b.damage*(critical?1.35:1)*(b.pellets>1?Math.max(.35,1-b.travel*.024):1)));
-       if(hit.guardAt&&now-hit.guardAt>=140&&now>=hit.disarmedUntil&&weapons[hit.slots[hit.slot]]?.family==='melee'&&b.pellets>0){
+       if(hit.guardAt&&now-hit.guardAt>=140&&now>=hit.disarmedUntil&&weapons[hit.slots[hit.slot]]?.family==='melee'&&b.pellets>0&&!b.melee){
          const vector=b.vector.map(n=>-n), origin=end.map((n,i)=>n+vector[i]*.07),id=++nextProjectile;
          hit.guardDamage+=damage;
          if(hit.guardDamage>=250){hit.disarmedUntil=now+10000;hit.guardAt=0;}
@@ -213,7 +213,7 @@ export function attachFps(io){
            reflected.push({...b,id,origin,vector,owner:hit,team:hit.team,shot:null,bounces:(b.bounces||0)+1});
            io.to(match.id).emit('fpsShot',{id:hit.id,weapon:hit.slots[hit.slot],origin,traces:[{id,vector,length:b.left,speed:b.speed}]});
          }
-         effect(match,'reflect',end);
+         effect(match,'reflect',end,{player:hit.id,vector});
          if(b.id)io.to(match.id).emit('fpsBulletStop',{id:b.id,distance:b.travel});
          if(b.shot&&!--b.shot.pending)showPelletTotals(b.shot);
          return false;

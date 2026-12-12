@@ -1,6 +1,6 @@
 import {deathEffects} from './death-effects.mjs';
 import {weaponThumbnail,discardWeaponThumbnails} from './weapon-thumbnails.mjs';
-import {jumpVelocity,viewMotion,reloadPose,sprintCarry} from './handling.mjs';
+import {jumpVelocity,viewMotion,reloadPose,sprintCarry,magazineTrack} from './handling.mjs';
 import {gearModel,disposeGear} from './gear-models.mjs';
 import {meleePose} from './melee-motion.mjs';
 import {throwSpeed,throwVelocity,stepThrow} from './throw-motion.mjs';
@@ -22,13 +22,20 @@ const socket=window.io('/fps'),auth=Object.fromEntries(new URLSearchParams(locat
 const arenaRoot=new T.Group(),actors=new Map(),shots=[],markers=[];
 const bulletGeometry=new T.SphereGeometry(.024,8,6);
 const bulletMaterial=new T.MeshBasicMaterial({color:0xffc983});
-const smokePixels=new Uint8Array(32*32*4);
-for(let y=0;y<32;y++)for(let x=0;x<32;x++){
- const i=(y*32+x)*4,edge=Math.hypot(x-15.5,y-15.5)/15.5;
- smokePixels.set([188,197,201,Math.round(255*Math.max(0,1-edge)**2)],i);
+function smokeRibbon(){
+ const mesh=new T.Mesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({
+   transparent:true,depthWrite:false,side:T.DoubleSide,
+   uniforms:{fade:{value:0}},
+   vertexShader:`varying vec2 ribbonUv;void main(){ribbonUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+   fragmentShader:`varying vec2 ribbonUv;uniform float fade;void main(){
+     float across=pow(max(0.0,1.0-abs(ribbonUv.y*2.0-1.0)),1.8);
+     float along=smoothstep(0.0,.10,ribbonUv.x)*(1.0-smoothstep(.92,1.0,ribbonUv.x));
+     gl_FragColor=vec4(.78,.83,.86,across*along*fade);
+   }`
+ }));
+ mesh.frustumCulled=false;return mesh;
 }
-const smokeTexture=new T.DataTexture(smokePixels,32,32);
-smokeTexture.magFilter=T.LinearFilter;smokeTexture.needsUpdate=true;
+const trailSide=new T.Vector3(),trailLook=new T.Vector3(),trailTail=new T.Vector3(),trailHead=new T.Vector3();
 const lastMuzzle=new T.Vector3();
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(73,innerWidth/innerHeight,.035,190);
 const deaths=deathEffects(scene);
@@ -416,6 +423,7 @@ const remote=new T.Vector3(),tmp=new T.Vector3(),tagPoint=new T.Vector3(),tagRay
 const audioBuffers=new Map();
 let audio;
 const renderResult=matchResult($('roundResult'),()=>audio);
+let reflectedAt=-1000;
 const effectAudio={
  slash:['swing',.51],special:['energy-slash',.48],throw:['gadget-throw',.42],
  shock:['shockwave',.72],glider:['glider',.56],grapple:['grapple',.55],
@@ -597,6 +605,11 @@ function showEffect({kind,point,end,vector,speed,color,gear,player,combo=0,range
    const item=effects.find(e=>e.kind==='boomerang'&&e.player===player);
    if(item){item.returnPoint=point;item.at=performance.now();item.ttl=range/27*1000;if(player===me?.id)throwAway=item.at+item.ttl;}
    return;
+ }
+ if(kind==='reflect'){
+   const at=performance.now();
+   if(player===me?.id){reflectedAt=at;swingAt=at;swingCombo=1;specialSwing=false;}
+   else if(actors.has(player))Object.assign(actors.get(player),{reflectedAt:at,swingAt:at,swingCombo:1,specialSwing:false});
  }
  const cue=effectAudio[kind==='ground-slam'?'land':kind==='sweep'?'special':kind];
  if(cue){
@@ -800,7 +813,10 @@ function animateGun(now,dt,motionOffset,carry){
  if(w.family==='melee'){
    const draw=1-zoom(limit((now-drawnAt)/320,0,1));
    guardBlend+=(Number(guarding)-guardBlend)*(1-Math.exp(-dt*19));
-   const pose=meleePose(held,now-swingAt,specialSwing,guardBlend,draw,swingCombo);
+   const deflect=1-limit((now-reflectedAt)/285,0,1);
+   const pose=meleePose(held,now-swingAt,specialSwing,guardBlend*(1-deflect),draw,swingCombo);
+   const flick=Math.sin(Math.PI*deflect);
+   pose[4]+=.72*flick;pose[5]-=.48*flick;
    muzzle.intensity=0;
    camera.fov+=(73-camera.fov)*(1-Math.exp(-dt*13));camera.updateProjectionMatrix();
    gunMount.position.set(...pose.slice(0,3).map((n,i)=>n+motionOffset[i]));
@@ -823,7 +839,8 @@ function animateGun(now,dt,motionOffset,carry){
      gun.offhand.rotation.set(off[3]-pose[3],-off[4]-pose[4]+Math.PI/2,-off[5]-pose[5]);
      poseArm(left,goal.toArray(),elbow(-.36,-.46,.08),1.48,false,[.39,-.22,-.85]);
    }else if(heavy){
-     poseArm(left,[.02,-.023,-.093],elbow(-.39,-.50,.12),1.48,false,[.27,-.26,-.86]);
+     const long=['Pike','Trident','Spar','Halberd'].includes(held);
+     poseArm(left,[.014,-.023,long?-.16:-.093],elbow(-.39,-.50,.12),1.48,false,[.27,-.26,-.86]);
    }else{
      const support=weaponAnchor.set(-.27,-.30+guardBlend*.09,-.43).applyMatrix4(inverse).toArray();
      poseArm(left,support,elbow(-.40,-.48,.12),.43,false,[.39,-.39,-.42]);
@@ -845,12 +862,12 @@ function animateGun(now,dt,motionOffset,carry){
  const cycle=now<flashUntil+590?Math.max(0,1-(flashUntil+590-now)/590):0;
  const [dx,dy,dz,rx,ry,rz]=motionOffset.map(n=>n*(1-ads*.82));
  const load=reloadPose(gun.action,t,v);
- const carryX=.01+Math.min(w.length,.94)*.37;
+ const carryX=.105+Math.min(w.length,.94)*.20;
  gunMount.position.set(T.MathUtils.lerp(.205*(1-ads),carryX,carry)+dx+load[0],
-   -.232*(1-ads)-gun.opticY*ads-.11*draw+dy+load[1]-.055*carry,
-   -.50+(gun.magnified?.32*ads:0)+recoil*.20+dz+load[2]-.095*carry);
+   -.232*(1-ads)-gun.opticY*ads-.11*draw+dy+load[1]-.087*carry,
+   -.50+(gun.magnified?.32*ads:0)+recoil*.20+dz+load[2]-.15*carry);
  gunMount.rotation.set(.04*(1-ads)+draw*.57+recoil*.22+rx+load[3]-.09*carry,
-   recoilSide*.15+ry+load[4]+carry*(gun.hand?1.03:1.16),rz+load[5]+.17*carry,'YXZ');
+   recoilSide*.15+ry+load[4]+carry*(gun.hand?.78:.84),rz+load[5]+.11*carry,'YXZ');
  gun.flash.visible=now<flashUntil;muzzle.intensity=gun.flash.visible?8:0;
  muzzle.position.set(gunMount.position.x,gunMount.position.y,-.58-w.length);
  gun.bolt.position.x=0;gun.bolt.position.z=recoil*(w.family==='hg'?.048:.025);
@@ -864,10 +881,10 @@ function animateGun(now,dt,motionOffset,carry){
  gun.bolt.position.z+=charging*.076;
  gun.bolt.rotation.z=gun.action==='cylinder'?release*.38:gun.action==='bolt'?charging*.25:0;
  const swap=reloading&&gun.action==='box';
- const reach=swap?phase(t,.05,.18)*(1-phase(t,.77,.84)):0;
- gun.mag.visible=gun.action==='box'&&(!swap||t<.38||t>.49);
- gun.mag.position.set(-(.115+v%3*.016)*release,-(.13+v%4*.012)*release,.032*release);
- gun.mag.rotation.set((v%4-1)*.37*release,-.36*release,-.52*release);
+ const magazine=magazineTrack(swap?t:0);
+ gun.mag.visible=gun.action==='box'&&magazine.visible;
+ gun.mag.position.set(magazine.x,magazine.y,magazine.z);
+ gun.mag.rotation.set(.28*magazine.roll,.43*magazine.roll,magazine.roll);
  let leftGoal=gun.pip?[-.017,-.098,-.009]:[-.041,-.050,-(gun.hand?.051:w.length*.58)];
  if(gun.pump){
    const base=-w.length*.34-.067;
@@ -875,10 +892,12 @@ function animateGun(now,dt,motionOffset,carry){
    gun.fore.position.z=base+pull;
    leftGoal=[-.027,-.066,base+pull];
    if(state.me.reload){
-     const insert=phase(insertion,.24,.68)*(1-phase(insertion,.73,.99));
+     const insert=phase(insertion,.17,.67);
      gun.shell.visible=insertion>.17&&insertion<.73;
      gun.shell.position.set(-.095+insert*.086,-.140+insert*.096,-.132);
-     leftGoal=[gun.shell.position.x-.027,gun.shell.position.y-.019,gun.shell.position.z];
+     const shellGrip=[gun.shell.position.x-.027,gun.shell.position.y-.019,gun.shell.position.z];
+     const reaching=phase(insertion,.02,.18)*(1-phase(insertion,.78,.97));
+     leftGoal=leftGoal.map((n,i)=>T.MathUtils.lerp(n,shellGrip[i],reaching));
    }
  }else if(state.me.reload){
    if(gun.action==='break'){
@@ -894,14 +913,28 @@ function animateGun(now,dt,motionOffset,carry){
      leftGoal=gun.shell.visible?gun.shell.position.toArray():[-.035-release*.069,-.085-release*.08,-.095];
    }
    else{
-     const handAtMag=[gun.mag.position.x-.024,-.095+gun.mag.position.y,-w.length*(gun.hand?.12:.37)];
-     leftGoal=leftGoal.map((n,i)=>T.MathUtils.lerp(n,handAtMag[i],reach));
+     const handAtMag=[gun.mag.position.x-.021,-.105+gun.mag.position.y,gun.mag.position.z-w.length*(gun.hand?.08:.37)];
+     leftGoal=leftGoal.map((n,i)=>T.MathUtils.lerp(n,handAtMag[i],magazine.reach));
      const rack=phase(t,.77,.86)*(1-phase(t,.94,1));
      const handAtBolt=[-.022,.035,-.085+charging*.076];
      leftGoal=leftGoal.map((n,i)=>T.MathUtils.lerp(n,handAtBolt[i],rack));
    }
  }
- const rightGrip=gun.pip?[.026,-.083,.021]:[.036,-.11,.01];
+ let rightGrip=gun.pip?[.026,-.083,.021]:[.036,-.11,.01];
+ if(reloading&&gun.action==='bolt'){
+   leftGoal=[-.036,-.06,-w.length*.47];
+   const operate=phase(t,.10,.24)*(1-phase(t,.76,.91));
+   const handle=[.068,.024,-.092+charging*.083];
+   rightGrip=rightGrip.map((v,i)=>T.MathUtils.lerp(v,handle[i],operate));
+   gun.bolt.position.z=.095*(phase(t,.20,.35)*(1-phase(t,.65,.79)));
+   gun.bolt.rotation.z=.5*operate;
+   gun.shell.visible=t>.40&&t<.65;
+   gun.shell.position.set(.015,.042,-.12-phase(t,.45,.65)*.075);
+ }
+ if(reloading&&gun.pump){
+   const close=.11*phase(t,.83,.91)*(1-phase(t,.92,.995));
+   gun.fore.position.z+=close;leftGoal[2]+=close*(insertion<.14?1:.3);
+ }
  if(carry>.001){
    gunMount.updateMatrix();
    const inverse=inverseMount.copy(gunMount.matrix).invert();
@@ -909,13 +942,15 @@ function animateGun(now,dt,motionOffset,carry){
      const anchored=weaponAnchor.set(x,y,z).applyMatrix4(inverse);
      return usual.map((n,i)=>T.MathUtils.lerp(n,anchored.getComponent(i),carry));
    };
-   const support=gun.hand?[-.019,-.114,.021]:[-.025,-.087,-w.length*.43];
+   const support=gun.hand?[-.035,-.106,.015]:[-.028,-.061,-w.length*.55];
    leftGoal=leftGoal.map((n,i)=>T.MathUtils.lerp(n,support[i],carry));
-   poseArm(right,rightGrip,elbow([.122,-.25,.22],.38,-.46,.05),.86,gun.pip);
-   poseArm(left,leftGoal,elbow([-.175,-.25,.24],-.36,-.43,.03),state.me.reload?.54:1.02,gun.pip);
+   poseArm(right,rightGrip,elbow([.122,-.25,.22],.40,-.53,.09),.99,gun.pip,[.18,.21,.64]);
+   poseArm(left,leftGoal,elbow([-.175,-.25,.24],-.34,-.55,.08),1.17,gun.pip,[.42,-.24,-.52]);
  }else{
    poseArm(right,rightGrip,[.122,-.25,.22],.86,gun.pip);
-   poseArm(left,leftGoal,[-.175,-.25,.24],state.me.reload?.54:1.02,gun.pip);
+   const manipulating=reloading?Math.sin(Math.PI*t):0;
+   poseArm(left,leftGoal,[-.175-manipulating*.075,-.25-manipulating*.065,.24],
+     1.02+manipulating*.31,gun.pip,manipulating>.01?[.13+.39*manipulating,-.19,-.35-.25*manipulating]:undefined);
  }
  gun.root.visible=$('scope').hidden;left.bundle.visible=right.bundle.visible=$('scope').hidden;
  $('crosshair').hidden=!canFire()||!$('scope').hidden||(gun.magnified&&ads>.65);
@@ -1312,7 +1347,7 @@ function updateActors(dt){
      actor.mount.position.set(-.11,1.20+actor.model.frame.position.y-slide*.21,forward);
      actor.mount.rotation.set(other.aim?0:-.12,Math.PI,other.aim?0:.10,'YXZ');
      if(weapon.family==='melee'){
-       const pose=meleePose(weapon.id,performance.now()-(actor.swingAt??-1000),actor.specialSwing,Number(other.guarding),0,actor.swingCombo);
+       const pose=meleePose(weapon.id,performance.now()-(actor.swingAt??-1000),actor.specialSwing,Number(other.guarding)*limit((performance.now()-(actor.reflectedAt??-1000))/270,0,1),0,actor.swingCombo);
        actor.mount.position.set(-pose[0]*.68,1.51+pose[1]+actor.model.frame.position.y-slide*.20,-pose[2]*.75);
        actor.mount.rotation.set(pose[3],Math.PI+pose[4],pose[5],'YXZ');
        if(weapon.id==='Twin Blades'){
@@ -1425,12 +1460,10 @@ socket.on('fpsShot',event=>{
    const start=new T.Vector3(...event.origin),direction=new T.Vector3(...trace.vector);
    const bullet=new T.Mesh(bulletGeometry,bulletMaterial);
    bullet.position.copy(start);bullet.scale.set(1,1,3.3);bullet.quaternion.setFromUnitVectors(axis.set(0,0,1),direction);
-   const visualMuzzle=event.id===me?.id?lastMuzzle:actors.get(event.id)?.gun?.muzzle.getWorldPosition(tmp);
+   const visualMuzzle=w.family==='melee'?null:event.id===me?.id?lastMuzzle:actors.get(event.id)?.gun?.muzzle.getWorldPosition(tmp);
    const offset=visualMuzzle?visualMuzzle.clone().sub(start).clampLength(0,.65):new T.Vector3();
-   const smoke=Array.from({length:5},()=>new T.Sprite(new T.SpriteMaterial({
-     map:smokeTexture,transparent:true,opacity:0,depthWrite:false
-   })));
-   scene.add(bullet,...smoke);
+   const smoke=smokeRibbon();
+   scene.add(bullet,smoke);
    shots.push({smoke,bullet,offset,start:performance.now(),trace,origin:start,direction,speed:trace.speed??w.speed});
  }
 });
@@ -1661,18 +1694,27 @@ function frame(now){
    const s=shots[i],age=(now-s.start)/1000;
    const flight=s.trace.length/s.speed,fade=Math.max(0,age-flight);
    if(fade>=1){
-     for(const puff of s.smoke){puff.material.dispose();puff.removeFromParent();}
+     s.smoke.material.dispose();s.smoke.geometry.dispose();s.smoke.removeFromParent();
      s.bullet.removeFromParent();shots.splice(i,1);continue;
    }
    const distance=Math.min(s.trace.length,age*s.speed);
    s.bullet.position.copy(s.origin).addScaledVector(s.direction,distance).addScaledVector(s.offset,Math.exp(-distance*2));
    s.bullet.visible=age<flight;
-   for(const [j,puff] of s.smoke.entries()){
-     const lag=(j+1)*.019,behind=Math.max(0,distance-s.speed*lag);
-     puff.position.copy(s.origin).addScaledVector(s.direction,behind).addScaledVector(s.offset,Math.exp(-behind*2));
-     puff.position.y+=fade*.12;
-     puff.scale.setScalar(.14+j*.018+fade*.30);
-     puff.material.opacity=age>lag?(.26-j*.025)*(1-fade)**2:0;
+   const tail=Math.max(0,distance-Math.min(18,s.speed*.075));
+   trailTail.copy(s.origin).addScaledVector(s.direction,tail).addScaledVector(s.offset,Math.exp(-tail*2));
+   trailHead.copy(s.bullet.position);
+   s.smoke.visible=distance-tail>.035;
+   if(s.smoke.visible){
+     trailLook.copy(camera.position).sub(trailHead);
+     trailSide.crossVectors(s.direction,trailLook);
+     if(trailSide.lengthSq()<.00001)trailSide.set(0,1,0);
+     trailSide.normalize().multiplyScalar(.031+fade*.048);
+     const pos=s.smoke.geometry.attributes.position;
+     for(let j=0;j<4;j++){
+       const end=j%2?trailHead:trailTail,sign=j<2?1:-1;
+       pos.setXYZ(j,end.x+trailSide.x*sign,end.y+trailSide.y*sign+fade*.09,end.z+trailSide.z*sign);
+     }
+     pos.needsUpdate=true;s.smoke.material.uniforms.fade.value=.26*(1-fade)**2;
    }
 
  }
