@@ -185,3 +185,5 @@ body.party-lobby #front{top:auto;bottom:clamp(14px,4vh,45px);transform:none}
 
 #waitingBar.party-left{top:auto;bottom:max(12px,env(safe-area-inset-bottom));transform:none;max-height:calc(100dvh - 100px)}
 @media(max-height:550px){#waitingBar.party-left{max-height:calc(100dvh - 64px)}}
+#lobbyMusic{white-space:nowrap}
+#lobbyMusic[aria-pressed="true"]{color:var(--aqua)}

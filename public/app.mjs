@@ -365,7 +365,7 @@ function returnToTitle(){
 }
 socket.on('kicked',({code})=>{
  if(credentials?.code!==code)return;
- fpsFrame.hidden=true;fpsFrame.removeAttribute('src');
+ fpsFrame.hidden=true;fpsFrame.removeAttribute('src');syncLobbyMusic();
  returnToTitle();partyMenu.notify('パーティーから退出しました');
 });
 function chooseKick(player){
@@ -416,11 +416,34 @@ function readyOrStart(){
  act(state.spectator?'spectate':state.mode==='fps'?'ready':state.host===state.me.id?'start':'ready');
 }
 const fpsFrame=$('fpsFrame');
+const lobbyMusicButton=$('lobbyMusic'),lobbyMusic=new Audio('/audio/lobby.mp3');
+lobbyMusic.loop=true;lobbyMusic.preload='none';lobbyMusic.volume=.45;
+let musicEnabled=localStorage.getItem('shift-lobby-music')!=='off',musicUnlocked=false;
+function syncLobbyMusic(){
+ const lobby=(!state||state.phase==='lobby')&&fpsFrame.hidden;
+ lobbyMusicButton.hidden=!lobby;
+ lobbyMusicButton.setAttribute('aria-pressed',String(musicEnabled));
+ lobbyMusicButton.textContent=musicEnabled?'BGM オン':'BGM オフ';
+ if(!lobby||document.hidden||!musicEnabled){lobbyMusic.pause();return;}
+ if(musicUnlocked&&lobbyMusic.paused)lobbyMusic.play().catch(()=>{musicUnlocked=false;});
+}
+function unlockLobbyMusic(event){
+ if(!event.isTrusted||lobbyMusicButton.contains(event.target))return;
+ if(!musicUnlocked){musicUnlocked=true;syncLobbyMusic();}
+}
+document.addEventListener('pointerup',unlockLobbyMusic);
+document.addEventListener('keydown',unlockLobbyMusic);
+document.addEventListener('visibilitychange',syncLobbyMusic);
+lobbyMusicButton.onclick=()=>{
+ musicUnlocked=true;musicEnabled=!musicEnabled;
+ localStorage.setItem('shift-lobby-music',musicEnabled?'on':'off');syncLobbyMusic();
+};
+syncLobbyMusic();
 let fpsRequested=new URLSearchParams(location.search).get('mode')==='fps';
 function launchMode(path,title,{match,access}){
  partyMenu.close();keys.clear();clearPad();document.exitPointerLock?.();
  if(!fpsFrame.hidden)return;
- voice.mute();fpsFrame.title=title;fpsFrame.hidden=false;
+ voice.mute();fpsFrame.title=title;fpsFrame.hidden=false;syncLobbyMusic();
  fpsFrame.src=path+'#'+new URLSearchParams({match,access});
 }
 socket.on('fpsLaunch',seat=>launchMode('/fps/','FPSチーム戦',seat));
@@ -428,7 +451,7 @@ socket.on('whoLaunch',seat=>launchMode('/who/','Who I AM',seat));
 addEventListener('message',event=>{
  if(event.origin!==location.origin||event.source!==fpsFrame.contentWindow)return;
  if(!['who-return','fps-return'].includes(event.data?.type))return;
- fpsFrame.hidden=true;fpsFrame.removeAttribute('src');
+ fpsFrame.hidden=true;fpsFrame.removeAttribute('src');syncLobbyMusic();
  if(event.data.type==='fps-return'){scene?.quality(localStorage.getItem('shift-quality'));act('fpsReturn');}
 });
 $('lobbyMode').onchange=()=>act('mode',{mode:$('lobbyMode').value});
@@ -956,6 +979,7 @@ function roleIntro(){
  });
 }
 function render(){
+ syncLobbyMusic();
  const inLobby=state?.phase==='lobby',play=state?.phase==='play';
  const phase=state?.phase;
  if(!chatForm.hidden&&!canChatNearby())toggleNearbyChat(false);

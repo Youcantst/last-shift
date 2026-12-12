@@ -304,13 +304,25 @@ const remote=new T.Vector3(),tmp=new T.Vector3(),tagPoint=new T.Vector3(),tagRay
 const audioBuffers=new Map();
 let audio;
 const renderResult=matchResult($('roundResult'),()=>audio);
+const effectAudio={
+ slash:['swing',.51],special:['energy-slash',.48],throw:['gadget-throw',.42],
+ shock:['shockwave',.72],glider:['glider',.56],grapple:['grapple',.55],
+ pearl:['pearl',.50],reflect:['reflect',.36],land:['glider-land',.50]
+};
+const soundSources=new Map([
+ ...[['shot','shotgun'],['rack','rack'],['step','cave-steps']].map(([id,file])=>[id,'/expedition/archive/audio/'+file+'.ogg']),
+ ...Object.values(effectAudio).map(([id])=>[id,'/audio/'+id+'.mp3'])
+]);
+const soundPoint=new T.Vector3();
 function unlockSound(){
- if(!audio)audio=new AudioContext();
+ const Context=window.AudioContext||window.webkitAudioContext;
+ if(!Context)return;
+ if(!audio)audio=new Context();
  audio.resume().catch(()=>{});
- for(const [id,file] of [['shot','shotgun'],['rack','rack'],['step','cave-steps']]){
+ for(const [id,url] of soundSources){
    if(audioBuffers.has(id))continue;
    audioBuffers.set(id,null);
-   fetch('/expedition/archive/audio/'+file+'.ogg').then(r=>r.arrayBuffer()).then(b=>audio.decodeAudioData(b)).then(b=>audioBuffers.set(id,b)).catch(()=>audioBuffers.delete(id));
+   fetch(url).then(r=>{if(!r.ok)throw Error('Audio '+r.status);return r.arrayBuffer();}).then(b=>audio.decodeAudioData(b)).then(b=>audioBuffers.set(id,b)).catch(()=>audioBuffers.delete(id));
  }
 }
 function sound(id,volume,position){
@@ -318,7 +330,8 @@ function sound(id,volume,position){
  const sample=audio.createBufferSource(),gain=audio.createGain();sample.buffer=buffer;gain.gain.value=volume;
  if(position){
    const p=audio.createPanner();p.panningModel='HRTF';p.refDistance=2;p.maxDistance=80;
-   p.positionX.value=position[0]-camera.position.x;p.positionY.value=position[1]-camera.position.y;p.positionZ.value=position[2]-camera.position.z;
+   camera.worldToLocal(soundPoint.set(...position));
+   p.positionX.value=soundPoint.x;p.positionY.value=soundPoint.y;p.positionZ.value=soundPoint.z;
    sample.connect(p);p.connect(gain);
  }else sample.connect(gain);
  gain.connect(audio.destination);if(id==='step')sample.start(0,.42,.35);else sample.start();
@@ -436,6 +449,8 @@ function guard(down){
  socket.emit('fpsGuard',{down,yaw,pitch});
 }
 function showEffect({kind,point,end,vector,speed,color,gear,player}){
+ const cue=effectAudio[kind];
+ if(cue)sound(cue[0],cue[1],point);
  const tone=color??(kind==='shock'?0x8c82ff:kind==='reflect'?0xe6fdff:kind==='pearl'||gear==='pearl'?0x8df2cc:0x9fdcff);
  const material=new T.MeshBasicMaterial({color:tone,transparent:true,opacity:.88,depthWrite:false});
  let geometry,ttl=460,path=null;
@@ -1061,6 +1076,8 @@ socket.on('fpsHit',({point,damage,shieldDamage=0,healthDamage=damage})=>{
  if(!el.childElementCount)return;
  markersRoot.append(el);markers.push({el,point,start:performance.now()});
 });
+document.addEventListener('pointerdown',unlockSound,{once:true,capture:true});
+document.addEventListener('keydown',unlockSound,{once:true,capture:true});
 document.addEventListener('keydown',e=>{
  if(e.code==='Tab'&&!e.repeat&&me?.hp&&!state.me.spectator&&(backpack.open||
     (state.phase==='fight'&&$('shop').hidden&&!tacticalMap.open))){
