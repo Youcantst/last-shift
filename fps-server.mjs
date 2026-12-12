@@ -241,6 +241,8 @@ export function attachFps(io){
          }else b.shot.hits.set(hit.id,{point:end,damage:dealt,shieldDamage,healthDamage});
        }else b.owner.socket?.emit('fpsHit',{point:end,damage:dealt,shieldDamage,healthDamage});
        if(!hit.hp){
+         io.to(match.id).emit('fpsDeath',{id:hit.id,point:[hit.x,hit.y,hit.z],yaw:hit.yaw,suit:hit.suit,team:hit.team,
+           vector:b.vector,zone:critical?'head':'body'});
          b.owner.cash+=150;match.kills[b.team]++;
          b.owner.socket?.emit('fpsElimination',{player:hit.name,defeated:false});
          hit.socket?.emit('fpsElimination',{player:b.owner.name,defeated:true});

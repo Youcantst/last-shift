@@ -27,13 +27,17 @@ export function meleePose(id,elapsed,special,blocking,draw,combo=0){
  }
  const sweeping=id!=='Pike'&&id!=='Volta'&&!['trident','claw','dagger','shield'].includes(w?.model);
  const horizontal=sweeping&&combo===1&&!special, vertical=sweeping&&combo===2;
- const wind=vertical?[.22,.01,-.47,Math.max(1.18,start[3]),-.12,-1.29]:horizontal?[-.19,-.16,-.47,start[3]*.54,1.14,-.52]:start;
- const cut=vertical?[.07,-.43,-.73,Math.min(-.35,finish[3]),.15,-1.53]:horizontal?[.39,-.25,-.60,finish[3]*.52,-1.04,.48]:finish;
+ const wind=vertical?[start[0]*.55,start[1]*.22+.018,start[2]-.08,1.06+start[3]*.39,start[4]*.29,-1.14-start[5]*.28]
+   :horizontal?[-start[0]*.58,start[1]*.83,start[2]-.04,start[3]*.54,-start[4]*1.12+.31,-start[5]*.94]:start;
+ const cut=vertical?[finish[0]*.43+.08,finish[1]-.17,finish[2]-.055,-.34+finish[3]*.69,finish[4]*.24,-1.48+finish[5]*.28]
+   :horizontal?[.17-finish[0]*.91,finish[1]-.025,finish[2]-.03,finish[3]*.52,-finish[4]*.93-.08,-finish[5]*1.07]:finish;
  const t=Math.max(0,elapsed/(duration*(special?1.16:1)));
  let pose;
- if(t<.25)pose=blend(idle,wind,smooth(t/.25));
- else if(t<.53)pose=blend(wind,cut,smooth((t-.25)/.28));
- else pose=blend(cut,idle,smooth((t-.53)/.47));
+ const windEnd=.15+Math.abs(start[3])*.13;
+ const cutEnd=windEnd+.19+Math.abs(finish[4])*.06;
+ if(t<windEnd)pose=blend(idle,wind,smooth(t/windEnd));
+ else if(t<cutEnd)pose=blend(wind,cut,smooth((t-windEnd)/(cutEnd-windEnd)));
+ else pose=blend(cut,idle,smooth((t-cutEnd)/(1-cutEnd)));
  pose=blend(pose,guard,blocking);
  pose[1]-=draw*.16;pose[3]-=draw*.35;
  return pose;

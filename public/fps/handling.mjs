@@ -12,7 +12,7 @@ export function viewMotion(state,along,side,sprint,dt){
    sine*.011*state.weight,rise*.032*state.weight,sine*.026*state.weight,-state.side*.062+sine*.042*state.weight];
 }
 const reloadPoses={
- box:[-.105,-.048,.13,-.32,.32,.78],
+ box:[-.096,.115,.015,.09,.20,.48],
  tube:[-.036,-.055,.10,-.34,.18,-.44],
  cylinder:[-.085,-.013,.12,-.45,.27,.97],
  break:[-.08,-.071,.102,.29,-.18,.62],

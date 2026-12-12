@@ -1,3 +1,4 @@
+import {deathEffects} from './death-effects.mjs';
 import {weaponThumbnail,discardWeaponThumbnails} from './weapon-thumbnails.mjs';
 import {jumpVelocity,viewMotion,reloadPose,sprintCarry} from './handling.mjs';
 import {gearModel,disposeGear} from './gear-models.mjs';
@@ -30,18 +31,45 @@ const smokeTexture=new T.DataTexture(smokePixels,32,32);
 smokeTexture.magFilter=T.LinearFilter;smokeTexture.needsUpdate=true;
 const lastMuzzle=new T.Vector3();
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(73,innerWidth/innerHeight,.035,190);
+const deaths=deathEffects(scene);
 const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));renderer.setSize(innerWidth,innerHeight);
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
 renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
 scene.background=new T.Color(0x9caebf);scene.fog=new T.Fog(0x9bafc5,75,160);
-const sky=new T.Mesh(new T.SphereGeometry(170,24,12),new T.ShaderMaterial({
+const atmosphere=[
+ [0xc4deef,0x3779b4,0xffedca,[-34,42,-21],.56],
+ [0xb4c3bd,0x526b82,0xf0f5ed,[-47,66,12],.76],
+ [0xffc39b,0x565fa1,0xffb06d,[35,25,-34],.50],
+ [0xf0c296,0x567f9e,0xffd4a3,[-41,36,28],.68],
+ [0xdb9a87,0x303c63,0xffb786,[47,28,18],.65],
+ [0xc9deec,0x507fa9,0xffdfac,[-29,37,-17],.46]
+];
+const sky=new T.Mesh(new T.SphereGeometry(170,48,24),new T.ShaderMaterial({
  side:T.BackSide,depthWrite:false,
+ uniforms:{horizon:{value:new T.Color()},zenith:{value:new T.Color()},sunTint:{value:new T.Color()},
+   lightHeading:{value:new T.Vector3()},cover:{value:.5},seed:{value:0}},
  vertexShader:`varying vec3 heading;void main(){heading=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
- fragmentShader:`varying vec3 heading;void main(){vec3 direction=normalize(heading);
-   vec3 skyColor=mix(vec3(.69,.70,.75),vec3(.34,.52,.78),smoothstep(-.06,.60,direction.y));
-   float halo=pow(max(dot(direction,normalize(vec3(-.58,.56,-.38))),0.),6.);
-   gl_FragColor=vec4(skyColor+vec3(.28,.21,.12)*halo,1.0);}`
+ fragmentShader:`
+ varying vec3 heading;
+ uniform vec3 horizon,zenith,sunTint,lightHeading;
+ uniform float cover,seed;
+ float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+ float noise2(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.0-2.0*f);
+   return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
+ void main(){
+   vec3 d=normalize(heading);
+   vec3 color=mix(horizon,zenith,smoothstep(-.025,.73,d.y));
+   vec2 uv=d.xz/max(.16,d.y+.21)*1.95+seed*3.6;
+   float puff=noise2(uv)*.54+noise2(uv*2.11)*.27+noise2(uv*4.4)*.13+noise2(uv*9.7)*.06;
+   float cloud=smoothstep(.78-cover*.36,.93-cover*.36,puff)*smoothstep(.006,.22,d.y);
+   color=mix(color,mix(horizon,vec3(.86,.88,.90),.64),cloud*.69);
+   float light=max(0.0,dot(d,lightHeading));
+   color+=sunTint*(pow(light,13.0)*.21+smoothstep(.998,.9997,light)*1.1);
+   gl_FragColor=vec4(color,1.0);
+   #include <tonemapping_fragment>
+   #include <colorspace_fragment>
+ }`
 }));
 sky.renderOrder=-10;scene.add(sky);
 surface.append(renderer.domElement);
@@ -59,7 +87,8 @@ function applyQuality(){
  renderer.setPixelRatio(Math.min(devicePixelRatio,{low:.85,medium:1.25,high:1.8}[mode]));
  renderer.setSize(innerWidth,innerHeight);
  renderer.shadowMap.enabled=mode!=='low';
- const size=mode==='high'?2048:1024;
+ const size=mode==='high'?4096:2048;
+ sun.shadow.radius=mode==='high'?2.5:1.6;
  if(sun.shadow.mapSize.x!==size){
    sun.shadow.map?.dispose();sun.shadow.map=null;sun.shadow.mapSize.set(size,size);
  }
@@ -136,6 +165,12 @@ function yardSign(words,x,y,z,rotation=0){
  sign.position.set(x,y,z);sign.rotation.y=rotation;arenaRoot.add(sign);
 }
 function buildArena(arena){
+ const [horizon,zenith,tint,light,cloud]=atmosphere[arena.id]||atmosphere[5];
+ const uniforms=sky.material.uniforms;
+ uniforms.horizon.value.setHex(horizon);uniforms.zenith.value.setHex(zenith);uniforms.sunTint.value.setHex(tint);
+ uniforms.cover.value=cloud;uniforms.seed.value=arena.id;uniforms.lightHeading.value.set(...light).normalize();
+ scene.fog.color.setHex(horizon);sun.color.setHex(tint);sun.position.set(...light);
+
  arenaRoot.clear();barriers.length=0;
  box(arenaRoot,arena.street||!arena.roof?cement:ground,0,-.20,0,arenaBounds.x*2+3,.39,arenaBounds.z*2+3,false);
  if(arena.street){
@@ -711,10 +746,15 @@ function animateEffects(now){
  }
 }
 socket.on('fpsEffect',showEffect);
-let recoilVelocity=0, recoilSide=0, recoilSideVelocity=0, fireCount=0, healNotice='', healNoticeUntil=0;
+let cameraRise=0,cameraPeak=0,cameraSettle=0,recoilVelocity=0, recoilSide=0, recoilSideVelocity=0, fireCount=0, healNotice='', healNoticeUntil=0;
 const recoilReturn={hg:31,smg:33,ar:28,sg:22,sr:19,melee:27};
 function recoilStep(dt){
  // Critically damped springs. The weapon changes the return speed and impulse.
+ const riseBlend=1-Math.exp(-dt*13), settleBlend=1-Math.exp(-dt*12);
+ cameraPeak*=Math.exp(-dt*15);
+ cameraRise+=(cameraPeak-cameraRise)*riseBlend;
+ const retained=cameraSettle*settleBlend;
+ pitch=limit(pitch+retained,-1.48,1.48);cameraSettle-=retained;
  const rate=recoilReturn[weapons[held]?.family]||27,decay=Math.exp(-rate*dt);
  const rise=recoilVelocity+rate*recoil,drift=recoilSideVelocity+rate*recoilSide;
  recoil=(recoil+rise*dt)*decay;
@@ -805,12 +845,12 @@ function animateGun(now,dt,motionOffset,carry){
  const cycle=now<flashUntil+590?Math.max(0,1-(flashUntil+590-now)/590):0;
  const [dx,dy,dz,rx,ry,rz]=motionOffset.map(n=>n*(1-ads*.82));
  const load=reloadPose(gun.action,t,v);
- const carryX=-.01-Math.min(w.length,.94)*.37;
+ const carryX=.01+Math.min(w.length,.94)*.37;
  gunMount.position.set(T.MathUtils.lerp(.205*(1-ads),carryX,carry)+dx+load[0],
    -.232*(1-ads)-gun.opticY*ads-.11*draw+dy+load[1]-.055*carry,
    -.50+(gun.magnified?.32*ads:0)+recoil*.20+dz+load[2]-.095*carry);
  gunMount.rotation.set(.04*(1-ads)+draw*.57+recoil*.22+rx+load[3]-.09*carry,
-   recoilSide*.15+ry+load[4]-carry*(gun.hand?1.03:1.16),rz+load[5]-.17*carry,'YXZ');
+   recoilSide*.15+ry+load[4]+carry*(gun.hand?1.03:1.16),rz+load[5]+.17*carry,'YXZ');
  gun.flash.visible=now<flashUntil;muzzle.intensity=gun.flash.visible?8:0;
  muzzle.position.set(gunMount.position.x,gunMount.position.y,-.58-w.length);
  gun.bolt.position.x=0;gun.bolt.position.z=recoil*(w.family==='hg'?.048:.025);
@@ -826,7 +866,7 @@ function animateGun(now,dt,motionOffset,carry){
  const swap=reloading&&gun.action==='box';
  const reach=swap?phase(t,.05,.18)*(1-phase(t,.77,.84)):0;
  gun.mag.visible=gun.action==='box'&&(!swap||t<.38||t>.49);
- gun.mag.position.set(-(.09+v%3*.022)*release,-(.19+v%4*.023)*release,.101*release);
+ gun.mag.position.set(-(.115+v%3*.016)*release,-(.13+v%4*.012)*release,.032*release);
  gun.mag.rotation.set((v%4-1)*.37*release,-.36*release,-.52*release);
  let leftGoal=gun.pip?[-.017,-.098,-.009]:[-.041,-.050,-(gun.hand?.051:w.length*.58)];
  if(gun.pump){
@@ -854,7 +894,7 @@ function animateGun(now,dt,motionOffset,carry){
      leftGoal=gun.shell.visible?gun.shell.position.toArray():[-.035-release*.069,-.085-release*.08,-.095];
    }
    else{
-     const handAtMag=[gun.mag.position.x-.024,-.104+gun.mag.position.y,-w.length*(gun.hand?.12:.37)];
+     const handAtMag=[gun.mag.position.x-.024,-.095+gun.mag.position.y,-w.length*(gun.hand?.12:.37)];
      leftGoal=leftGoal.map((n,i)=>T.MathUtils.lerp(n,handAtMag[i],reach));
      const rack=phase(t,.77,.86)*(1-phase(t,.94,1));
      const handAtBolt=[-.022,.035,-.085+charging*.076];
@@ -1324,9 +1364,11 @@ function fireNow(now=performance.now()){
  if(!state.me.ammo[held]){weaponAction('fpsReload');return;}
  nextFire=now+weapons[held].interval;
  gun?.muzzle.getWorldPosition(lastMuzzle);
- socket.emit('fpsFire',{aim,yaw:yaw+recoilSide*.105,pitch:pitch+recoil*.098});
+ socket.emit('fpsFire',{aim,yaw:yaw+recoilSide*.038,pitch:pitch+cameraRise});
  const impulse=weapons[held].recoil*(aim?.68:1);
- recoilVelocity+=impulse*19;
+ recoilVelocity+=impulse*23;
+ cameraPeak=Math.min(.115,cameraPeak+impulse*.069);
+ cameraSettle=Math.min(.08,cameraSettle+impulse*.009);
  recoilSideVelocity+=impulse*(++fireCount%2?4:-3.2)*(.72+(weapons[held].variant%5)*.16);
  flashUntil=now+55;
 }
@@ -1367,7 +1409,7 @@ socket.on('fpsState',next=>{
  }
  if(!view||lastRelocation!==next.me.relocatedAt||Math.hypot(me.x-view.x,me.z-view.z)>9||me.hp>0&&!lastHealth){
    lastRelocation=next.me.relocatedAt;
-   recoil=recoilVelocity=recoilSide=recoilSideVelocity=0;
+   recoil=recoilVelocity=recoilSide=recoilSideVelocity=cameraRise=cameraPeak=cameraSettle=0;
    view={x:me.x,y:me.y,z:me.z,vy:0,height:me.crouch?1.04:1.59,team:me.team,crouch:me.crouch};yaw=me.yaw;pitch=0;
  }
  lastHealth=me.hp;
@@ -1395,6 +1437,22 @@ socket.on('fpsShot',event=>{
 socket.on('fpsBulletStop',({id,distance})=>{
  const shot=shots.find(s=>s.trace.id===id);
  if(shot)shot.trace.length=Math.min(shot.trace.length,distance);
+});
+socket.on('fpsDeath',event=>{
+ if(!arena)return;
+ const actor=actors.get(event.id);
+ let root;
+ if(actor){
+   root=actor.root;
+   if(actor.gun)disposeGear(actor.gun.root);
+   disposeGear(actor.wing);actor.tag.remove();actors.delete(event.id);
+ }else{
+   const suit=suits[suitIndex(event.suit)];
+   root=new T.Group();const model=originalSuitModel(suit,event.team==='A'?0x4285ad:0xbc7160);
+   model.scale.setScalar(.80);root.add(model);scene.add(root);
+ }
+ root.visible=true;root.position.set(...event.point);root.rotation.set(0,event.yaw+Math.PI,0);
+ deaths.add(root,event,arena);
 });
 socket.on('fpsImpact',()=>{$('impact').style.opacity='1';setTimeout(()=>{$('impact').style.opacity='0';},90);});
 socket.on('fpsElimination',({player,defeated})=>{
@@ -1518,7 +1576,7 @@ function changeStance(){
 function frame(now){
  requestAnimationFrame(frame);
  bladeTrail.visible=false;
- const dt=Math.min(.05,(now-previous)/1000);previous=now;recoilStep(dt);
+ const dt=Math.min(.05,(now-previous)/1000);previous=now;recoilStep(dt);deaths.update(dt);
  if(state&&me&&arena&&view){
    const {x,z,along}=moveIntent();
    mouseVector={x,z};
@@ -1528,7 +1586,7 @@ function frame(now){
    const carry=sprintCarry(handlingMotion,sprint&&!heldMelee()&&!fire&&!state.me.reload&&!gearArmed&&!me.gliding&&now>flashUntil,dt);
    if(me.hp>0&&['warmup','buy','fight'].includes(state.phase)){
      $('spectatorControls').hidden=true;watchedMount.visible=false;watchedId=null;
-     if(now>nextInput){nextInput=now+33;socket.volatile.emit('fpsInput',{...mouseVector,yaw:yaw+recoilSide*.105,pitch:pitch+recoil*.098,aim,sprint});}
+     if(now>nextInput){nextInput=now+33;socket.volatile.emit('fpsInput',{...mouseVector,yaw:yaw+recoilSide*.038,pitch:pitch+cameraRise,aim,sprint});}
      const sliding=me.slide>Date.now()+clockOffset;
      view.crouch=me.crouch;view.slide=sliding;
      const speed=sliding?slideSpeed(me.slide-(Date.now()+clockOffset)):movementSpeed(state.me.heal,me.crouch,sprint,aim);
@@ -1543,7 +1601,7 @@ function frame(now){
      let height=(me.crouch||sliding?1.04:1.59)+.09*Math.sin((now-landAt)/28)*Math.max(0,1-(now-landAt)/400);
      if(now-slidePressed<120&&sliding)height+=.09;
      view.height=T.MathUtils.lerp(view.height,height,1-Math.exp(-dt*15));
-     camera.position.set(view.x,view.y+view.height,view.z);camera.rotation.set(pitch+recoil*.098,yaw+recoilSide*.105,-recoilSide*.06,'YXZ');
+     camera.position.set(view.x,view.y+view.height,view.z);camera.rotation.set(pitch+cameraRise,yaw+recoilSide*.038,-recoilSide*.035,'YXZ');
    }else{
      spectatorView();
    }

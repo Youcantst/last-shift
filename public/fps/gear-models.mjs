@@ -40,7 +40,7 @@ export function meleeModel(id,ready){
    if(id==='Twin Blades'){
      const second=new T.Group();
      for(const item of [...model.children]){
-       if(item.position.z<0)second.add(item);
+       if(new T.Box3().setFromObject(item).getCenter(new T.Vector3()).z<0)second.add(item);
      }
      model.position.z=-.29;second.position.set(-grip,0,.35);
      offhand.add(second);

@@ -9,7 +9,7 @@ function loadPhysics(){
 }
 const yAxis=new T.Vector3(0,1,0);
 const segments=[
- ['pelvis','spine_02',null,.145,7],['spine_02','neck_01','pelvis',.16,12],['Head','head_leaf','spine_02',.102,4],
+ ['pelvis','spine_02',null,.145,7],['spine_02','neck_01','pelvis',.16,12],['head','head_leaf','spine_02',.102,4],
  ...['l','r'].flatMap(side=>[
    ['upperarm_'+side,'lowerarm_'+side,'spine_02',.068,2],
    ['lowerarm_'+side,'hand_'+side,'upperarm_'+side,.054,1.5,'elbow'],
@@ -25,8 +25,8 @@ export async function attachRagdoll(actor,terrain,boxes,impact={}){
  if(!actor.parent)return null;
  actor.updateWorldMatrix(true,true);
  const bones=new Map();
- actor.traverse(node=>{if(node.isBone)bones.set(node.name,node);});
- if(!segments.every(([start,end])=>bones.has(start)&&bones.has(end)))return null;
+ actor.traverse(node=>{if(node.isBone)bones.set(node.name.toLowerCase(),node);});
+ if(!segments.every(([start,end])=>bones.has(start)&&(bones.has(end)||start==='head'||start.startsWith('hand_'))))return null;
  const sim=new R.World({x:0,y:-9.81,z:0}),parts=new Map();
  sim.timestep=1/60;
  const center=actor.getWorldPosition(new T.Vector3());
@@ -46,7 +46,9 @@ export async function attachRagdoll(actor,terrain,boxes,impact={}){
  }
  for(const [name,child,parent,radius,mass,hinge] of segments){
    const bone=bones.get(name),pivot=bone.getWorldPosition(new T.Vector3());
-   const end=bones.get(child).getWorldPosition(new T.Vector3()),axis=end.clone().sub(pivot);
+   const tip=bones.get(child);
+   const end=tip?tip.getWorldPosition(new T.Vector3()):bone.localToWorld(new T.Vector3(0,name==='head'?.22:-.11,0));
+   const axis=end.clone().sub(pivot);
    const length=axis.length(),mid=pivot.clone().lerp(end,.5);
    const q=new T.Quaternion().setFromUnitVectors(yAxis,axis.normalize()),inv=q.clone().invert();
    const original=bone.getWorldQuaternion(new T.Quaternion());
@@ -68,8 +70,8 @@ export async function attachRagdoll(actor,terrain,boxes,impact={}){
      if(hinge)handle.setLimits(hinge==='knee'?-.13:-.35,hinge==='knee'?2.35:2.55);
    }
  }
- const torso=parts.get(impact.zone==='head'?'Head':impact.zone==='leg'?'thigh_l':'spine_02').rigid;
- torso.applyImpulse({x:(impact.side||.4)*4.5,y:1.1,z:-3.4},true);
+ const torso=parts.get(impact.zone==='head'?'head':impact.zone==='leg'?'thigh_l':'spine_02').rigid;
+ torso.applyImpulse(impact.impulse||{x:(impact.side||.4)*4.5,y:1.1,z:-3.4},true);
  let elapsed=0,pending=0,finished=false;
  return {
    update(dt){
