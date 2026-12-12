@@ -216,8 +216,20 @@ function buildArena(arena){
  for(const side of [-1,1]){
    const area=box(arenaRoot,palette.paint,side*35,.009,0,9,.025,18,false);area.material=palette.paint.clone();
    area.material.transparent=true;area.material.opacity=.42;
-   const barrier=box(arenaRoot,new T.MeshBasicMaterial({color:side<0?0x67d3fc:0xff996d,transparent:true,opacity:.31,depthWrite:false}),side*arenaBounds.staging,1.66,0,.046,3.32,arenaBounds.z*2+1,false);
-   barriers.push(barrier);
+   const barrier=new T.Group();
+   barrier.position.x=side*arenaBounds.staging;
+   const color=side<0?0x62dcff:0xffa460;
+   const width=arenaBounds.z*2+1,height=3.32;
+   const film=new T.MeshBasicMaterial({color,transparent:true,opacity:.23,depthWrite:false});
+   const trim=new T.MeshBasicMaterial({color});
+   box(barrier,film,0,height/2,0,.045,height,width,false);
+   for(const y of [.09,height])box(barrier,trim,0,y,0,.085,.07,width,false);
+   const bays=Math.ceil(width/4);
+   for(let i=0;i<=bays;i++){
+     const z=width*(i/bays-.5);
+     box(barrier,trim,0,height/2,z,.085,height,.048,false);
+   }
+   arenaRoot.add(barrier);barriers.push(barrier);
  }
  // Utility frames and service conduits span the walkable yards.
  for(const z of (arena.street?[-16,9]:[-18,8])){
@@ -668,10 +680,10 @@ function hud(){
    }));
  }
  $('mapName').textContent=arena.name;
- $('status').textContent=state.phase==='connect'?'メンバーの接続を待っています':state.phase==='buy'?'購入時間 · '+remaining:(['result','warmup'].includes(state.phase)||state.me.spectator)?'':!me.hp?'復活まで '+timer(me.respawn-now):'';
+ $('status').textContent=state.phase==='connect'?'メンバーの接続を待っています':state.phase==='buy'?'バリア解除まで '+remaining:(['result','warmup'].includes(state.phase)||state.me.spectator)?'':!me.hp?'復活まで '+timer(me.respawn-now):'';
  $('overShield').textContent=me.overShield;$('overShieldBar').value=me.overShield;
  $('hp').textContent=me.hp;$('hpBar').value=me.hp;$('shield').textContent=me.shield;$('shieldBar').value=me.shield;$('cash').textContent=state.me.cash+' C';
- $('med').textContent=state.me.heal?'回復中 '+Math.max(0,(state.me.heal-now)/1000).toFixed(1)+'秒':performance.now()<healNoticeUntil?healNotice:'H　回復 ×'+state.me.meds;
+ $('med').textContent=state.me.heal?'回復中 '+Math.max(0,(state.me.heal-now)/1000).toFixed(1)+'秒':performance.now()<healNoticeUntil?healNotice:'Q　回復 ×'+state.me.meds;
  $('med').disabled=!me.hp||state.phase!=='fight'||Boolean(state.me.heal);
  $('ammo').textContent=state.me.reload?'装填中':(state.me.ammo[held]??0)+' / ∞';
  const slots=JSON.stringify([state.me.slots,state.me.slot,Boolean(state.me.heal)]);
@@ -886,7 +898,7 @@ socket.on('fpsHit',({point,damage,shieldDamage=0,healthDamage=damage})=>{
  markersRoot.append(el);markers.push({el,point,start:performance.now()});
 });
 document.addEventListener('keydown',e=>{
- if(e.code==='KeyE'&&!e.repeat){toggleBag();return;}
+ if(e.code==='Tab'&&!e.repeat&&(backpack.open||!e.target.closest('button, input, select, textarea'))&&state&&!state.me.spectator){e.preventDefault();toggleBag();return;}
  if(backpack.open)return;
  if(!me?.hp&&e.code==='ArrowLeft'){cycleWatch(-1);return;}
  if(!me?.hp&&e.code==='ArrowRight'){cycleWatch(1);return;}
@@ -898,7 +910,7 @@ document.addEventListener('keydown',e=>{
  if(e.code==='Space'){e.preventDefault();socket.emit('fpsJump');if(view&&canFire()&&Math.abs(view.y-me.y)<.15&&!view.vy)view.vy=5.9;}
  if(e.code==='KeyF')changeStance();
  if(e.code==='KeyR')weaponAction('fpsReload');
- if(e.code==='KeyH')useMed();
+ if(e.code==='KeyQ'&&!e.repeat)useMed();
  if(/^Digit[123]$/.test(e.code))weaponAction('fpsSwitch',Number(e.code.at(-1))-1);
 });
 document.addEventListener('keyup',e=>keys.delete(e.code));

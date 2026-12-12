@@ -433,7 +433,18 @@ addEventListener('message',event=>{
 });
 $('lobbyMode').onchange=()=>act('mode',{mode:$('lobbyMode').value});
 $('fpsMap').replaceChildren(...arenaNames.map((name,index)=>new Option(name,index)));
-$('fpsMap').onchange=()=>act('fpsMap',{map:Number($('fpsMap').value)});
+function showFpsMapPreview(index){
+ const preview=$('fpsMapPreview');
+ if(!arenaNames[index])return;
+ const src='/fps/maps/'+index+'.webp';
+ if(preview.getAttribute('src')!==src)preview.src=src;
+ preview.alt=arenaNames[index]+'のコンセプト画像';
+}
+$('fpsMap').onchange=()=>{
+ const map=Number($('fpsMap').value);
+ showFpsMapPreview(map);
+ act('fpsMap',{map});
+};
 $('fpsMenu').onclick=()=>{
  $('modeList').close();
  fpsRequested=true;
@@ -449,6 +460,7 @@ function renderLobby(){
  $('fpsMapField').hidden=state.mode!=='fps';
  $('fpsMap').disabled=!host||state.fpsActive;
  $('fpsMap').value=String(state.fpsMap);
+ if(state.mode==='fps')showFpsMapPreview(state.fpsMap);
  partyQuality.querySelector('select').value=localStorage.getItem('shift-quality')||(matchMedia('(pointer: coarse)').matches?'low':'medium');
  $('hostImp').disabled=!host||state.spectator;
  $('hostSettings').classList.toggle('read-only',!host||state.spectator);
