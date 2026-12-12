@@ -126,8 +126,55 @@ export const maps=arenaNames.map((name,id)=>{
  }
  outerDistrict(id,{block,platform,ramp,court});
  const zones=buildDistrict(id,{block,platform,ramp});
- return {id,name,street,solids,terrain,zones};
+ const roofDesigns=[
+   {name:'積込管制棟',x:-9,z:50,h:6.8,w:16,d:10,style:'cargo'},
+   {name:'取水監視棟',x:5,z:-49,h:7.5,w:14,d:12,style:'tank'},
+   {name:'信号取扱所',x:10,z:49,h:6.2,w:17,d:9,style:'steel'},
+   {name:'採石選別棟',x:-6,z:-50,h:8.4,w:13,d:12,style:'rock'},
+   {name:'圧力制御棟',x:4,z:52,h:8,w:18,d:9,style:'shutter'}
+ ];
+ const roof=roofDesigns[id];
+ const edge=roof.z-Math.sign(roof.z)*roof.d/2;
+ const stairLength=roof.h*2.1,sign=Math.sign(roof.z);
+ const topZ=edge+sign*.2,stairZ=topZ-sign*stairLength/2;
+ const clearance=[
+   {x:roof.x,z:stairZ,w:4.35,d:stairLength+2},
+   ...[-1,1].flatMap(side=>[{x:side*54,z:0,w:12.6,d:15.6},{x:side*37,z:0,w:24,d:5.6}])
+ ];
+ for(let i=solids.length-1;i>=0;i--){
+   const q=solids[i];
+   if(q.base<roof.h+1.7&&clearance.some(c=>Math.abs(c.x-q.x)<(c.w+q.w)/2&&Math.abs(c.z-q.z)<(c.d+q.d)/2))solids.splice(i,1);
+ }
+ platform(roof.x,roof.z,roof.w,roof.d,roof.h);
+ block(roof.x,roof.z+sign*(roof.d/2-.3),roof.w,.6,roof.h-.28,0,roof.style);
+ for(const side of [-1,1]){
+   block(roof.x+side*(roof.w/2-.3),roof.z,.6,roof.d,roof.h-.28,0,roof.style);
+   block(roof.x+side*(roof.w/2-.3),roof.z,.18,roof.d,.82,roof.h,'rail');
+ }
+ ramp(roof.x,stairZ,3.7,stairLength,sign>0?0:roof.h,sign>0?roof.h:0,'z','stairs');
+ for(const side of [-1,1]){
+   platform(side*54,0,12,15,2.5,'deck');
+   platform(side*44,0,13,5,2.5,'bridge');
+   ramp(side*34,0,8,5,side<0?2.5:0,side<0?0:2.5,'x','stairs');
+   for(const z of [-2.57,2.57])block(side*44,z,13,.16,.80,2.5,'rail');
+   for(const z of [-7.36,7.36])block(side*54,z,12,.22,.95,2.5,'rail');
+   block(side*59.8,0,.22,15,.95,2.5,'rail');
+ }
+ return {id,name,street,solids,terrain,zones,roof};
 });
+export const trainingMap=maps.length;
+const rangeCover=[
+ [-10,-15,5,3,2.4],[-3,13,4,3,2.1],[9,-14,4,7,2.5],[24,-14,5,5,3.6],[33,10,4,6,3],
+ [43,0,.8,32,5],[-42,0,.8,46,4],[0,-25,84,.8,3],[0,25,84,.8,3]
+];
+const practiceArena={
+ id:trainingMap,name:'ソロ訓練場',street:false,zones:[],
+ solids:rangeCover.map(([x,z,w,d,h])=>({x,z,w,d,h,base:0,style:'steel'})).concat([
+   {x:21,z:15,w:14,d:6,h:.3,base:3.9,style:'deck'}
+ ]),
+ terrain:[{x:21,z:15,w:14,d:6,y:4.2,style:'deck'},{x:9,z:15,w:10,d:4,y:0,to:4.2,axis:'x',style:'stairs'}]
+};
+export const arenaFor=id=>id===trainingMap?practiceArena:maps[id];
 const within=(q,x,z,r=0)=>Math.abs(x-q.x)<q.w/2+r&&Math.abs(z-q.z)<q.d/2+r;
 export function sampleGround(arena,x,z,limit){
  let y=0;
@@ -185,7 +232,7 @@ export function heightStep(arena,p,dt){
 export const slideDuration=740;
 export const slideSpeed=remaining=>5+10*Math.max(0,Math.min(1,remaining/slideDuration));
 export function spawn(team,index){
- return {x:team==='A'?-36:36,z:(index-2)*2.1,y:0,vy:0,yaw:team==='A'?-Math.PI/2:Math.PI/2,pitch:0};
+ return {x:team==='A'?-54:54,z:(index-2)*2.1,y:2.5,vy:0,yaw:team==='A'?-Math.PI/2:Math.PI/2,pitch:0};
 }
 export function obstacle(arena,origin,vector){
  let closest=vector[1]<0?-origin[1]/vector[1]:Infinity;

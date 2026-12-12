@@ -361,6 +361,11 @@ io.on('connection',socket=>{
      if(!seat)return fail('チームが満員です。空いている方を選んでください');
      p.fpsSeat=seat;tell(p,'fpsLaunch',seat);emit(g);list();return respond(cb,null);
    }
+   if(req.type==='fpsTraining'&&g.phase==='lobby'){
+     if(p.fpsSeat||g.fpsActive||g.whoActive)return fail('対戦中です');
+     p.fpsSeat=fps.training(p,()=>{p.fpsSeat=null;});
+     tell(p,'fpsLaunch',p.fpsSeat);return respond(cb,null);
+   }
    if(req.type==='fpsReturn'&&p.fpsSeat){
      fps.release(p.fpsSeat);p.fpsSeat=null;p.ready=false;emit(g);list();return respond(cb,null);
    }

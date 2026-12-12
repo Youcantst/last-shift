@@ -182,3 +182,6 @@ body.party-lobby #front{top:auto;bottom:clamp(14px,4vh,45px);transform:none}
 .fps-map-preview{position:relative;margin:4px 0 0;overflow:hidden;border-radius:8px;border:1px solid #ffffff38;background:#0c1722}
 .fps-map-preview img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;max-height:clamp(58px,22dvh,140px)}
 .fps-map-preview figcaption{position:absolute;right:0;bottom:0;padding:3px 6px;background:#08121be6;color:#fff;font-size:10px}
+
+#waitingBar.party-left{top:auto;bottom:max(12px,env(safe-area-inset-bottom));transform:none;max-height:calc(100dvh - 100px)}
+@media(max-height:550px){#waitingBar.party-left{max-height:calc(100dvh - 64px)}}

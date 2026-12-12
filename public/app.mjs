@@ -432,6 +432,7 @@ addEventListener('message',event=>{
  if(event.data.type==='fps-return'){scene?.quality(localStorage.getItem('shift-quality'));act('fpsReturn');}
 });
 $('lobbyMode').onchange=()=>act('mode',{mode:$('lobbyMode').value});
+$('fpsTraining').onclick=()=>act('fpsTraining');
 $('fpsMap').replaceChildren(...arenaNames.map((name,index)=>new Option(name,index)));
 function showFpsMapPreview(index){
  const preview=$('fpsMapPreview');
@@ -458,6 +459,7 @@ function renderLobby(){
  $('lobbyMode').disabled=!host||state.spectator;
  $('hostSettings').hidden=state.mode!=='shift';
  $('fpsMapField').hidden=state.mode!=='fps';
+ $('fpsTraining').hidden=state.mode!=='fps'||state.fpsActive;
  $('fpsMap').disabled=!host||state.fpsActive;
  $('fpsMap').value=String(state.fpsMap);
  if(state.mode==='fps')showFpsMapPreview(state.fpsMap);

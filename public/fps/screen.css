@@ -221,3 +221,14 @@ html,body,body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select
 .hit{display:flex;gap:.23em;white-space:nowrap;}
 .hit .hit-shield{color:#66bfff}
 .hit .hit-health{color:#fff}
+
+#gearHud{position:fixed;right:max(12px,env(safe-area-inset-right));top:190px;z-index:5;display:grid;grid-template-columns:auto auto;gap:5px;max-width:min(340px,44vw);padding:8px;border:1px solid #75a2bd57;border-radius:9px;background:#0d1a27d9;font-size:.73rem;align-items:center}
+#gearHud :is(select,button){min-width:0;font:inherit}
+#gearHud select,#gearHud button{padding:4px 6px;background:#1b3244;color:#eefaff;border:1px solid #6798ae75;border-radius:4px}
+#gearState{color:#b8e4f4;font-variant-numeric:tabular-nums}
+#score .round,#health,#loadout{border:1px solid #79accc4d;background:linear-gradient(155deg,#152939ed,#091522dd);box-shadow:0 4px 18px #07121d55;padding:6px 9px;border-radius:8px}
+#shop{border:1px solid #6d9cb89c;background:linear-gradient(150deg,#172b3af5,#091622fa);box-shadow:0 12px 60px #0008}
+#shopTabs [aria-pressed=true],#shopTabs .selected,#shopList [aria-pressed=true]{background:#345d70;border-color:#a8dbe8}
+#shopList button{border-left:3px solid #4b768c}
+#shopDetails{background:linear-gradient(145deg,#3353657a,#1326349e);border-radius:8px}
+@media(max-height:570px){#gearHud{top:72px;right:8px;padding:5px;max-width:38vw}#gearState{line-height:1.15}}

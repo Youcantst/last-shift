@@ -4,7 +4,7 @@ import {maps,move,spawn,obstacle,heightStep,solidAt,arenaBounds,sampleGround,res
 import {weapons} from '../public/fps/arsenal.mjs';
 
 test('weapon families ship with 38 named profiles',()=>{
- const entries=Object.values(weapons);
+ const entries=Object.values(weapons).filter(w=>w.family!=='melee');
  assert.equal(entries.length,38);
  assert.deepEqual(['ar','sg','sr','hg','smg'].map(f=>entries.filter(w=>w.family===f).length),[12,7,4,7,8]);
  assert.equal(new Set(entries.map(w=>w.reload)).size,38);
@@ -18,7 +18,7 @@ for(const arena of maps.slice(0,2)){
    assert.equal(solidAt(arena,ground.x,ground.y,ground.z),false);
    assert.equal(obstacle(arena,[ground.x,1,ground.z],[0,1,0])<3.5,true);
    const wait={...spawn('A',2),team:'A'};
-   for(let i=0;i<130;i++)move(arena,wait,.08,0,true);
+   for(let i=0;i<330;i++)move(arena,wait,.08,0,true);
    assert.ok(wait.x<=-31);
    for(let i=0;i<35;i++)move(arena,wait,.08,0,false);
    assert.ok(wait.x>-31);
@@ -95,4 +95,20 @@ test('fast vertical movement lands on a solid deck and cannot tunnel upward thro
  heightStep(arena,jumping,.1);
  assert.ok(jumping.y<1.301);
  assert.ok(!solidAt(arena,jumping.x,jumping.y,jumping.z));
+});
+
+test('both spawn bridges and the new roof route are traversable on every FPS map',()=>{
+ for(const arena of maps){
+   for(const side of ['A','B']){
+     const p={...spawn(side,2),team:side},dx=side==='A'?.1:-.1;
+     for(let i=0;i<280;i++){move(arena,p,dx,0,true);heightStep(arena,p,.02);}
+     assert.ok(Math.abs(p.x)>=arenaBounds.staging,arena.name+' staging '+side);
+     for(let i=0;i<20;i++){move(arena,p,dx,0);heightStep(arena,p,.02);}
+     assert.ok(Math.abs(p.x)<arenaBounds.staging,arena.name+' bridge '+side);
+   }
+   const roof=arena.roof,sign=Math.sign(roof.z),length=roof.h*2.1;
+   const p={x:roof.x,z:roof.z-sign*(roof.d/2+length+.2),y:0,vy:0};
+   for(let i=0;i<Math.ceil((length+2)*10);i++){move(arena,p,0,sign*.1);heightStep(arena,p,.02);}
+   assert.ok(p.y>=roof.h-.01,arena.name+' roof access');
+ }
 });

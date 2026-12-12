@@ -1,8 +1,9 @@
+import {gadgets} from './gear.mjs';
 import {matchResult} from './match-result.mjs';
 import {createMedAnimation} from './med-animation.mjs';
 import * as T from 'three';
 import {groups,weapons,medPrice} from './arsenal.mjs';
-import {maps,arenaBounds,move,heightStep,slideSpeed,movementSpeed,solidAt,obstacle} from './arena.mjs';
+import {arenaFor,arenaBounds,move,heightStep,slideSpeed,movementSpeed,solidAt,obstacle} from './arena.mjs';
 import {weaponModel} from './weapon-model.mjs';
 import {loadAvatar,createRig} from '../avatar-model.mjs';
 import {originalSuitModel} from '../original-avatar.mjs';
@@ -122,7 +123,7 @@ const barriers=[];
 function yardSign(words,x,y,z,rotation=0){
  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=192;
  const paint=canvas.getContext('2d');
- paint.fillStyle='#24587d';paint.font='bold 134px system-ui';paint.textBaseline='middle';paint.fillText(words,22,103);
+ paint.fillStyle='#24587d';paint.font='bold 134px system-ui';paint.textBaseline='middle';paint.fillText(words,22,103,466);
  paint.globalCompositeOperation='destination-out';
  for(let i=0;i<125;i++)paint.fillRect((i*83)%512,(i*151)%192,1+i%6,1+i%3);
  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;
@@ -131,7 +132,7 @@ function yardSign(words,x,y,z,rotation=0){
 }
 function buildArena(arena){
  arenaRoot.clear();barriers.length=0;
- box(arenaRoot,arena.street?cement:ground,0,-.20,0,arenaBounds.x*2+3,.39,arenaBounds.z*2+3,false);
+ box(arenaRoot,arena.street||!arena.roof?cement:ground,0,-.20,0,arenaBounds.x*2+3,.39,arenaBounds.z*2+3,false);
  if(arena.street){
    for(let x=-arenaBounds.x+1;x<arenaBounds.x;x+=4)box(arenaRoot,grout,x,.002,0,.016,.009,arenaBounds.z*2,false);
    for(let z=-arenaBounds.z+1;z<arenaBounds.z;z+=4)box(arenaRoot,grout,0,.003,z,arenaBounds.x*2,.009,.016,false);
@@ -213,9 +214,30 @@ function buildArena(arena){
    }
  }
  for(const q of arena.terrain)if(q.axis)rampMesh(q);
+ if(arena.roof){
+   const roof=arena.roof,sign=Math.sign(roof.z),rear=roof.z+sign*(roof.d/2-.64);
+   for(const side of [-1,1]){
+     const x=roof.x+side*(roof.w/2-.6);
+     for(let level=1;level<roof.h-1;level+=2.25){
+       box(arenaRoot,palette.steel,x,level,roof.z,.14,.22,roof.d-.95);
+       for(let z=roof.z-roof.d*.33;z<roof.z+roof.d*.36;z+=1.45)
+         box(arenaRoot,palette.window,x-side*.13,level+.62,z,.12,.84,.92);
+     }
+   }
+   for(let x=roof.x-roof.w*.37;x<roof.x+roof.w*.38;x+=1.65)
+     box(arenaRoot,palette.window,x,roof.h*.63,rear,.84,1.08,.14);
+   yardSign(roof.name,roof.x,roof.h*.48,rear-sign*.09,sign>0?Math.PI:0);
+ }
+
  for(const side of [-1,1]){
    const area=box(arenaRoot,palette.paint,side*35,.009,0,9,.025,18,false);area.material=palette.paint.clone();
    area.material.transparent=true;area.material.opacity=.42;
+   if(arena.roof){
+     const water=new T.MeshBasicMaterial({color:0x284e60});
+     box(arenaRoot,water,side*44,.015,0,16,.022,20,false);
+     for(let i=0;i<6;i++)box(arenaRoot,deck,side*(37+i*2.8),.034,0,.04,.014,19,false);
+     for(const z of [-6.3,6.3])box(arenaRoot,palette.steel,side*52,1.12,z,.72,2.25,.74);
+   }
    const barrier=new T.Group();
    barrier.position.x=side*arenaBounds.staging;
    const color=side<0?0x62dcff:0xffa460;
@@ -231,8 +253,18 @@ function buildArena(arena){
    }
    arenaRoot.add(barrier);barriers.push(barrier);
  }
+ if(!arena.roof){
+   for(const z of [-15,-9,-3,3,9,15]){
+     box(arenaRoot,palette.paint,-4,.011,z,48,.02,.065,false);
+     box(arenaRoot,palette.paint,-22,.019,z+2,1.8,.025,.088,false);
+   }
+   for(const [x,label] of [[2,'10 M'],[12,'20 M'],[22,'30 M']]){
+     box(arenaRoot,palette.paint,x,.018,0,.062,.025,31,false);
+     yardSign(label,x,2.3,-18,-Math.PI/2);
+   }
+ }
  // Utility frames and service conduits span the walkable yards.
- for(const z of (arena.street?[-16,9]:[-18,8])){
+ for(const z of (!arena.roof?[]:arena.street?[-16,9]:[-18,8])){
    for(const x of [-23,23])box(arenaRoot,palette.steel,x,4.7,z,.64,9.4,.63);
    box(arenaRoot,palette.steel,0,9.2,z,47,.55,.63);
    box(arenaRoot,palette.steel,0,8.05,z,47,.21,.28);
@@ -351,9 +383,105 @@ function setWeapon(id){
    gun.root.traverse(node=>node.geometry?.dispose());
    gun.root.removeFromParent();
  }
+ if(guarding){guarding=false;socket.emit('fpsGuard',{down:false});}
  held=id;gun=id?weaponModel(weapons[id]):null;drawnAt=performance.now();
  if(gun)gunMount.add(gun.root);
 }
+const gearChoice=$('gadgetChoice'),effects=[];
+const wingGeometry=new T.PlaneGeometry(3.1,1.25,6,2);
+const wingPoints=wingGeometry.getAttribute('position');
+for(let i=0;i<wingPoints.count;i++){
+ const x=wingPoints.getX(i),y=wingPoints.getY(i);
+ wingPoints.setXYZ(i,x,y*(1-Math.abs(x)*.16)+Math.abs(x)*.14,Math.cos(x)*.32);
+}
+wingGeometry.computeVertexNormals();
+const wingMaterial=new T.MeshStandardMaterial({color:0x62c8ca,side:T.DoubleSide,roughness:.68});
+function wing(){
+ const mesh=new T.Mesh(wingGeometry,wingMaterial);mesh.rotation.x=-Math.PI/2;mesh.visible=false;return mesh;
+}
+const playerWing=wing();camera.add(playerWing);playerWing.position.set(0,.57,-1.4);
+const gadgetMesh=new T.Mesh(new T.IcosahedronGeometry(.106,1),new T.MeshStandardMaterial({color:0x8c82ff,emissive:0x535280,metalness:.44,roughness:.28}));
+camera.add(gadgetMesh);gadgetMesh.position.set(.28,-.24,-.46);gadgetMesh.visible=false;
+
+let gearArmed=false,gearCharge=0,guarding=false,swingAt=-1000,landAt=-1000;
+const heldMelee=()=>weapons[held]?.family==='melee';
+for(const [id,gear] of Object.entries(gadgets))gearChoice.add(new Option(gear.name,id));
+gearChoice.onchange=()=>socket.emit('fpsGadgetSelect',gearChoice.value);
+function armGear(){
+ if(!canFire())return;
+ gearArmed=!gearArmed;gearCharge=0;fire=aim=false;hud();
+}
+$('gadgetArm').onclick=armGear;
+function shootDown(){
+ if(!canFire())return;
+ if(gearArmed){
+   if(['shock','pearl'].includes(state.me.gadget)){gearCharge=performance.now();return;}
+   releaseGear(0);return;
+ }
+ fire=true;fireNow();
+}
+function releaseGear(charge){
+ if(!gearArmed||!canFire())return;
+ socket.emit('fpsGadget',{yaw,pitch,charge});
+ gearArmed=false;gearCharge=0;hud();
+}
+function shootUp(cancel=false){
+ fire=false;
+ if(gearCharge&&!cancel)releaseGear(limit((performance.now()-gearCharge)/850,0,1));
+ gearCharge=0;
+}
+function guard(down){
+ if(down&&!canFire())return;
+ guarding=down;
+ socket.emit('fpsGuard',{down,yaw,pitch});
+}
+function showEffect({kind,point,end,vector,speed,color,gear,player}){
+ const tone=color??(kind==='shock'?0x8c82ff:kind==='reflect'?0xe6fdff:kind==='pearl'||gear==='pearl'?0x8df2cc:0x9fdcff);
+ const material=new T.MeshBasicMaterial({color:tone,transparent:true,opacity:.88,depthWrite:false});
+ let geometry,ttl=460,path=null;
+ if(kind==='grapple'){
+   const from=new T.Vector3(...point),to=new T.Vector3(...end),axis=to.clone().sub(from);
+   geometry=new T.CylinderGeometry(.018,.018,axis.length(),6);
+   path={from,to,axis};ttl=700;
+ }else if(kind==='throw'){
+   geometry=new T.IcosahedronGeometry(.135,1);ttl=1900;
+ }else if(kind==='land'){
+   const lines=[];
+   for(let j=0;j<11;j++){
+     const a=j*2.399,r=.38+j%4*.16,x=Math.cos(a),z=Math.sin(a);
+     lines.push(0,0,0,x*r,0,z*r,x*r,0,z*r,x*(r+.48)-z*.22,0,z*(r+.48)+x*.22);
+   }
+   geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(lines,3));
+   ttl=3000;
+   if(player===me?.id)landAt=performance.now();
+ }else if(kind==='shock'||kind==='pearl'){
+   geometry=new T.TorusGeometry(1,.044,6,56);ttl=630;
+ }else geometry=new T.IcosahedronGeometry(.15,0);
+ const node=kind==='land'?new T.LineSegments(geometry,new T.LineBasicMaterial({color:0x24323b,transparent:true,depthWrite:false})):new T.Mesh(geometry,material);
+ if(kind==='land')material.dispose();
+ node.position.set(point[0],point[1]+.035,point[2]);
+ if(path){
+   node.position.copy(path.from).lerp(path.to,.5);
+   node.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),path.axis.normalize());
+ }else if(kind==='shock'||kind==='pearl')node.rotation.x=-Math.PI/2;
+ effects.push({node,kind,at:performance.now(),ttl,point,vector,speed});scene.add(node);
+}
+function animateEffects(now){
+ for(let i=effects.length-1;i>=0;i--){
+   const {node,kind,at,ttl,point,vector,speed}=effects[i],t=(now-at)/ttl,u=(now-at)/1000;
+   if(t>=1){node.removeFromParent();node.geometry.dispose();node.material.dispose();effects.splice(i,1);continue;}
+   node.material.opacity=kind==='land'?Math.min(.8,(1-t)*2):.85*(1-t);
+   if(kind==='shock')node.scale.setScalar(.4+t*7);
+   else if(kind==='pearl')node.scale.setScalar(.3+t*2);
+   else if(kind==='throw'){
+     const next=[point[0]+vector[0]*speed*u,point[1]+(vector[1]*speed+2)*u-7.5*u*u,point[2]+vector[2]*speed*u];
+     const delta=next.map((n,j)=>n-point[j]),d=Math.hypot(...delta);
+     if(d>0&&obstacle(arena,point,delta.map(n=>n/d))<d)node.visible=false;
+     if(node.visible)node.position.set(...next);
+   }
+ }
+}
+socket.on('fpsEffect',showEffect);
 let recoilVelocity=0, recoilSide=0, recoilSideVelocity=0, fireCount=0, healNotice='', healNoticeUntil=0;
 function recoilStep(dt){
  // Critically damped springs. An impulse changes velocity, never camera angle.
@@ -368,6 +496,18 @@ const zoom=t=>t*t*(3-2*t);
 function animateGun(now,dt){
  if(!gun||!state)return;
  const w=weapons[held],v=w.variant,sniper=w.family==='sr';
+ if(w.family==='melee'){
+   const swing=Math.sin(Math.PI*limit((now-swingAt)/310,0,1)),block=Number(guarding);
+   muzzle.intensity=0;
+   camera.fov+=(73-camera.fov)*(1-Math.exp(-dt*13));camera.updateProjectionMatrix();
+   gunMount.position.set(.24-block*.19,-.27+block*.1,-.55-swing*.28);
+   gunMount.rotation.set(-.3-swing*.52,0,-.28+block*1.2+swing*.92);
+   left.bundle.visible=right.bundle.visible=gun.root.visible=true;
+   poseArm(right,[.018,-.048,-.015],[.13,-.26,.22],.9);
+   poseArm(left,[-.065,-.052,-.17],[-.17,-.25,.24],.8);
+   $('scope').hidden=true;$('crosshair').hidden=!canFire();
+   return;
+ }
  ads+=(Number(aim&&!state.me.reload)-ads)*(1-Math.exp(-dt*13));
  camera.fov+=(73-(sniper?38:gun.magnified?45:15)*ads-camera.fov)*(1-Math.exp(-dt*13));camera.updateProjectionMatrix();
  $('scope').hidden=!(ads>.85&&sniper&&canFire());
@@ -452,6 +592,7 @@ function inspectWeapon(id){
  $('shopName').textContent=isMed?'回復 ×1':id;
  $('shopStats').textContent=isMed
    ?'体力・シールド 最大70回復 · 使用に5秒'
+   :w.family==='melee'?w.label+' · '+w.damage+' ダメージ · 特殊 '+w.specialDamage+' · '+w.cooldown/1000+'秒'+(w.doubleJump?' · 二段ジャンプ':'')
    :[w.damage+(w.pellets>1?' × '+w.pellets:'')+' ダメージ',w.magazine+'発',Math.round(60000/w.interval)+' 発/分',(w.reload/1000).toFixed(2)+'秒 装填',w.speed+' m/s 弾速',w.range+' m 射程'].join('　·　');
  $('shopBuy').textContent=owned?'購入済み':isMed?'回復を購入':'購入してバッグへ';
  $('shopBuy').disabled=isMed?state.me.meds>=3||state.me.cash<medPrice:owned||state.me.cash<w.price;
@@ -653,7 +794,7 @@ function hud(){
  if(waiting)$('warmupSeconds').textContent=Math.max(0,Math.ceil((state.until-now)/1000));
  if(!state.me.canRelocate)dismissRelocation=false;
  $('relocatePrompt').hidden=!state.me.canRelocate||dismissRelocation||tacticalMap.open;
- $('clock').textContent=waiting?'2:00':remaining;
+ $('clock').textContent=state.training?'訓練':waiting?'2:00':remaining;
  $('scoreA').textContent=state.score.A;
  $('scoreB').textContent=state.score.B;
  $('roundKills').textContent=state.round?'キル '+state.kills.A+' – '+state.kills.B:'';
@@ -685,7 +826,14 @@ function hud(){
  $('hp').textContent=me.hp;$('hpBar').value=me.hp;$('shield').textContent=me.shield;$('shieldBar').value=me.shield;$('cash').textContent=state.me.cash+' C';
  $('med').textContent=state.me.heal?'回復中 '+Math.max(0,(state.me.heal-now)/1000).toFixed(1)+'秒':performance.now()<healNoticeUntil?healNotice:'Q　回復 ×'+state.me.meds;
  $('med').disabled=!me.hp||state.phase!=='fight'||Boolean(state.me.heal);
- $('ammo').textContent=state.me.reload?'装填中':(state.me.ammo[held]??0)+' / ∞';
+ const gear=state.me.gadget;
+ const gadgetWait=Math.max(0,Math.ceil((state.me.gadgetUntil-now)/1000));
+ $('gearHud').hidden=state.me.spectator||!me.hp;
+ gearChoice.value=gear;gearChoice.disabled=!state.training&&!['warmup','buy'].includes(state.phase);
+ $('gadgetArm').textContent=gearArmed?'E　解除':'E　装備';
+ $('gadgetArm').disabled=!!gadgetWait||!canFire();
+ $('gearState').textContent=gadgetWait?gadgetWait+'秒':gearArmed?gadgets[gear].description:'使用可能';
+ $('ammo').textContent=heldMelee()?(me.disarmed?'使用不可 '+Math.max(0,Math.ceil((state.me.disarmedUntil-now)/1000))+'秒':guarding?'反射構え':state.me.specialUntil>now?'特殊 '+Math.ceil((state.me.specialUntil-now)/1000)+'秒':'近接攻撃'):state.me.reload?'装填中':(state.me.ammo[held]??0)+' / ∞';
  const slots=JSON.stringify([state.me.slots,state.me.slot,Boolean(state.me.heal)]);
  if(slots!==slotKey){
    slotKey=slots;$('slots').replaceChildren(...state.me.slots.map((id,i)=>{
@@ -717,6 +865,15 @@ function updateActors(dt){
      $('nameTags').append(tag);actor={root,tag};actors.set(other.id,actor);
      const suit=suits[suitIndex(other.suit)],model=originalSuitModel(suit,other.team==='A'?0x4285ad:0xbc7160);
      root.add(model);model.scale.setScalar(.80);
+     actor.wing=wing();actor.wing.position.set(0,2.25,0);root.add(actor.wing);
+     if(other.target){
+       const marker=new T.Group();
+       for(const [r,color] of [[.245,0xf2f9fa],[.175,0xe96936],[.095,0xfcf2bb]]){
+         const disk=new T.Mesh(new T.CircleGeometry(r,20),new T.MeshBasicMaterial({color,side:T.DoubleSide}));
+         disk.position.z=.29+(.25-r)*.05;marker.add(disk);
+       }
+       marker.position.y=1.08;root.add(marker);
+     }
      actor.model={frame:model,...createRig(model)};
      actor.limbs=Array.from({length:2},()=>Object.fromEntries(['leg','knee','ankle','arm','elbow'].map(key=>[key,new T.Object3D()])));
      actor.phase=0;actor.pace=0;actor.crouch=0;actor.slide=0;actor.air=0;
@@ -730,6 +887,7 @@ function updateActors(dt){
    }
    if(actor.tag.textContent!==other.name)actor.tag.textContent=other.name;
    actor.friendly=other.team===me.team;
+   actor.wing.visible=other.gliding;
    actor.root.visible=!(other.id===watchedId&&!me.hp);
    actor.spawnTagUntil=other.spawnTagUntil;
    actor.tag.classList.toggle('enemy',!actor.friendly);
@@ -771,7 +929,7 @@ function updateActors(dt){
    const special=Math.max(crouch,air,slide)>.05;
    actor.model.pose(actor.limbs,{phase:actor.phase,weight,sprint:other.sprint?1:0,grounded:!special});
    actor.model.plantFeet(!other.airborne,dt,.23+.27*Math.max(crouch,slide));
-   actor.mount.visible=!other.healing;
+   actor.mount.visible=!other.healing&&!other.disarmed;
    if(actor.gun&&!other.healing){
      const pistol=actor.gun.hand,forward=other.aim?.40:.30;
      actor.mount.position.set(-.11,1.20+actor.model.frame.position.y-slide*.21,forward);
@@ -813,6 +971,11 @@ function positionNameTags(){
 
 function fireNow(now=performance.now()){
  if(!canFire()||!held||now<nextFire||state.me.reload||state.me.heal)return;
+ if(heldMelee()){
+   if(me.disarmed||guarding)return;
+   nextFire=now+weapons[held].interval;swingAt=now;
+   socket.emit('fpsFire',{aim:false,yaw,pitch});return;
+ }
  if(!state.me.ammo[held]){weaponAction('fpsReload');return;}
  nextFire=now+weapons[held].interval;
  gun?.muzzle.getWorldPosition(lastMuzzle);
@@ -838,13 +1001,13 @@ socket.on('fpsState',next=>{
  state=next;me=own();if(!me)return;
  renderResult(state);
  if(state.me.heal){
-   aim=false;fire=false;
+   aim=false;fire=false;gearArmed=false;gearCharge=0;guarding=false;
    document.querySelector('[data-action="aim"]').setAttribute('aria-pressed','false');
  }
  if(sleeveSuit!==me.suit){sleeveSuit=me.suit;right.fabric.color.setHex(suits[suitIndex(me.suit)].shell).lerp(new T.Color(0x263039),.64);left.fabric.color.copy(right.fabric.color);}
  clockOffset=next.now-Date.now();
  if(arena?.id!==next.map){
-   arena=maps[next.map];buildArena(arena);
+   arena=arenaFor(next.map);buildArena(arena);
    $('loadingMap').textContent=arena.name;
    drawMap($('loadingPlan'),true);
  }
@@ -860,7 +1023,8 @@ socket.on('fpsState',next=>{
  if(performance.now()>hudAt){hudAt=performance.now()+90;hud();}
 });
 socket.on('fpsShot',event=>{
- if(event.id!==me?.id)sound('shot',.30,event.origin);else sound('shot',.32);
+ const w=weapons[event.weapon];
+ if(w.family!=='melee'){if(event.id!==me?.id)sound('shot',.30,event.origin);else sound('shot',.32);}
  for(const trace of event.traces){
    const start=new T.Vector3(...event.origin),direction=new T.Vector3(...trace.vector);
    const bullet=new T.Mesh(bulletGeometry,bulletMaterial);
@@ -871,7 +1035,7 @@ socket.on('fpsShot',event=>{
      map:smokeTexture,transparent:true,opacity:0,depthWrite:false
    })));
    scene.add(bullet,...smoke);
-   shots.push({smoke,bullet,offset,start:performance.now(),trace,origin:start,direction,speed:weapons[event.weapon].speed});
+   shots.push({smoke,bullet,offset,start:performance.now(),trace,origin:start,direction,speed:trace.speed??w.speed});
  }
 });
 socket.on('fpsBulletStop',({id,distance})=>{
@@ -910,8 +1074,9 @@ document.addEventListener('keydown',e=>{
  if(tacticalMap.open)return;
  if(e.target instanceof HTMLSelectElement)return;
  keys.add(e.code);if(e.repeat)return;
- if(e.code==='Space'){e.preventDefault();socket.emit('fpsJump');if(view&&canFire()&&Math.abs(view.y-me.y)<.15&&!view.vy)view.vy=5.9;}
+ if(e.code==='Space'){e.preventDefault();socket.emit('fpsJump');if(view&&canFire()&&!me.gliding&&!me.airborne&&Math.abs(view.y-me.y)<.15&&!view.vy)view.vy=5.9;}
  if(e.code==='KeyF')changeStance();
+ if(e.code==='KeyE')armGear();
  if(e.code==='KeyR')weaponAction('fpsReload');
  if(e.code==='KeyQ'&&!e.repeat)useMed();
  if(/^Digit[123]$/.test(e.code))weaponAction('fpsSwitch',Number(e.code.at(-1))-1);
@@ -930,11 +1095,11 @@ surface.addEventListener('mousedown',e=>{
  if(e.sourceCapabilities?.firesTouchEvents)return;
  unlockSound();
  if(document.pointerLockElement!==surface){surface.requestPointerLock?.();return;}
- if(e.button===2){e.preventDefault();if(canFire())aim=true;}
- if(e.button===0&&canFire()){fire=true;fireNow();}
+ if(e.button===2){e.preventDefault();if(heldMelee())guard(true);else if(canFire()&&!gearArmed)aim=true;}
+ if(e.button===0)shootDown();
 });
-document.addEventListener('mouseup',e=>{if(e.button===0)fire=false;if(e.button===2)aim=false;});
-document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement){keys.clear();aim=fire=false;}});
+document.addEventListener('mouseup',e=>{if(e.button===0)shootUp();if(e.button===2){if(guarding)guard(false);aim=false;}});
+document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement){keys.clear();aim=fire=false;gearCharge=0;if(guarding){guarding=false;socket.emit('fpsGuard',{down:false});}}});
 document.addEventListener('contextmenu',e=>e.preventDefault());
 document.addEventListener('selectstart',e=>e.preventDefault());
 document.addEventListener('dragstart',e=>e.preventDefault());
@@ -967,17 +1132,18 @@ for(const button of $('touchActions').querySelectorAll('button')){
  button.onpointerdown=e=>{
    unlockSound();button.setPointerCapture(e.pointerId);
    const action=button.dataset.action;
-   if(action==='shoot'&&canFire()){fire=true;fireNow();}
+   if(action==='shoot')shootDown();
    if((action==='shoot'||action==='aim')&&lookTouch===null){
      lookTouch=e.pointerId;lookPoint={x:e.clientX,y:e.clientY};
    }
-   if(action==='aim'&&canFire()){aim=!aim;button.setAttribute('aria-pressed',String(aim));}
+   if(action==='aim'&&heldMelee())guard(true);
+   else if(action==='aim'&&canFire()&&!gearArmed){aim=!aim;button.setAttribute('aria-pressed',String(aim));}
    if(action==='jump')socket.emit('fpsJump');
    if(action==='stance')changeStance();
    if(action==='reload')weaponAction('fpsReload');
    if(action==='sprint'){touchSprint=!touchSprint;button.setAttribute('aria-pressed',String(touchSprint));}
  };
- for(const type of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(type,()=>{if(button.dataset.action==='shoot')fire=false;});
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(type,()=>{if(button.dataset.action==='shoot')shootUp(type!=='pointerup');if(button.dataset.action==='aim'&&guarding)guard(false);});
 }
 let stride=0,mouseVector={x:0,z:0};
 function moveIntent(){
@@ -1013,7 +1179,7 @@ function frame(now){
      if(!solidAt(arena,view.x,syncY,view.z,view.crouch||view.slide))view.y=syncY;
      stride+=Math.hypot(mouseVector.x,mouseVector.z)*speed*dt;
      if(stride>1.65){stride%=1.65;if(!sliding)sound('step',.12);}
-     let height=me.crouch||sliding?1.04:1.59;
+     let height=(me.crouch||sliding?1.04:1.59)+.09*Math.sin((now-landAt)/28)*Math.max(0,1-(now-landAt)/400);
      if(now-slidePressed<120&&sliding)height+=.09;
      view.height=T.MathUtils.lerp(view.height,height,1-Math.exp(-dt*15));
      camera.position.set(view.x,view.y+view.height,view.z);camera.rotation.set(pitch+recoil*.098,yaw+recoilSide*.105,-recoilSide*.06,'YXZ');
@@ -1022,8 +1188,14 @@ function frame(now){
    }
    for(const barrier of barriers)barrier.visible=['warmup','buy'].includes(state.phase);
    const treating=Boolean(me.hp&&state.me.heal&&state.phase==='fight');
-   gunMount.visible=Boolean(me.hp&&held&&['fight','buy'].includes(state.phase));
+   gunMount.visible=Boolean(me.hp&&held&&!gearArmed&&!me.disarmed&&['fight','buy'].includes(state.phase));
    healing.root.visible=treating;
+   playerWing.visible=Boolean(me.gliding);
+   gadgetMesh.visible=gearArmed&&!treating&&me.hp>0;
+   if(gadgetMesh.visible){
+     gadgetMesh.material.color.setHex(state.me.gadget==='pearl'?0x74ebbf:state.me.gadget==='shock'?0x9a76ff:0x84cdda);
+     gadgetMesh.rotation.y=now*.002;
+   }
    if(treating){
      gun.root.visible=false;muzzle.intensity=0;$('scope').hidden=true;$('crosshair').hidden=true;
      camera.fov+=(73-camera.fov)*(1-Math.exp(-dt*13));camera.updateProjectionMatrix();
@@ -1063,10 +1235,11 @@ function frame(now){
    tmp.set(...m.point);tmp.y+=t*.8;tmp.project(camera);
    m.el.style.left=(tmp.x*.5+.5)*innerWidth+'px';m.el.style.top=(.5-tmp.y*.5)*innerHeight+'px';m.el.style.opacity=1-t/.8;
  }
+ animateEffects(now);
  renderer.render(scene,camera);
  if(arena&&state?.phase==='connect'){
    if(texturesLoaded&&!readySent){
-     readySent=true;$('loadingStatus').textContent='他のプレイヤーの準備を待っています';
+     readySent=true;$('loadingStatus').textContent=state.training?'訓練用装備を準備しています':'他のプレイヤーの準備を待っています';
      socket.emit('fpsLoaded');
    }
  }

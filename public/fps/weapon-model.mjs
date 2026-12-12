@@ -100,6 +100,7 @@ function pipModel(){
  return {root,bolt,mag,fore,flash,muzzle,opticY:.066,shell,compact:false,pump:false,hand:true,action:'box',pip:true};
 }
 export function weaponModel(w){
+ if(w.family==='melee')return meleeModel(w);
  if(w.id==='Pip')return pipModel();
  const root=new T.Group(),bolt=new T.Group(),mag=new T.Group(),fore=new T.Group(),stock=new T.Group();
  const v=w.variant,hand=w.family==='hg',pump=w.family==='sg',scope=w.family==='sr',compact=w.family==='smg';
@@ -242,4 +243,35 @@ export function weaponModel(w){
  const flash=new T.Mesh(new T.IcosahedronGeometry(.060,1),new T.MeshBasicMaterial({color:0xffbc69,transparent:true,opacity:.91}));
  flash.position.set(0,.012,-barrel-.028);flash.scale.z=2.15;flash.visible=false;root.add(flash);
  return {root,bolt,mag,fore,flash,muzzle,opticY,magnified:w.magnified,compact,pump,hand,action,shell};
+}
+
+function meleeModel(w){
+ const root=new T.Group(),muzzle=new T.Group(),flash=new T.Group();
+ const blade=new T.MeshStandardMaterial({color:w.color,metalness:.65,roughness:.25,emissive:w.color,emissiveIntensity:w.variant===2?.38:.04});
+ const point=(x,y,z)=>new T.Vector3(x,y,z);
+ function rod(a,b,r,material){
+   const from=point(...a),to=point(...b),delta=to.clone().sub(from);
+   const mesh=new T.Mesh(new T.CylinderGeometry(r,r,delta.length(),8),material);
+   mesh.position.copy(from).lerp(to,.5);mesh.quaternion.setFromUnitVectors(point(0,1,0),delta.normalize());root.add(mesh);
+ }
+ function edge(outline,x=0){
+   const shape=new T.Shape();
+   outline.forEach(([z,y],i)=>i?shape.lineTo(-z,y):shape.moveTo(-z,y));
+   shape.closePath();
+   const shapeGeometry=new T.ExtrudeGeometry(shape,{depth:.014,bevelEnabled:true,bevelSegments:1,bevelSize:.006,bevelThickness:.005});
+   const mesh=new T.Mesh(shapeGeometry,blade);mesh.rotation.y=Math.PI/2;mesh.position.x=x;root.add(mesh);
+ }
+ rod([0,-.07,.05],[0,-.035,-.23],.029,grip);
+ switch(w.variant){
+   case 0:for(const x of [-.095,.02])edge([[.12,-.05],[.38,-.038],[.47,0],[.30,.044],[.12,.016]],x);break;
+   case 1:edge([[.20,-.04],[.34,-.055],[.55,.06],[.61,.16],[.47,.119],[.33,.035],[.22,.035]]);break;
+   case 2:edge([[.14,-.09],[.63,-.048],[.73,0],[.59,.052],[.14,.061]]);break;
+   case 3:for(let i=0;i<4;i++)rod([-.045+i*.03,-.02,-.14],[-.045+i*.03,.016,-.25],.012,blade);break;
+   case 4:box(root,blade,0,0,-.39,.23,.19,.16);rod([0,-.04,-.18],[0,-.04,-.4],.038,steel);break;
+   case 5:rod([0,-.044,.1],[0,-.044,-.53],.029,blade);rod([0,-.05,-.17],[0,-.13,-.17],.027,grip);break;
+   case 6:edge([[.31,-.064],[.52,-.15],[.61,-.05],[.60,.105],[.37,.064],[.31,.02]]);break;
+   case 7:for(let i=0;i<7;i++)rod([Math.sin(i*.54)*.14,0,-.18-i*.067],[Math.sin((i+1)*.54)*.14,0,-.247-i*.067],.012,blade);break;
+ }
+ muzzle.position.set(0,0,-.48);root.add(muzzle,flash);flash.visible=false;
+ return {root,muzzle,flash};
 }

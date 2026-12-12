@@ -1,3 +1,4 @@
+import {meleeWeapons} from './gear.mjs';
 const families=[
  ['ar','アサルト',[[ 'Aster',200,29,129,30,.72,1.78],['Bastion',245,31,154,25,.80,2.05],['Kite',270,26,104,33,.62,1.6],['Rill',285,33,186,21,.83,1.92],['Talon',300,31,132,26,.71,1.83],['Verge',310,29,119,32,.68,2.08],['Mesa',325,35,189,20,.88,2.13],['Osprey',340,28,101,34,.66,1.96],['Forge',355,34,159,24,.79,2.18],['Strata',370,32,127,27,.76,1.73],['Cinder',385,37,205,19,.91,2.11],['Meridian',400,34,143,28,.84,1.88]]],
  ['sg','ショットガン',[['Mallet',500,13,810,5,.75,2.55],['Tern',525,11,630,6,.65,2.75],['Rook',550,12,710,5,.70,2.38],['Quarry',575,15,970,4,.84,2.9],['Sable',610,12,565,7,.67,2.56],['Furnace',660,14,795,6,.82,2.8],['Breakwater',700,16,940,5,.90,3.04]]],
@@ -14,3 +15,6 @@ export const weapons=Object.fromEntries(families.flatMap(([family,,rows])=>rows.
    range:shotgun?30:handgun?70:sniper?160:95,speed:shotgun?82:sniper?205:handgun?94:family==='smg'?106:144,
    spread:shotgun?.082:sniper?.004:family==='smg'?.024:.012,auto:id===starter||family==='ar'||family==='smg'||shotgun&&variant===4}];
 })));
+
+Object.assign(weapons,meleeWeapons);
+groups.push({family:'melee',label:'近接'});
