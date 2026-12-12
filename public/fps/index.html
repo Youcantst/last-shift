@@ -38,6 +38,7 @@
  <div class="vital hp"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6 2h4v4h4v4h-4v4H6v-4H2V6h4z" fill="currentColor"/></svg><meter id="hpBar" aria-label="体力" min="0" max="100" value="100"></meter><strong id="hp">100</strong></div>
 </div>
 <button id="med" type="button">Q　回復 ×0</button>
+<button id="trainingShop" type="button" hidden>訓練装備</button>
 <button id="bagOpen" type="button" aria-label="バックパック">Tab　バッグ</button>
 <dialog id="backpack"><header><strong>バックパック</strong><button id="bagClose" type="button">閉じる</button></header><label>入れ替える装備 <select id="equipSlot" aria-label="入れ替える装備"></select></label><div id="bagWeapons"></div><p id="bagError" role="status"></p></dialog>
 <div id="spectatorControls" hidden><button id="watchPrev" type="button" aria-label="前のプレイヤー">‹</button><strong id="watchName"></strong><button id="watchNext" type="button" aria-label="次のプレイヤー">›</button></div>
@@ -46,7 +47,7 @@
 <button data-action="aim" aria-label="照準">照準</button><button data-action="shoot" aria-label="発射">発射</button><button data-action="stance" aria-label="滑る・しゃがむ">姿勢</button><button data-action="jump" aria-label="ジャンプ">跳ぶ</button><button data-action="reload" aria-label="装填">装填</button><button data-action="sprint" aria-label="ダッシュ" aria-pressed="false">走る</button>
 </div></div>
 <section id="shop" hidden aria-label="ショップ">
-  <header><h1>ラウンド間ショップ</h1><strong id="shopClock"></strong></header>
+  <header><h1 id="shopTitle">ラウンド間ショップ</h1><strong id="shopClock"></strong></header>
   <div id="shopTabs"></div><div id="shopBody"><div id="shopList"></div><aside id="shopDetails"><div class="shop-title-row"><strong id="shopName"></strong><strong id="shopPrice"></strong></div><div id="shopPreview" aria-label="武器の3Dプレビュー"></div><p id="shopStats"></p><button id="shopBuy" type="button">選択した装備を購入</button></aside></div>
   <footer><button id="shopBag" type="button">バックパック</button><span id="shopError" role="status"></span><button id="shopClose">ショップを閉じる</button></footer>
 </section>

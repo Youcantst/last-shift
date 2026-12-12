@@ -232,3 +232,6 @@ html,body,body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select
 #shopList button{border-left:3px solid #4b768c}
 #shopDetails{background:linear-gradient(145deg,#3353657a,#1326349e);border-radius:8px}
 @media(max-height:570px){#gearHud{top:72px;right:8px;padding:5px;max-width:38vw}#gearState{line-height:1.15}}
+
+#trainingShop{position:fixed;z-index:3;left:max(14px,env(safe-area-inset-left));top:112px;padding:7px 12px;background:#132739;color:#d8f2ff;border:1px solid #76a1bb;border-radius:6px}
+@media(pointer:coarse){#trainingShop{top:124px;padding:4px 8px;font-size:.73rem}}

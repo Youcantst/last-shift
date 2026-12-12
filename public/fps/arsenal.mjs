@@ -12,7 +12,7 @@ export const groups=families.map(([family,label])=>({family,label}));
 export const weapons=Object.fromEntries(families.flatMap(([family,,rows])=>rows.map(([id,price,damage,interval,magazine,length,reload],variant)=>{
  const handgun=family==='hg',shotgun=family==='sg',sniper=family==='sr';
  return [id,{id,price,damage,interval,magazine,length,reload:reload*1000,family,variant,magnified:family==='ar'&&[1,6,11].includes(variant),recoil:recoilBase[family]*(.82+damage/170+interval/4300),pellets:shotgun?9:1,
-   range:shotgun?30:handgun?70:sniper?160:95,speed:shotgun?82:sniper?205:handgun?94:family==='smg'?106:144,
+   range:shotgun?30:handgun?70:sniper?160:95,speed:shotgun?95:sniper?236:handgun?108:family==='smg'?122:166,
    spread:shotgun?.082:sniper?.004:family==='smg'?.024:.012,auto:id===starter||family==='ar'||family==='smg'||shotgun&&variant===4}];
 })));
 

@@ -1,3 +1,4 @@
+import {throwSpeed,throwVelocity,stepThrow} from './public/fps/throw-motion.mjs';
 import {randomBytes} from 'node:crypto';
 import {maps,arenaFor,trainingMap,move,unstuck,slideDuration,slideSpeed,movementSpeed,heightStep,sampleGround,solidAt,spawn,respawnLocation,obstacle,direction,rayBox} from './public/fps/arena.mjs';
 import {weapons,starter,medPrice} from './public/fps/arsenal.mjs';
@@ -33,7 +34,7 @@ export function attachFps(io){
  }
  function meleeStrike(match,p,w,now,special){
    const origin=center(p),vector=direction(p.yaw,p.pitch);
-   effect(match,special?'special':'slash',origin,{vector,color:w.color});
+   effect(match,special?'special':'slash',origin,{vector,color:w.color,player:p.id});
    if(!special){
      projectile(match,p,{...w,speed:55},origin,vector);return;
    }
@@ -64,11 +65,11 @@ export function attachFps(io){
      p.pullUntil=now+1550;
      effect(match,'grapple',point,{end:p.pull});
    }else if(p.gadget==='glider'){
-     p.vy=13;p.gliding=true;p.gliderUntil=now+9000;p.crouch=false;p.slide=0;
-     effect(match,'glider',point);
+     p.vy=34;p.gliderLift=true;p.gliderLanding=true;p.crouch=false;p.slide=0;
+     effect(match,'lift',point,{player:p.id});
    }else{
-     const speed=9+limit(Number(data.charge)||0,0,1)*12;
-     match.throws.push({owner:p,kind:p.gadget,point,velocity:vector.map((n,i)=>n*speed+(i===1?2:0)),at:now});
+     const speed=throwSpeed(data.charge);
+     match.throws.push({owner:p,kind:p.gadget,point,velocity:throwVelocity(vector,speed),at:now});
      effect(match,'throw',point,{vector,speed,gear:p.gadget});
    }
    p.gadgetUntil=now+gadgetCooldown;
@@ -100,11 +101,9 @@ export function attachFps(io){
        if(now<g.landAt)return true;
        resolveThrow(match,arena,g,now);return false;
      }
-     g.velocity[1]-=15*dt;
-     const speed=Math.hypot(...g.velocity),vector=g.velocity.map(n=>n/speed),distance=obstacle(arena,g.point,vector);
-     g.point=g.point.map((n,i)=>n+vector[i]*Math.max(0,Math.min(distance-.035,speed*dt)));
+     const landed=stepThrow(arena,g.point,g.velocity,dt);
      if(now-g.at>5000)return false;
-     if(distance>speed*dt)return true;
+     if(!landed)return true;
      g.landAt=now+(g.kind==='shock'?300:0);
      return true;
    });
@@ -133,7 +132,7 @@ export function attachFps(io){
    match.phase=first?'warmup':'buy';match.until=now+(first?warmupTime:buyTime);match.started=0;
    match.bullets.length=0;match.throws.length=0;match.kills={A:0,B:0};match.winner=null;match.round++;
    for(const p of roster(match).filter(p=>p.team)){
-     Object.assign(p,spawn(p.team,p.index),{hp:100,shield:100,overShield:maxOverShield,overShieldAt:0,revealUntil:0,spawnTagUntil:0,stationaryAt:null,relocatedAt:0,respawn:0,lastShot:0,reload:0,heal:0,shopClosed:first,crouch:false,slide:0,slideAfter:0,input:{x:0,z:0},inputAt:0,guardAt:0,guardDamage:0,gliding:false,gliderLanding:false,pull:null,impulse:null,doubleUsed:false});
+     Object.assign(p,spawn(p.team,p.index),{hp:100,shield:100,overShield:maxOverShield,overShieldAt:0,revealUntil:0,spawnTagUntil:0,stationaryAt:null,relocatedAt:0,respawn:0,lastShot:0,reload:0,heal:0,shopClosed:first,crouch:false,slide:0,slideAfter:0,input:{x:0,z:0},inputAt:0,guardAt:0,guardDamage:0,gliding:false,gliderLift:false,gliderLanding:false,pull:null,impulse:null,doubleUsed:false});
      for(const weapon of p.inventory)p.ammo[weapon]=weapons[weapon].magazine;
    }
  }
@@ -203,7 +202,7 @@ export function attachFps(io){
          b.owner.cash+=150;match.kills[b.team]++;
          b.owner.socket?.emit('fpsElimination',{player:hit.name,defeated:false});
          hit.socket?.emit('fpsElimination',{player:b.owner.name,defeated:true});
-         hit.heal=hit.reload=hit.guardAt=0;hit.gliding=false;
+         hit.heal=hit.reload=hit.guardAt=0;hit.gliding=hit.gliderLift=hit.gliderLanding=false;
          hit.respawn=now+(hit.target?1500:match.duel?duelRespawn:Math.round(4000+11000*limit((now-match.started)/match.duration,0,1)));
        }
      }
@@ -218,7 +217,7 @@ export function attachFps(io){
  }
  function state(match,p,now){
    return {id:match.id,map:match.map,training:match.training===true,phase:match.phase,duel:match.duel,round:match.round,forfeit:match.forfeit,now,until:match.until,score:match.score,kills:match.kills,winner:match.winner,finished:match.finished,
-     players:roster(match).filter(q=>(q.socket||q.target)&&q.team).map(q=>({id:q.id,name:q.name,team:q.team,x:q.x,y:q.y,z:q.z,yaw:q.yaw,pitch:q.pitch,hp:q.hp,shield:q.shield,overShield:q.overShield,suit:q.suit,gliding:q.gliding===true,guarding:Boolean(q.guardAt),disarmed:q.disarmedUntil>now,target:q.target===true,respawn:q.respawn,spawnTagUntil:q.spawnTagUntil||0,slide:q.slide,slideDirection:q.slide?q.slideDirection:null,crouch:q.crouch,weapon:q.slots[q.slot],healing:Boolean(q.heal),aim:q.aim===true,sprint:q.sprint===true&&now-q.inputAt<190,airborne:Math.abs(q.vy||0)>.05||q.y>sampleGround(arenaFor(match.map),q.x,q.z,q.y+.06)+.06})),
+     players:roster(match).filter(q=>(q.socket||q.target)&&q.team).map(q=>({id:q.id,name:q.name,team:q.team,x:q.x,y:q.y,z:q.z,yaw:q.yaw,pitch:q.pitch,hp:q.hp,shield:q.shield,overShield:q.overShield,suit:q.suit,gliding:q.gliding===true,lifting:q.gliderLift===true,guarding:Boolean(q.guardAt),disarmed:q.disarmedUntil>now,target:q.target===true,respawn:q.respawn,spawnTagUntil:q.spawnTagUntil||0,slide:q.slide,slideDirection:q.slide?q.slideDirection:null,crouch:q.crouch,weapon:q.slots[q.slot],healing:Boolean(q.heal),aim:q.aim===true,sprint:q.sprint===true&&now-q.inputAt<190,airborne:Math.abs(q.vy||0)>.05||q.y>sampleGround(arenaFor(match.map),q.x,q.z,q.y+.06)+.06})),
      me:{id:p.id,team:p.team,spectator:!p.team,inventory:p.inventory,relocatedAt:p.relocatedAt,canRelocate:canRelocate(match,p,now),revealUntil:match.duel&&p.hp?p.revealUntil:0,slots:p.slots,slot:p.slot,cash:p.cash,ammo:p.ammo,meds:p.meds,heal:p.heal,reload:p.reload,reloadDuration:p.reloadDuration,shopClosed:p.shopClosed,gadget:p.gadget,gadgetUntil:p.gadgetUntil,specialUntil:p.specialUntil,disarmedUntil:p.disarmedUntil}};
  }
  function close(match){
@@ -286,7 +285,7 @@ export function attachFps(io){
  }
  function relocate(match,p,arena,players,now){
    Object.assign(p,respawnLocation(arena,p,players),{
-     crouch:false,slide:0,input:{x:0,z:0},inputAt:0,stationaryAt:null,respawn:0,relocatedAt:now,
+     crouch:false,slide:0,gliding:false,gliderLift:false,gliderLanding:false,input:{x:0,z:0},inputAt:0,stationaryAt:null,respawn:0,relocatedAt:now,
      spawnTagUntil:now+5000,revealUntil:match.duel?now+3000:0
    });
  }
@@ -324,6 +323,7 @@ export function attachFps(io){
    });
    socket.on('fpsJump',()=>{
      if(!live())return;
+     if(p.gliderLift)return;
      if(p.gliding){p.gliding=false;p.vy=Math.min(p.vy,-6);return;}
      const arena=arenaFor(match.map),w=weapons[p.slots[p.slot]];
      if(Math.abs(p.vy||0)<.05){p.vy=p.slide?7.5:6.1;return;}
@@ -488,7 +488,10 @@ export function attachFps(io){
          const extra=movementGear(p,now,dt),wasAirborne=Math.abs(p.vy||0)>.05;
          if(p.gliding)p.gliderLanding=true;
          move(arena,p,(vector.x*speed+extra.x)*dt,(vector.z*speed+extra.z)*dt,fenced);heightStep(arena,p,dt);
-         if(wasAirborne&&!p.vy){
+         if(p.gliderLift&&p.vy<=.5){
+           p.gliderLift=false;p.gliding=true;p.gliderUntil=now+14000;
+           effect(match,'glider',center(p),{player:p.id});
+         }else if(wasAirborne&&!p.vy){
            if(p.gliderLanding){effect(match,'land',[p.x,p.y,p.z],{player:p.id});p.gliderLanding=p.gliding=false;}
            p.doubleUsed=p.wallKicked=false;
          }
