@@ -1,3 +1,4 @@
+import {meleeWeapons} from './gear.mjs';
 // Position and Euler rotation of the gripping hand and weapon, in view space.
 const profiles={
  'Twin Blades':[[.25,-.22,-.46,.24,-.21,.16],[.35,-.20,-.39,.55,-.85,.55],[-.14,-.21,-.63,-.05,1.12,-.45],285],
@@ -15,11 +16,19 @@ const guard=[.075,-.21,-.48,.39,.47,-1.11];
 const smooth=t=>{const a=Math.max(0,Math.min(1,t));return a*a*(3-2*a);};
 const blend=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t);
 export function meleePose(id,elapsed,special,blocking,draw,combo=0){
- const [idle,start,finish,duration]=profiles[id]||profiles.Prism;
- const sweeping=id!=='Pike'&&id!=='Volta';
+ const w=meleeWeapons[id],form=forms[w?.model];
+ let [idle,start,finish,duration]=profiles[id]||profiles.Prism;
+ if(form){
+   const [pitch,turn,roll,reach]=form;
+   idle=[.24,-.24,-.49,pitch*.41,turn*.24,roll*.49];
+   start=[.30,-.19+pitch*.11,-.38,pitch,turn,roll];
+   finish=[.24-reach*.25,-.24-pitch*.085,-.51-reach*.17,-pitch*.45,reach,roll*-.74];
+   duration=w.interval*.83;
+ }
+ const sweeping=id!=='Pike'&&id!=='Volta'&&!['trident','claw','dagger','shield'].includes(w?.model);
  const horizontal=sweeping&&combo===1&&!special, vertical=sweeping&&combo===2;
- const wind=vertical?[.22,.01,-.47,1.52,-.12,.23]:horizontal?[-.19,-.16,-.47,.31,1.14,-.52]:start;
- const cut=vertical?[.07,-.43,-.73,-.51,.15,-.12]:horizontal?[.39,-.25,-.60,-.02,-1.04,.48]:finish;
+ const wind=vertical?[.22,.01,-.47,Math.max(1.18,start[3]),-.12,-1.29]:horizontal?[-.19,-.16,-.47,start[3]*.54,1.14,-.52]:start;
+ const cut=vertical?[.07,-.43,-.73,Math.min(-.35,finish[3]),.15,-1.53]:horizontal?[.39,-.25,-.60,finish[3]*.52,-1.04,.48]:finish;
  const t=Math.max(0,elapsed/(duration*(special?1.16:1)));
  let pose;
  if(t<.25)pose=blend(idle,wind,smooth(t/.25));
@@ -29,3 +38,11 @@ export function meleePose(id,elapsed,special,blocking,draw,combo=0){
  pose[1]-=draw*.16;pose[3]-=draw*.35;
  return pose;
 }
+
+const forms={
+ curved:[.70,-.82,.56,1.28],great:[1.35,-.56,.74,.69],trident:[.38,-.22,.19,.34],
+ staff:[.64,-1.31,.64,1.12],shear:[.56,-.73,.40,1.04],hook:[1.04,-.46,.62,.71],
+ maul:[1.58,-.14,.49,.57],saw:[.43,-.95,.67,1.05],mace:[1.19,-.38,.41,.75],
+ claw:[.33,-.30,.25,.27],wing:[.73,-1.26,.83,1.39],shield:[.45,-.27,.54,.38],
+ chain:[.85,-1.40,.68,1.67],dagger:[.33,-.40,.20,.35],halberd:[1.42,-.49,.79,.68],rings:[.68,-1.05,.48,1.16]
+};

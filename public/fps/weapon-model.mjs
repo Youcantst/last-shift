@@ -1,4 +1,4 @@
-import {meleeModel} from './gear-models.mjs';
+import {meleeModel,craftedMelee} from './gear-models.mjs';
 import * as T from 'three';
 
 // Shared material textures. Fine variation avoids uniform flat highlights.
@@ -56,7 +56,7 @@ function receiver(parent,material,w,h,length,shape){
  mesh.position.z=-length;parent.add(mesh);
 }
 // Pip has its own proportions and a full moving slide. Local forward is -Z.
-function pipModel(){
+function pipModel(w){
  const root=new T.Group(),bolt=new T.Group(),mag=new T.Group(),fore=new T.Group(),shell=new T.Group();
  const slideMetal=new T.MeshStandardMaterial({color:0x848e96,metalness:.55,roughness:.47,roughnessMap:machined,bumpMap:machined,bumpScale:.0014});
  const frame=new T.MeshStandardMaterial({color:0x3d4143,roughness:.76,bumpMap:stippled,bumpScale:.002});
@@ -98,13 +98,30 @@ function pipModel(){
  const flash=new T.Mesh(new T.IcosahedronGeometry(.045,1),new T.MeshBasicMaterial({color:0xffc17d,transparent:true,opacity:.88}));
  flash.position.set(0,.026,-.257);flash.scale.z=2.1;flash.visible=false;root.add(flash);
  shell.visible=false;
+ if(w.id!=='Pip'){
+   const extended=Math.max(.76,w.length/.25);
+   bolt.scale.z=extended;muzzle.position.z*=extended;flash.position.z*=extended;
+   const finish=w.model==='wood-grip'?wood:w.variant%2?trim:dark;
+   for(const side of [-1,1]){
+     box(root,finish,side*.025,-.087,.012,.006,.063,.039);
+     if(['ported','match-pistol','compensated'].includes(w.model))for(let i=0;i<3;i++)
+       box(bolt,dark,side*.024,.046,-.182+i*.022,.004,.012,.013);
+   }
+   if(w.model==='optic-pistol'){
+     box(bolt,dark,0,.072,-.012,.039,.014,.038);
+     for(const side of [-1,1])box(bolt,trim,side*.018,.088,-.012,.006,.024,.03);
+   }
+   if(w.model==='rail-pistol'||w.model==='tall-sight')box(root,dark,0,-.023,-.156,.043,.026,.068);
+   if(w.model==='integral'||w.model==='compensated')tube(bolt,steel,0,.028,-.232,.019,.075);
+   if(['extended','heel-mag','short-stack'].includes(w.model))mag.scale.y=w.model==='extended'?1.24:.88;
+ }
  return {root,bolt,mag,fore,flash,muzzle,opticY:.066,shell,compact:false,pump:false,hand:true,action:'box',pip:true};
 }
 export function weaponModel(w,onReady){
- if(w.family==='melee')return meleeModel(w.id,onReady);
- if(w.id==='Pip')return pipModel();
+ if(w.family==='melee')return w.model?craftedMelee(w):meleeModel(w.id,onReady);
+ if(w.family==='hg'&&w.model!=='revolver'&&w.id!=='Tusk')return pipModel(w);
  const root=new T.Group(),bolt=new T.Group(),mag=new T.Group(),fore=new T.Group(),stock=new T.Group();
- const wooden=w.model==='wood-pump',double=w.model==='twin-barrel',boxFed=w.model==='box-fed';
+ const wooden=w.model==='wood-pump',double=['twin-barrel','over-under'].includes(w.model),boxFed=['box-fed','drum'].includes(w.model);
  const v=wooden?0:w.variant,hand=w.family==='hg',pump=w.family==='sg'&&!double&&!boxFed,scope=w.family==='sr',compact=w.family==='smg';
  const wBody=(hand?.051:.072)+(v%4)*.006,hBody=(pump?.080:hand?.061:.097)+(v%3)*.009;
  const receiverLength=w.length*(hand?.68:pump?.34:scope?.40:.51),barrel=w.length;
@@ -137,8 +154,9 @@ export function weaponModel(w,onReady){
  box(root,trim,0,-.043,-.071,.006,.029,.013).rotation.x=.25;
  if(double){
    for(const x of [-.018,.018]){
-     tube(barrels,dark,x,.012,-(receiverLength+barrel)*.5,.015,barrel-receiverLength);
-     ring(barrels,steel,x,.012,-barrel,.016,.003);
+     const stacked=w.model==='over-under';
+     tube(barrels,dark,stacked?0:x,.012+(stacked?x:0),-(receiverLength+barrel)*.5,.015,barrel-receiverLength);
+     ring(barrels,steel,stacked?0:x,.012+(stacked?x:0),-barrel,.016,.003);
    }
    box(barrels,wood,0,-.022,-barrel*.61,.072,.041,.23);
  }else tube(root,steel,0,.012,-(receiverLength+barrel)*.5,hand?.011:.015,barrel-receiverLength);
@@ -193,13 +211,41 @@ export function weaponModel(w,onReady){
    for(const part of mag.children)part.position.z+=receiverLength*.72+.11;
  }
  if(w.model==='helical'){
-   tube(fore,steel,0,-.044,-.19,.034,.30);
-   for(let j=0;j<12;j++)ring(fore,dark,0,-.044,-.325+j*.022,.034,.004);
    for(const part of mag.children)part.visible=false;
+   tube(mag,steel,0,-.044,-.19,.034,.30);
+   for(let j=0;j<12;j++)ring(mag,dark,0,-.044,-.325+j*.022,.034,.004);
  }
  if(w.model==='precision'){
    tube(root,steel,0,.014,-barrel*.78,.028,barrel*.39);
    for(const x of [-1,1])box(root,dark,x*.05,-.064,-barrel*.67,.016,.13,.043).rotation.z=x*.51;
+ }
+ if(w.model==='drum'){
+   for(const part of mag.children)part.visible=false;
+   const drum=tube(mag,finish,0,-.123,-receiverLength*.66,.072,.073);
+   drum.rotation.y=Math.PI/2;
+   for(const x of [-.04,.04])ring(mag,steel,x,-.123,-receiverLength*.66,.062,.008).rotation.y=Math.PI/2;
+ }else if(w.model==='woodline'){
+   box(stock,wood,0,-.026,.13,.078,.097,.24);
+   box(fore,wood,0,-.034,-receiverLength-.09,.081,.064,.28);
+ }else if(w.model==='integral'){
+   tube(fore,dark,0,.012,-barrel*.82,.027,barrel*.47);
+   for(let j=0;j<4;j++)ring(fore,steel,0,.012,-barrel*.99+j*.024,.028,.003);
+ }else if(w.model==='folding'){
+   for(const x of [-.029,.029])box(stock,trim,x,.002,.14,.012,.028,.24);
+   box(stock,grip,0,-.025,.27,.079,.12,.026);
+ }else if(w.model==='frame'||w.model==='vented'){
+   for(const x of [-wBody*.58,wBody*.58]){
+     box(fore,steel,x,.032,-barrel*.63,.018,.016,barrel*.51);
+     for(let j=0;j<5;j++){
+       const brace=box(fore,trim,x,-.003,-barrel*(.42+j*.087),.014,.056,.021);
+       brace.rotation.x=(j%2?-.75:.75);
+     }
+   }
+ }else if(['heavy','wide-optic','light-optic','marksman'].includes(w.model)){
+   const weighted=w.model==='heavy';
+   tube(fore,steel,0,.012,-barrel*.73,weighted?.033:.023,barrel*.43);
+   box(root,dark,0,.073,-receiverLength*.47,.064,.019,.18);
+   if(weighted)for(const x of [-.06,.06])box(root,steel,x,-.068,-barrel*.65,.015,.15,.029).rotation.z=x*8;
  }
  const shell=new T.Group();shell.visible=false;root.add(shell);
  tube(shell,brass,0,0,.020,.008,.016);

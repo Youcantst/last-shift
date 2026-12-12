@@ -1,3 +1,4 @@
+import {meleeAdditions} from './armory-expansion.mjs';
 export const gadgets={
  shock:{name:'ショックウェーブ',description:'長押しで狙い、放して投げる。爆風で跳べる'},
  glider:{name:'グライダー',description:'上昇して滑空。ジャンプ操作で閉じる'},
@@ -21,3 +22,9 @@ export const meleeWeapons=Object.fromEntries(profiles.map(([id,label,damage,rang
  id,label,damage,range,specialDamage,specialRange,cooldown,doubleJump,color,variant,
  family:'melee',price:150+variant*25,interval:320+variant*41,magazine:1,length:.32,reload:0,recoil:0,pellets:1,speed:30+variant*3
 }]));
+
+for(const [index,[id,label,model,ability,damage,range,specialDamage,specialRange,cooldown,color]] of meleeAdditions.entries()){
+ meleeWeapons[id]={id,label,model,ability,damage,range,specialDamage,specialRange,cooldown,color,variant:profiles.length+index,
+  doubleJump:['wing','dagger','claw','rings'].includes(model),family:'melee',price:180+index*12,
+  interval:Math.round(180+damage*4.6),magazine:1,length:range*.122,reload:0,recoil:0,pellets:1,speed:35+index%5*4};
+}

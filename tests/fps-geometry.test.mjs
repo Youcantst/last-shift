@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import {maps,move,spawn,obstacle,heightStep,solidAt,arenaBounds,sampleGround,respawnLocation} from '../public/fps/arena.mjs';
 import {weapons} from '../public/fps/arsenal.mjs';
 
-test('weapon families ship with 45 named profiles',()=>{
- const entries=Object.values(weapons).filter(w=>w.family!=='melee');
- assert.equal(entries.length,45);
- assert.deepEqual(['ar','sg','sr','hg','smg'].map(f=>entries.filter(w=>w.family===f).length),[13,10,5,8,9]);
- assert.equal(new Set(entries.map(w=>w.reload)).size,45);
+test('the armory has all 123 weapons in the requested families',()=>{
+ const entries=Object.values(weapons);
+ assert.equal(entries.length,123);
+ assert.deepEqual(['ar','sg','smg','sr','hg','melee'].map(f=>entries.filter(w=>w.family===f).length),[21,19,16,16,25,26]);
+ assert.equal(new Set(entries.map(w=>w.id)).size,123);
+ assert.ok(entries.every(w=>w.damage>0&&w.interval>0&&w.range>0));
 });
 for(const arena of maps.slice(0,2)){
  test(arena.name+' supports an upper route, a passable underside, and protected staging',()=>{
@@ -110,5 +111,21 @@ test('both spawn bridges and the new roof route are traversable on every FPS map
    const p={x:roof.x,z:roof.z-sign*(roof.d/2+length+.2),y:0,vy:0};
    for(let i=0;i<Math.ceil((length+2)*10);i++){move(arena,p,0,sign*.1);heightStep(arena,p,.02);}
    assert.ok(p.y>=roof.h-.01,arena.name+' roof access');
+ }
+});
+
+test('every added complex connects its street interior, stair, rooftop and bridge',()=>{
+ const walk=(arena,p,dx,dz,count)=>{
+   for(let i=0;i<count;i++){move(arena,p,dx,dz);heightStep(arena,p,.02);}
+ };
+ for(const arena of maps){
+   const c=arena.complex,inside={x:c.east,y:0,z:c.z-c.d/2-2,vy:0};
+   walk(arena,inside,0,.1,Math.ceil((c.d+4)*10));
+   assert.ok(inside.z>c.z+c.d/2,arena.name+' street passage');
+   const p={x:c.west,y:0,z:c.rampIn-.35,vy:0};
+   walk(arena,p,0,.1,Math.ceil((c.steps+c.d/2+.35)*10));
+   assert.ok(Math.abs(p.y-c.h)<.02,arena.name+' stairs');
+   walk(arena,p,.1,0,Math.ceil((c.east-c.west)*10));
+   assert.ok(Math.abs(p.x-c.east)<.15&&Math.abs(p.y-c.h)<.02,arena.name+' roof bridge');
  }
 });

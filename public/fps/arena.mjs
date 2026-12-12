@@ -1,3 +1,4 @@
+import {addComplex} from './arena-complexes.mjs';
 import {rayBox,direction} from '../build-lab/town.mjs';
 import {buildDistrict} from './arena-districts.mjs';
 import {arenaNames,outerDistrict} from './arena-layouts.mjs';
@@ -160,7 +161,8 @@ export const maps=arenaNames.map((name,id)=>{
    for(const z of [-7.36,7.36])block(side*54,z,12,.22,.95,2.5,'rail');
    block(side*59.8,0,.22,15,.95,2.5,'rail');
  }
- return {id,name,street,solids,terrain,zones,roof};
+ const complex=addComplex(id,{block,platform,ramp,solids,terrain});
+ return {id,name,street,solids,terrain,zones,roof,complex};
 });
 export const trainingMap=maps.length;
 const rangeCover=[

@@ -1,0 +1,60 @@
+// Display name, chassis, price, damage, cycle (ms), magazine, length, reload (s).
+export const gunAdditions={
+ ar:[
+ ['Axiom','bullpup',320,31,124,30,.66,1.74],['Sequoia','woodline',260,38,188,18,.86,2.48],
+ ['Catalyst','vented',280,27,94,34,.73,1.78],['Pylon','frame',350,33,151,24,.81,2.11],
+ ['Citadel','drum',400,30,117,50,.91,2.94],['Relay','integral',380,29,134,31,.74,2.21],
+ ['Horizon','marksman',395,44,248,16,1.02,2.34],['Switchyard','folding',290,32,147,26,.70,1.65]
+ ],
+ sg:[
+ ['Lumber','wood-pump',540,14,910,6,.83,2.71],['Bellows','vented',610,12,615,7,.75,2.63],
+ ['Dovetail','twin-barrel',610,15,460,2,.58,1.59],['Tandem','over-under',680,17,650,2,.81,1.82],
+ ['Bulwark','drum',730,11,320,12,.79,3.42],['Slag','box-fed',640,12,410,8,.72,2.36],
+ ['Roadside','folding',510,12,740,5,.58,2.49],['Warden','frame',655,15,965,5,.92,2.83],
+ ['Lowtide','compact-pump',500,11,550,4,.46,1.98]
+ ],
+ smg:[
+ ['Spool','helical',310,16,80,48,.43,2.67],['Harmonic','integral',295,19,98,28,.48,1.83],
+ ['Slip','folding',235,17,89,24,.34,1.37],['Pinion','bullpup',330,20,105,32,.51,1.75],
+ ['Relay-9','vented',280,18,76,27,.40,1.56],['Hopper','drum',350,16,67,55,.47,2.89],
+ ['Wiretap','frame',320,21,118,20,.52,1.67]
+ ],
+ sr:[
+ ['Array','marksman',420,61,552,9,.91,2.12],['Longfall','precision',800,110,1560,3,1.43,3.32],
+ ['Mariner','woodline',535,84,1035,5,1.08,2.53],['Ghostline','integral',720,89,1220,6,1.26,2.86],
+ ['Bullseye','bullpup',675,91,1180,5,.99,2.73],['Coast','folding',480,70,836,6,.87,2.30],
+ ['Glassrail','vented',600,73,778,7,1.04,2.41],['Surveyor','frame',585,79,915,6,1.13,2.66],
+ ['Titan','heavy',800,112,1720,3,1.48,3.56],['Farside','wide-optic',710,98,1310,4,1.21,2.96],
+ ['Signal','light-optic',465,65,612,8,.82,1.94]
+ ],
+ hg:[
+ ['Latch-10','service',85,22,284,12,.25,1.31],['Beacon','tall-sight',95,23,309,11,.27,1.45],
+ ['Raven','ported',115,24,232,13,.29,1.48],['Ash','long-slide',145,30,393,9,.35,1.62],
+ ['Pacer','compact',65,19,199,10,.22,1.19],['Dusk','integral',135,25,303,13,.34,1.69],
+ ['Ion','optic-pistol',175,29,316,12,.30,1.72],['Caret','rail-pistol',120,24,285,14,.28,1.55],
+ ['Grain','wood-grip',155,34,487,8,.31,1.88],['Skip','short-stack',75,21,241,8,.21,1.13],
+ ['Dynamo','extended',185,21,153,22,.28,2.09],['Quartz','match-pistol',195,37,514,7,.37,2.04],
+ ['Dime','revolver',135,38,522,6,.27,1.91],['Marshal','revolver',190,48,660,6,.39,2.26],
+ ['Mote','heel-mag',95,22,331,9,.24,1.42],['Tangent','thumb-rest',180,32,445,10,.33,1.81],
+ ['Fuse','compensated',170,28,237,15,.32,1.57]
+ ]
+};
+// Geometry, normal attack, and the R-action are independently selected.
+export const meleeAdditions=[
+ ['Kukri','湾刀','curved','return',49,2.9,51,17,3100,0xffbc76],
+ ['Glacier Edge','大剣','great','slam',74,3.65,72,8,4700,0x97e0ff],
+ ['Trident','三叉槍','trident','thrust',57,4.6,58,19,4200,0x79dbd3],
+ ['Spar','伸縮棍','staff','sweep',47,4.1,45,22,3200,0xa4ea81],
+ ['Mantis','鋏刃','shear','arc',59,2.7,62,15,3100,0xa4e2eb],
+ ['Anchor','手鉤','hook','pull',52,3.4,48,13,3600,0xa5b8ca],
+ ['Aftershock','戦槌','maul','slam',84,3.2,76,9,5300,0xff9c74],
+ ['Buzz','回転刃','saw','return',56,2.8,49,21,4100,0xf2d270],
+ ['Lantern','電撃メイス','mace','burst',68,3.15,63,13,4500,0xf4b3fe],
+ ['Rake','鉤爪','claw','dash',42,2.55,53,9,2950,0x98f0c4],
+ ['Crosswind','翼刃','wing','sweep',55,3.0,49,25,3700,0x84caff],
+ ['Vanguard','盾刃','shield','burst',48,2.6,63,10,4350,0xf1c778],
+ ['Suture','分割刃','chain','pull',50,4.0,48,17,3750,0xd1affe],
+ ['Jackal','刺突短剣','dagger','dash',45,2.35,50,10,2950,0xff6887],
+ ['Halberd','斧槍','halberd','thrust',72,4.35,66,21,4900,0xf4b283],
+ ['Lens','双輪','rings','arc',54,3.2,57,25,4150,0x86e6fc]
+];

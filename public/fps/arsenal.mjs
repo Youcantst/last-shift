@@ -1,3 +1,4 @@
+import {gunAdditions} from './armory-expansion.mjs';
 import {meleeWeapons} from './gear.mjs';
 const families=[
  ['ar','アサルト',[[ 'Aster',200,29,129,30,.72,1.78],['Bastion',245,31,154,25,.80,2.05],['Kite',270,26,104,33,.62,1.6],['Rill',285,33,186,21,.83,1.92],['Talon',300,31,132,26,.71,1.83],['Verge',310,29,119,32,.68,2.08],['Mesa',325,35,189,20,.88,2.13],['Osprey',340,28,101,34,.66,1.96],['Forge',355,34,159,24,.79,2.18],['Strata',370,32,127,27,.76,1.73],['Cinder',385,37,205,19,.91,2.11],['Meridian',400,34,143,28,.84,1.88]]],
@@ -31,6 +32,20 @@ for(const [id,family,model,price,damage,interval,magazine,length,reload,pellets,
  const speed={sg:380,ar:332,smg:244,sr:472,hg:216}[family];
  weapons[id]={id,family,model,price,damage,interval,magazine,length,reload:reload*1000,pellets,range,spread,auto,variant,speed,
    recoil:recoilBase[family]*(.82+damage/170+interval/4300),magnified:model==='bullpup'};
+}
+for(const [family,rows] of Object.entries(gunAdditions)){
+ const first=Object.values(weapons).filter(w=>w.family===family).length;
+ for(const [index,[id,model,price,damage,interval,magazine,length,reload]] of rows.entries()){
+   const variant=first+index,shotgun=family==='sg',sniper=family==='sr';
+   const feed=['drum','box-fed','bullpup','helical'].includes(model),breakAction=['twin-barrel','over-under'].includes(model);
+   weapons[id]={id,family,model,price,damage,interval,magazine,length,reload:reload*1000,variant,
+     pellets:shotgun?(breakAction?10:9):1,range:shotgun?30:sniper?160:family==='hg'?70:95,
+     speed:{sg:380,sr:472,hg:216,smg:244,ar:332}[family],
+     spread:shotgun?.074+index*.002:sniper?.003+index*.00017:family==='smg'?.021+index*.001:.009+index*.00065,
+     recoil:recoilBase[family]*(.72+damage/135+length*.14+(index%3)*.09),
+     auto:['ar','smg'].includes(family)&&model!=='marksman'||shotgun&&feed,
+     magnified:['bullpup','marksman','optic-pistol'].includes(model)&&!shotgun};
+ }
 }
 Object.assign(weapons,meleeWeapons);
 groups.push({family:'melee',label:'近接'});

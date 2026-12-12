@@ -1,3 +1,4 @@
+import {jumpVelocity} from './public/fps/handling.mjs';
 import {throwSpeed,throwVelocity,stepThrow} from './public/fps/throw-motion.mjs';
 import {randomBytes} from 'node:crypto';
 import {maps,arenaFor,trainingMap,move,unstuck,slideDuration,slideSpeed,movementSpeed,heightStep,sampleGround,solidAt,spawn,respawnLocation,obstacle,direction,rayBox} from './public/fps/arena.mjs';
@@ -38,7 +39,7 @@ export function attachFps(io){
    if(!special)Object.assign(p,{combo,comboAt:now,comboWeapon:w.id});
    effect(match,special?'special':'slash',origin,{vector,color:w.color,player:p.id,combo});
    if(!special){
-     projectile(match,p,{...w,speed:55},origin,vector);return;
+     projectile(match,p,{...w,speed:55},origin,vector,w.range,w.damage,{melee:true});return;
    }
    if([0,1,4,6].includes(w.variant)){
      const spread=w.variant===4?.33:.14;
@@ -61,23 +62,24 @@ export function attachFps(io){
  function meleeAction(match,p,w,now){
    if(w.id==='Volta'){meleeStrike(match,p,w,now,true);return;}
    const origin=center(p),vector=direction(p.yaw,p.pitch);
-   if(['Crescent','Twin Blades','Orbit'].includes(w.id)){
+   if(w.ability==='return'||['Crescent','Twin Blades','Orbit'].includes(w.id)){
      const range=Math.min(w.specialRange,obstacle(arenaFor(match.map),origin,vector));
      effect(match,'boomerang',origin,{vector,range,color:w.color,player:p.id,weapon:w.id});
      if(range>.04)projectile(match,p,w,origin,vector,range,w.specialDamage,{returns:true,silent:true,pellets:0});
-   }else if(w.id==='Atlas'){
+   }else if(w.id==='Atlas'||w.ability==='slam'||w.ability==='burst'){
      effect(match,'ground-slam',[p.x,p.y,p.z],{vector,color:w.color,player:p.id});
      for(const target of roster(match)){
        if(!active(target)||target.team===p.team)continue;
        const aim=[target.x-p.x,target.y+1-origin[1],target.z-p.z],d=Math.hypot(...aim);
-       if(d>.05&&d<6)projectile(match,p,w,origin,aim.map(n=>n/d),d+.1,w.specialDamage,{silent:true,pellets:0,targetId:target.id});
+       if(d>.05&&d<(w.ability==='burst'?8:6))projectile(match,p,w,origin,aim.map(n=>n/d),d+.1,w.specialDamage,{silent:true,pellets:0,targetId:target.id});
      }
-   }else if(w.id==='Pike'){
+   }else if(w.id==='Pike'||w.ability==='thrust'||w.ability==='dash'||w.ability==='pull'){
      effect(match,'special',origin,{vector,color:w.color,player:p.id});
-     projectile(match,p,{...w,speed:71},origin,vector,w.specialRange,w.specialDamage);
-   }else if(w.id==='Thread'||w.id==='Ember'){
+     if(w.ability==='dash')p.impulse={x:vector[0]*13,z:vector[2]*13};
+     projectile(match,p,{...w,speed:71},origin,vector,w.specialRange,w.specialDamage,{pullTarget:w.ability==='pull'});
+   }else if(w.ability==='arc'||w.ability==='sweep'||w.id==='Thread'||w.id==='Ember'){
      effect(match,'sweep',origin,{vector,color:w.color,player:p.id});
-     for(const a of [-.35,0,.35])projectile(match,p,w,origin,direction(p.yaw+a,p.pitch),w.specialRange,Math.ceil(w.specialDamage/2));
+     for(const a of w.ability==='arc'?[-.14,0,.14]:[-.35,0,.35])projectile(match,p,w,origin,direction(p.yaw+a,p.pitch),w.specialRange,Math.ceil(w.specialDamage/2));
    }else meleeStrike(match,p,w,now,true);
  }
  function targets(match,now){
@@ -216,6 +218,10 @@ export function attachFps(io){
          if(b.shot&&!--b.shot.pending)showPelletTotals(b.shot);
          return false;
        }
+       if(b.pullTarget&&!hit.target){
+         const dx=b.owner.x-hit.x,dz=b.owner.z-hit.z,n=Math.hypot(dx,dz)||1;
+         hit.impulse={x:dx/n*10,z:dz/n*10};
+       }
        const overAbsorbed=Math.min(hit.overShield,damage);
        hit.overShield-=overAbsorbed;
        hit.overShieldAt=now+overShieldDelay;
@@ -226,6 +232,7 @@ export function attachFps(io){
        if(hit.heal)hit.heal=now+5000;
        hit.stationaryAt=null;
        hit.socket?.emit('fpsImpact');
+       if(b.melee)effect(match,'melee-hit',end);
        const shieldDamage=overAbsorbed+absorbed,dealt=shieldDamage+healthDamage;
        if(b.shot){
          const total=b.shot.hits.get(hit.id);
@@ -369,7 +376,7 @@ export function attachFps(io){
      if(p.gliderLift)return;
      if(p.gliding){p.gliding=false;p.vy=Math.min(p.vy,-6);return;}
      const arena=arenaFor(match.map),w=weapons[p.slots[p.slot]];
-     if(Math.abs(p.vy||0)<.05){p.vy=p.slide?7.5:6.1;return;}
+     if(Math.abs(p.vy||0)<.05){p.vy=p.slide?8.05:jumpVelocity;return;}
      if(w?.doubleJump&&!p.doubleUsed&&Date.now()>=p.disarmedUntil){p.doubleUsed=true;p.vy=6.4;return;}
      const v=direction(p.yaw,0);
      if(!p.wallKicked&&p.vy<1&&obstacle(arena,[p.x,p.y+.8,p.z],v)<.66){
@@ -463,7 +470,7 @@ export function attachFps(io){
      if(!live()||p.reload||p.heal)return;
      const w=weapons[p.slots[p.slot]];
      if(w.family!=='melee'&&p.ammo[w.id]<w.magazine){
-       p.reloadDuration=w.family==='sg'&&!['twin-barrel','box-fed'].includes(w.model)?(w.magazine-p.ammo[w.id])*w.reload/5:w.reload;
+       p.reloadDuration=w.family==='sg'&&!['twin-barrel','over-under','box-fed','drum'].includes(w.model)?(w.magazine-p.ammo[w.id])*w.reload/5:w.reload;
        p.reload=Date.now()+p.reloadDuration;
      }
    });
