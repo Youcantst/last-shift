@@ -124,7 +124,11 @@ function startView(){
  renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;
  $('world').append(renderer.domElement);
- const orbit=skiOrbit(renderer.domElement);
+ const orbit=skiOrbit(renderer.domElement,()=>{
+   if(!state||state.phase==='waiting')return false;
+   const own=state.players.find(p=>p.id===state.self);
+   return Boolean(own&&!movie(own.run,(state.goAt-Date.now()-offset)/1000));
+ });
  renderer.shadowMap.autoUpdate=false;
  scene.add(new T.HemisphereLight(0xb9d9ff,0x84949f,1.58));
  const sun=new T.DirectionalLight(0xffe4c2,3.2);
@@ -244,7 +248,8 @@ function startView(){
        desired.set(impact.x+(showing?4.25:.38),impact.y+2.65,impact.z+(showing?4.3:5.7));
        target.copy(impact);fov=49;
      }
-     if(orbit.active){
+     if(showing&&orbit.active)orbit.reset();
+     if(orbit.active&&!showing){
        view='orbit';caption='';
        actors[meIndex].headPosition(head);
        const radius=orbit.distance*Math.cos(orbit.pitch);
@@ -296,7 +301,9 @@ function drawHud(me,age){
  $('needle').style.left=100*clamp((lip-estimate)/(lip-windowStart),0,1)+'%';
  $('round').textContent=state.maxRounds===1?'個人記録':Math.max(1,state.round)+' / 5 本';
  const distance=p.phase==='air'?Math.max(0,estimate-p.launch)*1000:p.distance;
- $('distance').textContent=p.invalid?'記録無効':meters(distance);
+ $('distance').textContent=meters(p.invalid?0:distance);
+ $('balance').hidden=!play||p.balance<.45||p.invalid||!['run','air'].includes(p.phase);
+ $('balanceFill').style.height=100*(p.balance||0)+'%';
  sound.motion(p.v,p.phase);
  $('speed').textContent=Math.round(p.v*3.6)+' km/h';
  let banner='';

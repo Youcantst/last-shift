@@ -19,7 +19,35 @@
   <button type="button" data-mode="who"><img src="/modes/who.webp" alt=""><span>Who I AM</span></button>
   <button type="button" data-mode="ski"><img src="/modes/ski.webp" alt=""><span>スキージャンプ</span></button>
   <button type="button" data-mode="duel"><img src="/modes/duel.webp" alt=""><span>デュエル</span></button>
+  <button type="button" data-mode="cups"><img src="/modes/cups.webp" alt=""><span>カップゲーム</span></button>
+  <button type="button" data-mode="oxo"><img src="/modes/oxo.webp" alt=""><span>○×ゲーム</span></button>
+  <button type="button" data-revival="minecraft"><span class="revival-cover">開発中</span><span>Minecraft</span></button>
+  <button type="button" data-revival="brainrot"><span class="revival-cover">開発中</span><span>You can’t steal a brainrot</span></button>
  </div>
+</dialog>
+<dialog id="revivalVote" class="panel dialog revival-panel">
+ <form id="revivalForm">
+  <h2 id="revivalGame"></h2>
+  <p>このゲームはどれくらい復活してほしいですか？</p>
+  <fieldset class="revival-stars"><legend class="revival-sr">希望度</legend>
+   <label><input type="radio" name="stars" value="5" required> ★5</label>
+   <label><input type="radio" name="stars" value="4"> ★4</label>
+   <label><input type="radio" name="stars" value="3"> ★3</label>
+   <label><input type="radio" name="stars" value="2"> ★2</label>
+   <label><input type="radio" name="stars" value="1"> ★1</label>
+  </fieldset>
+  <p class="revival-note">回答はロビーの一覧にプレイヤー名と一緒に表示されます。</p>
+  <p id="revivalError" role="status" hidden></p>
+  <div class="revival-actions"><button type="button" id="revivalCancel">閉じる</button><button id="revivalSend" class="primary">送信</button></div>
+ </form>
+ <section id="revivalThanks" hidden><h2 role="status">答えてくれてありがとう</h2><button id="revivalDone" type="button">閉じる</button></section>
+</dialog>
+<dialog id="revivalResults" class="panel dialog revival-panel">
+ <header class="revival-result-header"><h2>復活希望アンケート</h2><form method="dialog"><button>閉じる</button></form></header>
+ <label>ゲーム <select id="revivalFilter"><option value="minecraft">Minecraft</option><option value="brainrot">You can’t steal a brainrot</option></select></label>
+ <table><thead><tr><th>プレイヤー名</th><th>★の数</th><th>送信した時間</th></tr></thead><tbody id="revivalRows"></tbody></table>
+ <p id="revivalStatus" role="status"></p>
+ <button type="button" id="revivalAdmin" class="secondary">管理パネル</button>
 </dialog>
 <form id="nearbyChatForm" class="panel chat-compose" hidden><input id="nearbyMessage" maxlength="100" aria-label="近接チャット" placeholder="近くの人にメッセージ"><button class="primary">送信</button><button id="closeNearbyChat" class="secondary" type="button" aria-label="チャットを閉じる">閉じる</button></form>
 <main id="front" class="party-left">
@@ -45,7 +73,7 @@
  <div id="hostSettings" class="panel"><strong>ルール設定</strong><label>インポスター <select id="hostImp"><option>1</option><option>2</option></select></label></div>
  <div id="fpsMapField" class="field" hidden><label for="fpsMap">FPS マップ</label><select id="fpsMap"></select><figure class="fps-map-preview"><img id="fpsMapPreview" width="960" height="540" decoding="async" alt=""><figcaption>ゲーム内画像</figcaption></figure></div>
  <button id="lobbyModeCard" type="button" class="secondary">ゲームを選ぶ</button>
- <select id="lobbyMode" hidden aria-label="ゲームモード"><option value="shift">LAST SHIFT</option><option value="fps">FPS チーム戦</option><option value="who">Who I AM</option><option value="ski">スキージャンプ</option><option value="duel">デュエル</option></select>
+ <select id="lobbyMode" hidden aria-label="ゲームモード"><option value="shift">LAST SHIFT</option><option value="fps">FPS チーム戦</option><option value="who">Who I AM</option><option value="ski">スキージャンプ</option><option value="duel">デュエル</option><option value="cups">カップゲーム</option><option value="oxo">○×ゲーム</option></select>
  <button id="fpsTraining" class="secondary wide" type="button" hidden>ソロ訓練場</button>
  <button type="button" id="skiRank" class="secondary" hidden>スキーランキング</button>
  <button id="lobbyReady" class="primary wide">準備OK</button>

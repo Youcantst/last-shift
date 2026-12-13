@@ -1,3 +1,4 @@
+import {revivalUI} from './revival-ui.mjs';
 import {openRanking} from './ski/ranking.mjs';
 import {arenaNames} from './fps/arena-layouts.mjs';
 import {createPartyMenu} from './party-menu.mjs';
@@ -15,7 +16,8 @@ import {createScene} from './scene.mjs';
 
 const $=id=>document.getElementById(id);
 const socket=io();
-const admin=adminPanel(socket,prefs=>socket.emit('shiftAdmin',prefs),true);
+const admin=adminPanel(socket,prefs=>socket.emit('shiftAdmin',prefs),true,()=>surveyShortcut());
+const surveyShortcut=revivalUI(socket,()=>state?.phase==='lobby'&&!free&&$('fpsFrame').hidden,()=>admin.show());
 const voice=createVoice(socket,{meter:$('micMeter'),status:$('micStatus')});
 document.addEventListener('pointerdown',voice.unlock,{once:true});
 $('voiceButton').onclick=()=>{
@@ -415,7 +417,7 @@ function readyOrStart(){
  if(state?.phase!=='lobby')return;
  $('lobbyError').textContent='';
  if(state.mode==='fps'&&state.fpsActive){$('fpsLateError').textContent='';refreshFpsOptions();return;}
- act(state.spectator?'spectate':['fps','ski','duel'].includes(state.mode)?'ready':state.host===state.me.id?'start':'ready');
+ act(state.spectator?'spectate':['fps','ski','duel','cups','oxo'].includes(state.mode)?'ready':state.host===state.me.id?'start':'ready');
 }
 const fpsFrame=$('fpsFrame');
 const lobbyMusicButton=$('lobbyMusic'),lobbyMusic=new Audio('/audio/lobby.mp3');
@@ -450,6 +452,7 @@ function launchMode(path,title,{match,access,ghost}){
  if(path==='/ski/')fpsFrame.focus();
 }
 socket.on('islandLaunch',seat=>launchMode('/duel/','デュエル',seat));
+socket.on('tableLaunch',seat=>launchMode('/table/',seat.type==='cups'?'カップゲーム':'○×ゲーム',seat));
 socket.on('fpsLaunch',seat=>launchMode('/fps/','FPSチーム戦',seat));
 socket.on('whoLaunch',seat=>launchMode('/who/','Who I AM',seat));
 $('skiRank').onclick=()=>openRanking($('skiLobbyRanking'),$('skiLobbyRecords'),$('skiLobbyRankStatus'),record=>act('skiChallenge',{record}));
@@ -457,13 +460,14 @@ $('skiLobbyRankClose').onclick=()=>$('skiLobbyRanking').close();
 socket.on('skiLaunch',seat=>{if($('skiLobbyRanking').open)$('skiLobbyRanking').close();launchMode('/ski/','スキージャンプ',seat);});
 addEventListener('message',event=>{
  if(event.origin!==location.origin||event.source!==fpsFrame.contentWindow)return;
- if(!['who-return','fps-return','ski-return','duel-return'].includes(event.data?.type))return;
+ if(!['who-return','fps-return','ski-return','duel-return','table-return'].includes(event.data?.type))return;
  fpsFrame.hidden=true;fpsFrame.removeAttribute('src');syncLobbyMusic();
  if(event.data.type==='ski-return'){
    if(event.data.record)socket.emit('act',{type:'skiReturn'},()=>act('skiChallenge',{record:event.data.record}));
    else act('skiReturn');
  }
  if(event.data.type==='duel-return')act('duelReturn');
+ if(event.data.type==='table-return')act('tableReturn');
  if(event.data.type==='fps-return'){scene?.quality(localStorage.getItem('shift-quality'));act('fpsReturn');}
 });
 $('lobbyMode').onchange=()=>act('mode',{mode:$('lobbyMode').value});

@@ -29,3 +29,6 @@ header button{justify-self:end;grid-column:3}
 header{padding:8px;gap:5px}
 #score{font-size:.80rem;padding:.6em .45em}
 }
+#roundNotice{position:absolute;top:21%;left:50%;transform:translateX(-50%);background:#123544df;padding:.45em .8em;border-radius:6px;text-align:center;white-space:nowrap}
+#moveStick{pointer-events:auto;touch-action:none;display:grid;place-items:center;width:clamp(91px,19vw,113px);aspect-ratio:1;border-radius:50%;background:#112c40a0;border:2px solid #c3ecf5a0;margin:0 0 7px 7px}
+#moveStick span{width:38%;aspect-ratio:1;border-radius:50%;background:#97d5ded9;border:1px solid #ebfcff;pointer-events:none}

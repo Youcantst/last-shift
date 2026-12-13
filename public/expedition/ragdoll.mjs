@@ -52,8 +52,11 @@ export async function attachRagdoll(actor,terrain,boxes,impact={}){
    const length=axis.length(),mid=pivot.clone().lerp(end,.5);
    const q=new T.Quaternion().setFromUnitVectors(yAxis,axis.normalize()),inv=q.clone().invert();
    const original=bone.getWorldQuaternion(new T.Quaternion());
-   const rigid=sim.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(mid.x,mid.y,mid.z)
-     .setRotation(q).setCcdEnabled(true).setCanSleep(true).setLinearDamping(.42).setAngularDamping(1.25));
+   const desc=R.RigidBodyDesc.dynamic().setTranslation(mid.x,mid.y,mid.z)
+     .setRotation(q).setCcdEnabled(true).setCanSleep(true)
+     .setLinearDamping(impact.velocity?1.35:.42).setAngularDamping(impact.stable?2.6:1.25);
+   if(impact.velocity)desc.setLinvel(impact.velocity.x,impact.velocity.y,impact.velocity.z);
+   const rigid=sim.createRigidBody(desc);
    sim.createCollider(R.ColliderDesc.capsule(Math.max(.015,length*.5-radius),radius)
      .setMass(mass).setFriction(.74).setCollisionGroups(0x00020001),rigid);
    const offset=pivot.clone().sub(mid).applyQuaternion(inv),rotationOffset=inv.clone().multiply(original);
@@ -63,11 +66,18 @@ export async function attachRagdoll(actor,terrain,boxes,impact={}){
      const parentRotation=new T.Quaternion().copy(anchor.rotation()).invert();
      const anchorOffset=pivot.clone().sub(anchor.translation()).applyQuaternion(parentRotation);
      const hingeAxis=new T.Vector3(1,0,0).applyQuaternion(actor.getWorldQuaternion(new T.Quaternion()));
-     const joint=hinge
+     const joint=impact.stable&&!hinge&&['spine_02','head','hand_l','hand_r','foot_l','foot_r'].includes(name)
+       ?R.JointData.fixed(anchorOffset,parentRotation.clone().multiply(q),offset,new T.Quaternion())
+       :hinge||impact.stable
        ?R.JointData.revoluteWithAxes(anchorOffset,offset,hingeAxis.clone().applyQuaternion(parentRotation),hingeAxis.clone().applyQuaternion(inv))
        :R.JointData.spherical(anchorOffset,offset);
      const handle=sim.createImpulseJoint(joint,anchor,rigid,true);handle.setContactsEnabled(false);
-     if(hinge)handle.setLimits(hinge==='knee'?-.13:-.35,hinge==='knee'?2.35:2.55);
+     if(hinge){
+       const knee=hinge==='knee';
+       if(impact.stable)handle.setLimits(knee?-.1:-.22,knee?1.85:2.1);
+       else handle.setLimits(knee?-.13:-.35,knee?2.35:2.55);
+     }
+     else if(impact.stable&&typeof handle.setLimits==='function')handle.setLimits(-.68,.68);
    }
  }
  const torso=parts.get(impact.zone==='head'?'head':impact.zone==='leg'?'thigh_l':'spine_02').rigid;

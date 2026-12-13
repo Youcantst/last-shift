@@ -203,3 +203,15 @@ body.party-lobby #front{top:auto;bottom:clamp(14px,4vh,45px);transform:none}
 #modeList .mode-cards span{padding:9px 11px}
 @media(max-width:590px){#modeList .mode-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
 button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
+#modeList .mode-cards .revival-cover{display:grid;place-items:center;aspect-ratio:4/3;background:linear-gradient(145deg,#243d4a,#101c27);color:#a8eddf;font-weight:750;letter-spacing:.14em}
+.revival-panel{width:min(570px,94vw);max-height:86dvh;overflow:auto;box-sizing:border-box}
+.revival-stars{display:flex;flex-wrap:wrap;gap:7px;padding:0;border:0}
+.revival-stars label{display:flex;align-items:center;gap:.3em;padding:.55em .68em;border:1px solid #42677a;border-radius:8px;cursor:pointer}
+.revival-stars label:has(:checked){color:#ffd977;border-color:#ffd977;background:#493e25}
+.revival-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.revival-note{font-size:.8rem;color:#b0c5d3}
+.revival-actions,.revival-result-header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.revival-panel table{width:100%;border-collapse:collapse;margin:14px 0;font-variant-numeric:tabular-nums}
+.revival-panel td,.revival-panel th{padding:.55em .36em;border-bottom:1px solid #395866;text-align:left;overflow-wrap:anywhere}
+.revival-panel #revivalFilter{font:inherit;max-width:80%}

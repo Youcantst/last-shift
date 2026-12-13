@@ -1,3 +1,6 @@
+import {rigArm} from '../arm-ik.mjs';
+import {motion} from '../motion.mjs';
+import {touchStick} from './stick.mjs';
 import * as T from 'three';
 import {originalSuitModel} from '../original-avatar.mjs';
 import {suits,suitIndex,colors} from '../rules.mjs';
@@ -7,8 +10,8 @@ const $=id=>document.getElementById(id);
 const auth=Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
 const socket=window.io('/island-duel',{autoConnect:false});
 const keys=new Set(),actors=new Map();
-let state,offset=0,yaw=0,pitch=.24,distance=6.8,drag,activeSide,lastPhase='',exiting=false,audio;
-const canvas=$('world');
+let state,offset=0,yaw=0,pitch=.24,distance=6.8,drag,activeSide,lastPhase='',exiting=false,audio,noise,lastCount,lastScore,lastCarry;
+const canvas=$('world'),stick=touchStick($('moveStick'));
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,innerWidth/innerHeight,.07,220);
 const renderer=new T.WebGLRenderer({antialias:!matchMedia('(pointer:coarse)').matches});
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.35));renderer.setSize(innerWidth,innerHeight);
@@ -22,28 +25,55 @@ Object.assign(sun.shadow.camera,{left:-32,right:32,top:30,bottom:-30,far:100});s
 const material=(color,roughness=.72,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness});
 const concrete=material(0x778991),green=material(0x54d2a0),red=material(0xbd4b53),stone=material(0x9aa1a3),edge=material(0x293c46,.5,.33);
 const glass=new T.MeshPhysicalMaterial({color:0x83c9df,opacity:.34,transparent:true,depthWrite:false,roughness:.18});
-const water=material(0x287582,.39,.19),island=material(0x526a65),deck=material(0x95a49d),line=material(0xc0d7ce);
+const water=material(0x287582,.39,.19),island=material(0x705342),deck=material(0x547c31),line=material(0x7aa04b);
+const soil=material(0x886044),grass=material(0x6a973e),studMaterial=material(0x729740,.61);
 function box(mat,x,y,z,w,h,d,parent=scene){
  const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),mat);mesh.position.set(x,y,z);mesh.castShadow=mesh.receiveShadow=true;parent.add(mesh);return mesh;
 }
 box(water,0,-3.9,0,420,.25,420).castShadow=false;
 box(island,0,-1.92,0,bounds.x*2-1,3.6,bounds.z*2-1);
 box(deck,0,-.12,0,bounds.x*2,.24,bounds.z*2);
-for(let x=-24;x<=24;x+=4)box(line,x,.004,0,.025,.01,33).castShadow=false;
-for(let z=-16;z<=16;z+=4)box(line,0,.004,z,51,.01,.025).castShadow=false;
+const studs=new T.InstancedMesh(new T.CylinderGeometry(.125,.145,.085,9),studMaterial,52*34);
+const studMatrix=new T.Matrix4(),studColor=new T.Color();
+let studCount=0;
+for(let x=-25;x<=25;x++)for(let z=-16;z<=16;z++){
+ if(bases.some(base=>(Math.abs(x-base.x)<5.25&&z<.15&&z>-10)||(Math.abs(x-base.spawn.x)<1.75&&Math.abs(z-base.spawn.z)<1)))continue;
+ studMatrix.makeTranslation(x,.043,z);
+ studs.setMatrixAt(studCount,studMatrix);
+ studs.setColorAt(studCount++,studColor.setRGB(.73+.18*Math.cos(x*3.1+z),.90+.1*Math.sin(z*3.4),.75+.18*Math.cos(x-z)));
+}
+studs.count=studCount;studs.receiveShadow=true;scene.add(studs);
 for(const q of solids){
- box(q.kind==='glass'?glass:concrete,q.x,q.base+q.h/2,q.z,q.w,q.h,q.d);
+ box(q.kind==='glass'?glass:q.kind==='dirt'?soil:concrete,q.x,q.base+q.h/2,q.z,q.w,q.h,q.d);
+ if(q.kind==='dirt')box(grass,q.x,q.h+.08,q.z,q.w,.16,q.d);
  if(q.kind==='glass')for(const z of [-3.9,0,3.9])box(edge,q.x,q.base+q.h/2,q.z+z,.17,q.h,.10);
 }
+const baseColors=[0xbd5952,0x456b9a];
+const shellColors=[0xf39a55,0x68cbee];
+function beacon(side){
+ const root=new T.Group(),body=material(shellColors[side],.35,.24),trim=material(baseColors[side],.45,.37);
+ const pedestal=new T.Mesh(new T.CylinderGeometry(.33,.45,.25,8),trim);
+ pedestal.position.y=.125;root.add(pedestal);
+ const mast=new T.Mesh(new T.CylinderGeometry(.22,.28,1.46,8),body);
+ mast.position.y=.98;root.add(mast);
+ const crown=new T.Mesh(new T.OctahedronGeometry(.39),body);crown.scale.y=1.18;crown.position.y=1.75;root.add(crown);
+ for(const [y,r] of [[.41,.29],[1.32,.29],[1.58,.33]]){
+   const collar=new T.Mesh(new T.TorusGeometry(r,.049,8,8),trim);
+   collar.rotation.x=Math.PI/2;collar.position.y=y;root.add(collar);
+ }
+ root.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+ return root;
+}
 const statues=bases.map((base,i)=>{
+ const floor=material(baseColors[i],.82);
+ box(floor,base.x,.009,-5,9.65,.018,8.85).castShadow=false;
+ for(const x of [-4.2,4.2])box(line,base.x+x,.021,-5,.055,.012,8.1).castShadow=false;
  box(green,base.spawn.x,.025,base.spawn.z,3.3,.05,1.8);
  box(red,base.statue.x,.025,base.statue.z,1.65,.05,1.65);
- const model=originalSuitModel(suits[i],i?0xf18669:0x8eddf0);
- model.position.set(base.statue.x,.05,base.statue.z);model.rotation.y=0;scene.add(model);
- model.traverse(o=>{if(o.isMesh)o.castShadow=true;});
+ const model=beacon(i);model.position.set(base.statue.x,.05,base.statue.z);scene.add(model);
  return model;
 });
-const ring=new T.Mesh(new T.RingGeometry(medusaRange-.065,medusaRange,88),new T.MeshBasicMaterial({color:0xff3248,transparent:true,opacity:.78,side:T.DoubleSide,depthWrite:false}));
+const ring=new T.Mesh(new T.RingGeometry(medusaRange-.15,medusaRange,88),new T.MeshBasicMaterial({color:0xff3248,transparent:true,opacity:.78,side:T.DoubleSide,depthWrite:false}));
 ring.rotation.x=-Math.PI/2;ring.visible=false;scene.add(ring);
 const wood=material(0xa16a3b),grip=material(0x252e36),bronze=material(0x587751,.45,.38),gem=material(0xc5f25b,.25,.23);
 const batGeometry=new T.LatheGeometry([[.045,0],[.048,.12],[.035,.28],[.047,.57],[.075,.97],[.074,1.04],[.0,1.09]].map(([x,y])=>new T.Vector2(x,y)),18);
@@ -58,23 +88,9 @@ function equipment(root){
  }
  return {bat,glove};
 }
-const axis=new T.Vector3(0,-1,0),up=new T.Vector3(0,1,0);
+const up=new T.Vector3(0,1,0);
 const batTip=new T.Vector3(),stance=new T.Vector3();
-const right=new T.Vector3(),left=new T.Vector3(),elbow=new T.Vector3(),vector=new T.Vector3();
-function rigArm(root,bones,side,wrist){
- const upper=bones.get('upperarm_'+side),lower=bones.get('lowerarm_'+side);
- if(!upper||!lower)return;
- // All targets are in the model's local frame.
- const shoulder=upper.parent.worldToLocal(upper.getWorldPosition(new T.Vector3()));
- const target=upper.parent.worldToLocal(root.localToWorld(wrist.clone()));
- vector.copy(target).sub(shoulder);
- const length=T.MathUtils.clamp(vector.length(),.07,.59);vector.normalize();
- const bend=new T.Vector3(side==='r'?-.34:.34,-1,.16);bend.addScaledVector(vector,-bend.dot(vector)).normalize();
- const jointDistance=(length*length+.31**2-.30**2)/(2*length);
- elbow.copy(shoulder).addScaledVector(vector,jointDistance).addScaledVector(bend,Math.sqrt(Math.max(0,.31**2-jointDistance**2)));
- upper.quaternion.setFromUnitVectors(axis,elbow.clone().sub(shoulder).normalize());
- lower.quaternion.setFromUnitVectors(axis,shoulder.clone().addScaledVector(vector,length).sub(elbow).normalize().applyQuaternion(upper.quaternion.clone().invert()));
-}
+const right=new T.Vector3(),left=new T.Vector3();
 function makeActor(p){
  const root=originalSuitModel(suits[suitIndex(p.suit)],colors[p.side]);scene.add(root);
  const bones=new Map(),materials=new Set();
@@ -93,23 +109,40 @@ const ragBoxes=[
 function fall(a,p){
  clearFall(a);
  const root=originalSuitModel(suits[suitIndex(p.suit)],colors[p.side]);
- root.position.copy(a.root.position);root.quaternion.copy(a.root.quaternion);scene.add(root);
+ root.position.copy(a.root.position);root.quaternion.copy(a.root.quaternion);root.updateMatrixWorld(true);scene.add(root);
  const body={root,physics:null};a.body=body;
  attachRagdoll(root,{height:()=>0,overVoid:()=>true},center=>ragBoxes.filter(box=>Math.abs(box.position.x-center.x)<box.size.x/2+8&&Math.abs(box.position.z-center.z)<box.size.z/2+8),{
-   zone:'body',impulse:{x:p.impact.x*5,y:3.5,z:p.impact.z*5}
+   zone:'body',stable:true,velocity:{x:p.impact.x,y:2.8,z:p.impact.z},impulse:{x:p.impact.x*.55,y:p.impact.x||p.impact.z?1.3:.1,z:p.impact.z*.55}
  }).then(physics=>{
    if(a.body!==body)physics?.dispose();else if(physics){body.physics=physics;a.root.visible=false;}
- }).catch(()=>{});
+ }).catch(error=>console.warn('Duel ragdoll could not start',error));
 }
 function voice(type){
  if(!audio)return;
- const t=audio.currentTime,n=audio.createBuffer(1,Math.floor(audio.sampleRate*.48),audio.sampleRate),samples=n.getChannelData(0);
- for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+ const t=audio.currentTime;
+ if(['count','go','score','pickup'].includes(type)){
+   const osc=audio.createOscillator(),gain=audio.createGain();
+   osc.type='triangle';osc.frequency.value={count:440,go:660,score:784,pickup:550}[type];
+   gain.gain.setValueAtTime(.12,t);gain.gain.exponentialRampToValueAtTime(.001,t+.20);
+   osc.connect(gain).connect(audio.destination);osc.start(t);osc.stop(t+.22);return;
+ }
+ if(!noise){
+   noise=audio.createBuffer(1,Math.floor(audio.sampleRate*.48),audio.sampleRate);
+   const samples=noise.getChannelData(0);
+   for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+ }
  const source=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();
- source.buffer=n;filter.type='bandpass';filter.frequency.setValueAtTime(type==='medusa'?3100:510,t);
- filter.frequency.exponentialRampToValueAtTime(type==='medusa'?920:140,t+.34);
- gain.gain.setValueAtTime(.001,t);gain.gain.exponentialRampToValueAtTime(type==='medusa'?.25:.15,t+.07);gain.gain.exponentialRampToValueAtTime(.001,t+.43);
- source.connect(filter).connect(gain).connect(audio.destination);source.start(t);
+ const profile={medusa:[2900,790,.24,.42],bat:[620,140,.14,.32],impact:[260,80,.26,.24],step:[240,108,.05,.105]}[type];
+ if(!profile)return;
+ const [high,low,volume,duration]=profile;
+ source.buffer=noise;filter.type='bandpass';filter.frequency.setValueAtTime(high,t);
+ filter.frequency.exponentialRampToValueAtTime(low,t+duration);
+ gain.gain.setValueAtTime(.001,t);gain.gain.exponentialRampToValueAtTime(volume,t+.032);gain.gain.exponentialRampToValueAtTime(.001,t+duration);
+ source.connect(filter).connect(gain).connect(audio.destination);source.start(t,Math.random()*.04);source.stop(t+duration);
+}
+function strideAngle(clip,phase,channel){
+ const f=(phase%1)*clip.frames.length,i=Math.floor(f);
+ return T.MathUtils.lerp(clip.frames[i][channel],clip.frames[(i+1)%clip.frames.length][channel],f-i);
 }
 function animate(p,a,now,dt){
  const running=state.phase==='play',down=p.fall>now,stoned=p.stone>now;
@@ -119,18 +152,23 @@ function animate(p,a,now,dt){
  if(snap)a.root.position.copy(target);else a.root.position.lerp(target,1-Math.exp(-dt*19));
  a.root.rotation.y=p.id===state.self&&running&&!down&&!stoned?yaw:p.yaw;
  a.last=p;a.phase=state.phase;
- if(down&&p.impact&&p.impact.at!==a.impact){a.impact=p.impact.at;fall(a,p);}
+ if(down&&p.impact&&p.impact.at!==a.impact){a.impact=p.impact.at;fall(a,p);voice('impact');}
  if(!down)clearFall(a);else a.body?.physics?.update(dt);
  if(stoned!==a.stone){
    a.stone=stoned;
    for(const mesh of a.materials){mesh.userData.original??=mesh.material;mesh.material=stoned?stone:mesh.userData.original;}
  }
  if(stoned)return;
- a.walk+=travel*8;
- const stride=Math.sin(a.walk)*Math.min(.55,travel*1.3);
- for(const [i,s] of ['l','r'].entries()){
-   a.bones.get('thigh_'+s).rotation.x=stride*(i?1:-1);
-   a.bones.get('calf_'+s).rotation.x=-Math.max(0,stride*(i?1:-1))*.88;
+ const clip=p.carry?motion.carry:motion.walk;
+ const previousWalk=a.walk;
+ const moving=running&&!down&&p.y<.22&&travel>.028;
+ a.weight=T.MathUtils.lerp(a.weight??0,moving?1:0,1-Math.exp(-dt*9));
+ a.walk+=dt*a.weight/clip.seconds;
+ if(p.id===state.self&&moving&&Math.floor(a.walk*2)>Math.floor(previousWalk*2))voice('step');
+ for(const [side,start] of [['r',0],['l',6]]){
+   for(const [i,bone] of ['thigh','calf','foot'].entries()){
+     a.bones.get(bone+'_'+side).rotation.x=T.MathUtils.lerp([-.065,.12,-.055][i],strideAngle(clip,a.walk,start+i),a.weight);
+   }
  }
  const age=now-p.attack;
  if(p.attack&&a.sound!==p.attack){a.sound=p.attack;if(age<250)voice(p.attackType);}
@@ -145,14 +183,14 @@ function animate(p,a,now,dt){
    right.lerp(stance.set(-.55,1.87,-.28),wind).lerp(stance.set(.28,1.03,.44),strike).lerp(stance.set(-.42,1.16,.38),recover);
    batTip.lerp(stance.set(-.5,.65,-.57),wind).lerp(stance.set(.73,-.48,.22),strike).lerp(stance.set(-.20,.96,.13),recover);
  }
- if(p.carry){right.set(-.27,1.28,.45);left.set(.27,1.28,.45);}
+ if(p.carry){right.set(-.28,1.28,.55);left.set(.28,1.28,.55);}
  rigArm(a.root,a.bones,'r',right);rigArm(a.root,a.bones,'l',left);
  a.held.bat.position.copy(right);a.held.bat.quaternion.setFromUnitVectors(up,batTip.normalize());
  a.held.glove.position.copy(right);
  a.held.bat.visible=!medusa&&!p.carry&&!down&&running;a.held.glove.visible=medusa&&!p.carry&&!down&&running;
  if(p.carry&&!a.carry){
-   a.carry=originalSuitModel(suits[1-p.side],p.side?0x8eddf0:0xf18669);a.root.add(a.carry);
-   a.carry.position.set(0,1.08,.53);a.carry.rotation.z=Math.PI/2;
+   a.carry=beacon(1-p.side);a.root.add(a.carry);
+   a.carry.position.set(0,.42,.65);
  }
  if(a.carry)a.carry.visible=p.carry;
 }
@@ -200,7 +238,7 @@ socket.on('islandState',s=>{state=s;offset=s.now-Date.now();});
 if(auth.match)socket.connect();else $('banner').textContent='ロビーから参加してください';
 setInterval(()=>{
  if(state?.phase!=='play'||!socket.connected)return;
- const f=Number(keys.has('KeyW'))-Number(keys.has('KeyS')),side=Number(keys.has('KeyD'))-Number(keys.has('KeyA'));
+ const f=Number(keys.has('KeyW'))-Number(keys.has('KeyS'))-stick.y,side=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+stick.x;
  socket.volatile.emit('islandInput',{x:Math.sin(yaw)*f-Math.cos(yaw)*side,z:Math.cos(yaw)*f+Math.sin(yaw)*side,yaw,jump:keys.has('Space'),grab:keys.has('KeyE')});
 },40);
 const aim=new T.Vector3(),wanted=new T.Vector3(),ray=new T.Raycaster(),dir=new T.Vector3(),obstacles=scene.children.filter(node=>node.isMesh&&node.position.y>0&&node!==ring);
@@ -209,7 +247,7 @@ renderer.setAnimationLoop(ts=>{
  const dt=Math.min(.05,(ts-last)/1000);last=ts;
  if(state){
    const now=Date.now()+offset,my=state.players.find(p=>p.id===state.self),other=state.players.find(p=>p.id!==state.self);
-   if(state.phase==='count'&&lastPhase!=='count'){yaw=my.yaw;activeSide=my.side;keys.clear();}
+   if(state.phase==='count'&&lastPhase!=='count'){yaw=my.yaw;activeSide=my.side;keys.clear();stick.reset();}
    lastPhase=state.phase;
    for(const p of state.players){if(!actors.has(p.id))actors.set(p.id,makeActor(p));animate(p,actors.get(p.id),now,dt);}
    const root=actors.get(my.id).root;
@@ -221,7 +259,7 @@ renderer.setAnimationLoop(ts=>{
    wanted.y=Math.max(wanted.y,.3);
    camera.position.copy(wanted);camera.lookAt(aim);
    ring.visible=state.phase==='play'&&my.weapon==='medusa'&&!my.carry&&my.stone<=now&&my.fall<=now;
-   ring.position.set(my.x,my.y+.035,my.z);
+   ring.position.set(my.x,my.y+.102,my.z);
    for(const [i,statue] of statues.entries())statue.visible=!state.players.some(p=>p.side!==i&&p.carry);
    if(ts>=hudAt){
      hudAt=ts+80;
@@ -232,6 +270,13 @@ renderer.setAnimationLoop(ts=>{
      const seconds=Math.ceil(state.timeLeft/1000),mine=activeSide??my.side;
      $('score').textContent=state.scores[mine]+'　·　'+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+'　·　'+state.scores[1-mine];
      $('banner').textContent=count?Math.max(1,Math.ceil((state.until-now)/1000)):playing&&now<state.until+570?'GO!':state.phase==='waiting'?'相手を待機中':'';
+     if(count&&$('banner').textContent!==lastCount){lastCount=$('banner').textContent;voice('count');}
+     if(playing&&lastCount&&$('banner').textContent==='GO!'){lastCount=null;voice('go');}
+     const total=state.scores[0]+state.scores[1];
+     if(lastScore!==undefined&&total>lastScore)voice('score');
+     if(my.carry&&!lastCarry)voice('pickup');
+     lastScore=total;lastCarry=my.carry;
+     $('roundNotice').hidden=!count||state.roundReason!=='timeout';
      $('voteTime').textContent='残り '+Math.max(0,Math.ceil((state.until-now)/1000))+' 秒';
      for(const [i,b] of [...document.querySelectorAll('[data-vote]')].entries()){b.querySelector('span').textContent=state.votes[i]+' 票';b.setAttribute('aria-pressed',String(b.dataset.vote===state.vote));}
      $('winner').textContent=state.winner?(state.winner===my.id?my.name:other.name)+' の勝利！':'引き分け';

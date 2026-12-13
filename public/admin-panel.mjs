@@ -1,4 +1,4 @@
-export function adminPanel(socket,onChange,withRoles=false){
+export function adminPanel(socket,onChange,withRoles=false,onShortcut){
  const modal=document.createElement('dialog');modal.className='panel dialog';document.body.append(modal);
  let unlocked=false;
  const prefs={god:false,lock:false,wall:false,ghosts:false,counter:false,escapeExecution:false};
@@ -76,15 +76,20 @@ export function adminPanel(socket,onChange,withRoles=false){
    }
    modal.append(close);
  }
+ function show(){
+   if(modal.open)return;
+   if(!unlocked)draw();
+   document.exitPointerLock?.();modal.showModal();
+ }
  addEventListener('keydown',e=>{
    if(e.code!=='F2'||e.repeat)return;
    e.preventDefault();
    if(modal.open){modal.close();return;}
-   if(!unlocked)draw();
-   document.exitPointerLock?.();modal.showModal();
+   if(onShortcut?.())return;
+   show();
  });
  socket.on('disconnect',()=>{unlocked=false;Object.assign(prefs,{god:false,lock:false,wall:false,ghosts:false,counter:false,escapeExecution:false});roles=[];nextImpostor=false;draw();});
- return {get open(){return modal.open;},sync(){if(unlocked)onChange(prefs);},setRoles(value,reserved=false){
+ return {show,get open(){return modal.open;},sync(){if(unlocked)onChange(prefs);},setRoles(value,reserved=false){
    if(JSON.stringify(value)===JSON.stringify(roles)&&reserved===nextImpostor)return;
    roles=value;nextImpostor=reserved;if(unlocked)draw();
  }};

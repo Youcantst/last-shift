@@ -21,7 +21,7 @@ export const skis=[
  {id:'aurora',name:'オーロラ',color:0xb696ff,cost:580},{id:'lime',name:'ライム',color:0xa5ef65,cost:950},
  {id:'ice',name:'アイスブルー',color:0x81aeff,cost:1450},{id:'gold',name:'ゴールド',color:0xffd058,cost:2100}
 ];
-export const newRun=()=>({z:0,x:0,y:rampY(0),v:0,vy:0,lean:0,phase:'run',distance:0,time:0,landAt:-10,done:false});
+export const newRun=()=>({z:0,x:0,y:rampY(0),v:0,vy:0,lean:0,balance:0,phase:'run',distance:0,time:0,landAt:-10,done:false});
 export function pressJump(p){
  if(p.phase==='run'&&p.z>=windowStart&&p.z<lip&&p.timing===undefined){
    p.timing=Math.exp(-((p.z-ideal)**2)/1700);
@@ -41,6 +41,16 @@ export function stepRun(p,input,dt){
  p.time+=dt;
  const steering=input.side||0,lean=input.lean||0;
  p.lean+=(lean-p.lean)*Math.min(1,5*dt);
+ if(p.phase==='run'||p.phase==='air'){
+   const pressed=lean>.88&&p.v>17;
+   p.balance=clamp(p.balance+(pressed?(p.phase==='air'?.42:.29):-.67)*dt,0,1);
+   if(p.balance>=1){
+     p.invalid=true;p.distance=0;
+     if(p.phase==='air'){p.phase='miss';return;}
+     p.phase='crash';p.crashAt=p.time;p.v=Math.min(p.v,12);
+     return;
+   }
+ }
  if(p.phase==='run'){
    p.x=clamp(p.x+steering*3.2*dt,-2.72,2.72);
    const top=40+3*p.lean;
@@ -75,7 +85,7 @@ export function stepRun(p,input,dt){
  }else if(p.phase==='miss'){
    if(flight(p,dt,26)){p.phase='crash';p.crashAt=p.time;p.v=14;}
  }else if(p.phase==='crash'){
-   p.v=Math.max(0,p.v-13*dt);p.z+=p.v*dt;p.y=snowY(p.z);
+   p.v=Math.max(0,p.v-13*dt);p.z=Math.min(p.z<=lip?lip:stadium,p.z+p.v*dt);p.y=snowY(p.z);
    if(p.time-p.crashAt>2.6)p.done=true;
  }
 }

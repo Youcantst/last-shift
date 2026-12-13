@@ -21,7 +21,7 @@ function falling(R,frame,bones,position,speed){
  const world=new R.World({x:0,y:-16,z:0});world.timestep=1/90;
  const z=-position.z,vertices=[],indices=[];
  for(let i=0;i<=55;i++){
-   const along=z-6+i,y=landingY(along);
+   const along=z-6+i,y=snowY(along);
    vertices.push(-30,y,-along,30,y,-along);
    if(i){const j=(i-1)*2;indices.push(j,j+1,j+2,j+1,j+3,j+2);}
  }

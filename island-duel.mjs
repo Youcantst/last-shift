@@ -13,9 +13,9 @@ export function attachIslandDuel(io){
    m.phase='vote';m.until=now+10000;m.scores=[0,0];m.timeLeft=180000;m.winner=null;
    for(const [i,p] of m.players.entries())Object.assign(p,{vote:null,replay:false,x:i?2:-2,y:0,z:10,yaw:Math.PI,carry:false,stone:0,fall:0,input:readyInput()});
  }
- function countdown(m,now){
-   m.phase='count';m.until=now+3000;
-   for(const p of m.players)Object.assign(p,bases[p.side].spawn,{y:0,vy:0,kx:0,kz:0,carry:false,grabAt:0,
+ function countdown(m,now,reason='start'){
+   m.phase='count';m.until=now+3000;m.timeLeft=180000;m.roundReason=reason;
+   for(const p of m.players)Object.assign(p,bases[p.side].spawn,{y:0,vy:0,kx:0,kz:0,carry:false,grabAt:0,jumpHeld:false,
      attack:0,attackType:null,hitAt:0,stone:0,fall:0,impact:null,weapon:'bat',input:readyInput()});
  }
  function result(m,now){
@@ -39,9 +39,9 @@ export function attachIslandDuel(io){
      q.carry=false;q.grabAt=0;q.stone=now+1000;q.fall=0;q.kx=q.kz=0;q.hitAt=0;
    }else{
      if(dist>2.7||((q.x-p.x)*Math.sin(p.yaw)+(q.z-p.z)*Math.cos(p.yaw))<dist*.48)return;
-     const direction=Math.max(.01,dist);
-     stun(q,now,2,(q.x-p.x)/direction*6,(q.z-p.z)/direction*6);
-     q.vy=Math.max(q.vy,2);
+     const dx=dist>.06?(q.x-p.x)/dist:Math.sin(p.yaw),dz=dist>.06?(q.z-p.z)/dist:Math.cos(p.yaw);
+     stun(q,now,2,dx*10.5,dz*10.5);
+     q.vy=Math.max(q.vy,3.3);
    }
  }
  function step(p,q,m,now){
@@ -53,11 +53,12 @@ export function attachIslandDuel(io){
    const length=Math.hypot(input.x,input.z),speed=p.carry?3.92:5.6;
    const scale=down?0:speed/Math.max(length,1);
    move(p,(input.x*scale+p.kx)*dt,(input.z*scale+p.kz)*dt);
-   if(p.vy===0&&p.y-floorAt(p.x,p.z,p.y+.04)<.07&&input.jump&&!down)p.vy=5.15;
-   p.vy-=13*dt;
+   if(p.vy===0&&p.y-floorAt(p.x,p.z,p.y+.04)<.07&&input.jump&&!p.jumpHeld&&!down)p.vy=7.7;
+   p.jumpHeld=input.jump;
+   p.vy-=(p.vy>0?18:27)*dt;
    const y=p.y+p.vy*dt,ground=floorAt(p.x,p.z,p.y+.04);
    if(p.vy<=0&&y<=ground){p.y=ground;p.vy=0;}else p.y=y;
-   p.kx*=.945;p.kz*=.945;
+   p.kx*=.966;p.kz*=.966;
    if(down)return;
    const statue=bases[q.side].statue;
    if(!p.carry&&input.grab&&p.y<1&&distance(p,statue)<1.65&&clearPath(p,{...statue,y:0})){
@@ -67,7 +68,7 @@ export function attachIslandDuel(io){
    const home=bases[p.side];
    if(p.carry&&p.y<1&&Math.abs(p.x-home.x)<4.6&&p.z>=-8.9&&p.z<=-.4){
      m.scores[p.side]++;
-     if(m.scores[p.side]>=2)result(m,now);else countdown(m,now);
+     if(m.scores[p.side]>=2)result(m,now);else countdown(m,now,'score');
    }
  }
  io.on('connection',socket=>{
@@ -119,7 +120,7 @@ export function attachIslandDuel(io){
      if(m.phase==='count'&&now>=m.until){m.phase='play';m.lastTick=now;}
      if(m.phase==='play'){
        m.timeLeft=Math.max(0,m.timeLeft-(now-m.lastTick));m.lastTick=now;
-       if(!m.timeLeft)result(m,now);
+       if(!m.timeLeft)countdown(m,now,'timeout');
        else{
          const [a,b]=m.players;step(a,b,m,now);if(m.phase==='play')step(b,a,m,now);
        }
@@ -128,7 +129,7 @@ export function attachIslandDuel(io){
      if(now-m.sent<45)continue;
      m.sent=now;
      const players=m.players.map(view),votes=['bat','both'].map(type=>m.players.filter(p=>p.vote===type).length);
-     for(const p of m.players)p.socket?.volatile.emit('islandState',{now,phase:m.phase,until:m.until,timeLeft:m.timeLeft,
+     for(const p of m.players)p.socket?.volatile.emit('islandState',{now,phase:m.phase,until:m.until,timeLeft:m.timeLeft,roundReason:m.roundReason,
        scores:m.scores,loadout:m.loadout,votes,winner:m.winner,players,self:p.id,vote:p.vote,medusaAt:p.medusaAt,replay:p.replay});
    }
  },25);

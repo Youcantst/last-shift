@@ -20,7 +20,7 @@ function replay(launch,lean=.65){
 }
 
 test('alpine ski keeps the takeoff window near three seconds at sustained speeds',()=>{
- for(const lean of [-1,0,1]){
+ for(const lean of [-1,0,.85]){
    const {ends,begins,peak}=replay(Infinity,lean);
    assert.ok(ends-begins>=2.65&&ends-begins<=3.25);
    assert.ok(peak>=36);
@@ -53,4 +53,19 @@ test('missing the lip produces an invalid hop, crash, and no distance',()=>{
  assert.equal(run.landed,undefined);
  assert.equal(run.distance,0);
  assert.equal(run.done,true);
+});
+
+
+test('sustained full forward lean fills the warning and invalidates the run',()=>{
+ const p=newRun();
+ let warning=false;
+ for(let i=0;i<1200&&!p.done;i++){
+   stepRun(p,{lean:1},.025);
+   warning||=p.balance>.45&&p.balance<1;
+ }
+ assert.equal(warning,true);
+ assert.equal(p.phase,'crash');
+ assert.equal(p.invalid,true);
+ assert.equal(p.distance,0);
+ assert.equal(p.done,true);
 });
