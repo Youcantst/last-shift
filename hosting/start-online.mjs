@@ -67,7 +67,7 @@ function launch(command, args, options) {
   return {child, result};
 }
 
-async function publicLink(tunnel, pattern, local, server, {timeoutMs = 45000, keepRegistered = false} = {}) {
+async function publicLink(tunnel, pattern, local, server, {timeoutMs = 45000, registrationMessage = ''} = {}) {
   let buffered = '';
   let reportedUrl = '';
   let registered = false;
@@ -82,7 +82,7 @@ async function publicLink(tunnel, pattern, local, server, {timeoutMs = 45000, ke
       reportedUrl = match[0];
       candidate(reportedUrl);
     }
-    registered ||= buffered.includes('Registered tunnel connection');
+    registered ||= Boolean(registrationMessage && buffered.includes(registrationMessage));
   }
   tunnel.child.stdout.on('data', log);
   tunnel.child.stderr.on('data', log);
@@ -130,11 +130,10 @@ async function publicLink(tunnel, pattern, local, server, {timeoutMs = 45000, ke
     && server.child.exitCode === null && server.child.signalCode === null;
   validation.abort();
   if (!result.url) {
-    if (keepRegistered && !stopping && stillRunning && registered && reportedUrl) {
+    if (!stopping && stillRunning && registered && reportedUrl) {
       return {pendingUrl:reportedUrl, lastStatus, exited};
     }
     tunnel.child.kill();
-    if (keepRegistered && /429\b/.test(buffered)) return {error:'Cloudflare returned HTTP 429.'};
   }
   return {...result, exited};
 }
@@ -167,7 +166,7 @@ try {
     const executable = await cloudflared();
     result = await publicLink(
       launch(executable, ['tunnel', '--url', local, '--no-autoupdate'], options),
-      /https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/i, local, server, {keepRegistered:true}
+      /https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/i, local, server, {registrationMessage:'Registered tunnel connection'}
     );
   } catch (error) {
     result = {error:error.message};
@@ -181,7 +180,7 @@ try {
         '-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=3',
         '-R', '80:' + loopback + ':' + port, 'nokey@localhost.run'
       ], options),
-      /https:\/\/[a-z0-9-]+\.lhr\.life\b/i, local, server, {timeoutMs:25000}
+      /https:\/\/[a-z0-9-]+\.(?:app\.)?lhr\.life(?![\w.-])/i, local, server, {timeoutMs:45000, registrationMessage:'tunneled with tls termination'}
     );
   }
   if (!result.url && !result.pendingUrl && !stopping) {
@@ -203,7 +202,7 @@ try {
     else {
       const status = result.lastStatus ? ' (last HTTP status ' + result.lastStatus + ')' : '';
       console.log('\nPublic URL (automatic check did not pass' + status + '): ' + result.pendingUrl);
-      console.log('The Cloudflare tunnel is still running. Open the link on mobile data and check that the lobby loads before sharing.');
+      console.log('The tunnel is still running. Open the link on mobile data and check that the lobby loads before sharing.');
     }
     const disconnected = await result.exited;
     if (!stopping) throw new Error(disconnected.error + '. Restart to get a new public link.');
