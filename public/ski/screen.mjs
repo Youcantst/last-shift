@@ -1,3 +1,4 @@
+import {holdButton} from '../hold-button.mjs';
 import {replayPose} from './replay.mjs';
 import * as T from 'three';
 import {buildVenue} from './venue.mjs';
@@ -22,11 +23,18 @@ function movie(p,until){
  if(state.phase==='play'&&['runout','cheer','crash'].includes(p.phase)&&!skippedFinish)return 'finish';
  return '';
 }
-function tap(){
+function currentMovie(){
+ const p=state?.players.find(item=>item.id===state.self)?.run;
+ return p?movie(p,(state.goAt-Date.now()-offset)/1000):'';
+}
+const skipHold=holdButton($('skip'),null,{onComplete:()=>{
+ if(currentMovie())tap(true);
+}});
+function tap(skip=false){
  sound.unlock();
  if(!state||document.querySelector('dialog[open]'))return;
- const p=state.players.find(item=>item.id===state.self).run;
- const showing=movie(p,(state.goAt-Date.now()-offset)/1000);
+ const showing=currentMovie();
+ if(showing&&!skip){skipHold.begin();return;}
  if(showing==='intro'){skippedIntro=true;socket.emit('skiSkipIntro');return;}
  if(showing==='finish'){skippedFinish=true;return;}
  if(state.phase==='play')socket.emit('skiJump');
@@ -54,15 +62,15 @@ document.addEventListener('keydown',e=>{
  if(e.code==='Space'&&!e.repeat)tap();
  pressed.add(e.code);
 });
-document.addEventListener('keyup',e=>pressed.delete(e.code));
+document.addEventListener('keyup',e=>{pressed.delete(e.code);if(e.code==='Space')skipHold.end();});
 window.addEventListener('blur',()=>pressed.clear());
 for(const button of document.querySelectorAll('[data-key]')){
  const key=button.dataset.key;
  button.onpointerdown=e=>{e.preventDefault();button.setPointerCapture(e.pointerId);pressed.add(key);};
  for(const type of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(type,()=>pressed.delete(key));
 }
-$('jump').onpointerdown=e=>{e.preventDefault();tap();};
-$('skip').onclick=tap;
+$('jump').onpointerdown=e=>{e.preventDefault();$('jump').setPointerCapture(e.pointerId);tap();};
+for(const type of ['pointerup','pointercancel','lostpointercapture'])$('jump').addEventListener(type,skipHold.end);
 const ranking=()=>openRanking($('ranking'),$('records'),$('rankStatus'),parent!==window?record=>exit(record):undefined);
 $('rank').onclick=$('resultRank').onclick=ranking;
 $('rankClose').onclick=()=>$('ranking').close();
@@ -277,7 +285,7 @@ function startView(){
        hudAt=now+48;
        $('shot').textContent=caption;$('shot').hidden=!caption||state.phase==='result';
        $('skip').hidden=!showing;
-       $('jump').textContent=showing?'スキップ':p.phase==='air'?'着地':'ジャンプ';
+       $('jump').textContent=showing?'長押しでスキップ':p.phase==='air'?'着地':'ジャンプ';
        document.body.classList.toggle('cinema',Boolean(caption)&&state.phase!=='result');
        drawHud(me,age);
        if(ghostRun){

@@ -212,6 +212,7 @@ fetch('/avatar-options').then(r=>r.json()).then(ids=>{
  ids.forEach(registerSuit);restoreSuit();markSuit();
 }).catch(()=>{});
 function markSuit(){
+ $('previewSuitName').textContent=suits[suitIndex(Number($('suit').value))].name;
  updatePreview();
  for(const card of $('avatarCards').children)card.setAttribute('aria-pressed',String(card.dataset.suit===suitField.value));
 }
@@ -380,7 +381,7 @@ let kickTarget;
 
 const partyMenu=createPartyMenu(socket,{
  getState:()=>state,field,selectedSuit,
- leave:()=>leave(),kick:id=>act('kick',{target:id})
+ leave:()=>leave(),kick:id=>act('kick',{target:id}),transfer:id=>act('leaderTransfer',{member:id})
 });
 $('create').onsubmit=e=>{
  e.preventDefault();
@@ -417,7 +418,7 @@ function readyOrStart(){
  if(state?.phase!=='lobby')return;
  $('lobbyError').textContent='';
  if(state.mode==='fps'&&state.fpsActive){$('fpsLateError').textContent='';refreshFpsOptions();return;}
- act(state.spectator?'spectate':['fps','ski','duel','cups','oxo'].includes(state.mode)?'ready':state.host===state.me.id?'start':'ready');
+ act(state.spectator?'spectate':['fps','ski','duel','cups','oxo','arm'].includes(state.mode)?'ready':state.host===state.me.id?'start':'ready');
 }
 const fpsFrame=$('fpsFrame');
 const lobbyMusicButton=$('lobbyMusic'),lobbyMusic=new Audio('/audio/lobby.mp3');
@@ -452,7 +453,7 @@ function launchMode(path,title,{match,access,ghost}){
  if(path==='/ski/')fpsFrame.focus();
 }
 socket.on('islandLaunch',seat=>launchMode('/duel/','デュエル',seat));
-socket.on('tableLaunch',seat=>launchMode('/table/',seat.type==='cups'?'カップゲーム':'○×ゲーム',seat));
+socket.on('tableLaunch',seat=>launchMode(seat.type==='arm'?'/arm/':'/table/',{arm:'腕相撲',cups:'カップゲーム',oxo:'○×ゲーム'}[seat.type],seat));
 socket.on('fpsLaunch',seat=>launchMode('/fps/','FPSチーム戦',seat));
 socket.on('whoLaunch',seat=>launchMode('/who/','Who I AM',seat));
 $('skiRank').onclick=()=>openRanking($('skiLobbyRanking'),$('skiLobbyRecords'),$('skiLobbyRankStatus'),record=>act('skiChallenge',{record}));
@@ -497,8 +498,14 @@ function renderLobby(){
  $('lobbyMode').value=state.mode||'shift';
  $('skiRank').hidden=state.mode!=='ski';
  $('lobbyMode').disabled=!host||state.spectator;
- $('lobbyModeCard').disabled=!host||state.spectator||state.duelActive;
- $('lobbyModeCard').textContent=$('lobbyMode').selectedOptions[0]?.textContent;
+ $('lobbyModeCard').disabled=!host||state.spectator||state.duelActive||state.tableActive;
+ const mode=$('modeList').querySelector('[data-mode="'+$('lobbyMode').value+'"]');
+ if(mode){
+   const image=$('currentModeImage');
+   const src=mode.querySelector('img').getAttribute('src');
+   if(image.getAttribute('src')!==src)image.src=src;
+   $('currentModeName').textContent=mode.querySelector('span').textContent;
+ }
  for(const card of document.querySelectorAll('[data-mode]')){card.disabled=!host||state.spectator;card.setAttribute('aria-pressed',String(card.dataset.mode===state.mode));}
  $('hostSettings').hidden=state.mode!=='shift';
  $('fpsMapField').hidden=state.mode!=='fps';
@@ -624,8 +631,8 @@ addEventListener('keydown',e=>{
    return;
  }
  if(e.repeat&&['Digit6','Digit7','KeyF','KeyN','Escape','KeyL'].includes(e.code))return;
- if(e.code==='Digit6')emoteArm=performance.now()+1100;
- if(e.code==='Digit7'&&emoteArm>performance.now()){emoteArm=0;act('emote');}
+ if(e.code==='Digit7')emoteArm=performance.now()+1100;
+ if(e.code==='Digit6'&&emoteArm>performance.now()){emoteArm=0;act('emote');}
  if(meetingPhase()){
    if(e.code==='KeyQ'&&!e.repeat)openScan();
    if(e.code==='KeyF'&&state.phase==='talk'&&point()?.alive){modal=modal==='speak'?'':'speak';render();}
@@ -906,7 +913,7 @@ function renderVote(){
    el.append(heading('投票',true),node('p',`追放には ${Math.ceil(state.eligible/2)} 票以上が必要です。`));
    if(!point().alive){el.append(node('p','観戦中'));return;}
    if(state.me.role==='seer'&&!state.me.used)el.append(button('鑑定 Q',openScan,'secondary'));
-   el.append(button('67',()=>act('emote'),'secondary'));
+   el.append(button('76',()=>act('emote'),'secondary'));
    if(state.vote){el.append(node('p','投票を受け付けました'));return;}
    for(const p of state.players.filter(q=>q.alive))el.append(button(p.name,()=>act('vote',{target:p.id}),'secondary choice'));
    el.append(button('投票しない',()=>act('vote',{target:'skip'}),'primary choice'));

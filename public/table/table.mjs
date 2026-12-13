@@ -2,6 +2,7 @@ import * as T from 'three';
 import {originalSuitModel} from '../original-avatar.mjs';
 import {suits,suitIndex} from '../rules.mjs';
 import {motion} from '../motion.mjs';
+import {holdButton} from '../hold-button.mjs';
 import {rigArm} from '../arm-ik.mjs';
 import {canPlace} from './rules.mjs';
 
@@ -95,9 +96,7 @@ function enterActor(player){
    if(node.isBone)bones.set(node.name.toLowerCase(),node);
    if(!node.isMesh)return;
    node.castShadow=true;
-   let limb=node.parent;
-   while(limb&&limb!==root&&!/^upperarm_[lr]$/i.test(limb.name))limb=limb.parent;
-   if(limb===root)bodyMeshes.push(node);
+   bodyMeshes.push(node);
  });
  const dir=home(player.side);
  root.rotation.y=dir>0?Math.PI:0;root.position.set(0,-.24,dir*1.43);
@@ -139,7 +138,22 @@ function syncPieces(){
  }
 }
 const smooth=(a,b,x)=>T.MathUtils.smoothstep(x,a,b);
+const viewArm=new T.Group();
+const sleeve=mat(0x263944),glove=mat(0x14252c);
+const armSegments=[.094,.076,.081].map((radius,i)=>{
+ const mesh=new T.Mesh(new T.CapsuleGeometry(radius,1,6,12),i===2?glove:sleeve);
+ viewArm.add(mesh);return mesh;
+});
+scene.add(viewArm);
+const armUp=new T.Vector3(0,1,0);
+function armSegment(mesh,a,b){
+ const length=a.distanceTo(b);
+ mesh.position.copy(a).lerp(b,.5);
+ mesh.quaternion.setFromUnitVectors(armUp,new T.Vector3().subVectors(b,a).normalize());
+ mesh.scale.y=length;
+}
 function animateHands(now){
+ viewArm.visible=false;
  for(const p of state.players){
    const a=avatars.get(p.side),dir=a.dir,selected=state.game==='cups'?p.selected:0;
    const thirdPerson=state.phase==='intro'||state.self!==p.side;
@@ -194,7 +208,15 @@ function animateHands(now){
      hand.y-=gripHeight;hand.x+=dir*.095;
      const release=active?smooth(state.game==='cups'?690:430,state.game==='cups'?850:550,now-moving.start):0;
      const prop=active?moving.model:preview.model;
-     prop.position.copy(hand).lerp(goal,release);
+     prop.position.copy(thirdPerson?hand:goal).lerp(goal,release);
+     if(!thirdPerson&&release<1){
+       const shoulder=new T.Vector3(dir*.53,1.31,dir*1.64);
+       const tip=new T.Vector3(goal.x+dir*.065,goal.y+gripHeight,goal.z+dir*.065);
+       const elbow=shoulder.clone().lerp(tip,.52);elbow.x+=dir*.12;elbow.y-=.065;
+       const wrist=tip.clone().lerp(elbow,.22);
+       armSegment(armSegments[0],shoulder,elbow);armSegment(armSegments[1],elbow,wrist);armSegment(armSegments[2],wrist,tip);
+       viewArm.visible=true;
+     }
 
    }else rigArm(a.root,a.bones,'r',relaxed);
    rigArm(a.root,a.bones,'l',left);
@@ -226,6 +248,41 @@ function view(now){
  if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
  camera.lookAt(cameraTarget);
 }
+const resultCard=document.createElement('div');
+resultCard.className='table-result';resultCard.hidden=true;resultCard.setAttribute('role','status');
+document.body.append(resultCard);
+let lastResult='',resultAudio;
+document.addEventListener('pointerdown',()=>{
+ resultAudio??=new AudioContext();
+ if(resultAudio.state==='suspended')resultAudio.resume();
+});
+document.addEventListener('keydown',()=>{
+ resultAudio??=new AudioContext();
+ if(resultAudio.state==='suspended')resultAudio.resume();
+});
+function showResult(s){
+ const result=s.phase==='roundResult'||s.phase==='complete';
+ resultCard.hidden=!result;
+ const key=s.round+'-'+s.phase;
+ if(!result||key===lastResult)return;
+ lastResult=key;
+ const tone=s.winner===null?'draw':s.winner===s.self?'win':'loss';
+ resultCard.dataset.tone=tone;
+ const title=document.createElement('strong'),details=document.createElement('span');
+ title.textContent={win:'勝利',loss:'敗北',draw:'引き分け'}[tone];
+ details.textContent=s.game==='cups'?'赤 '+s.score[0]+' — '+s.score[1]+' 青':'第 '+s.round+' 局';
+ resultCard.replaceChildren(title,details);
+ if(resultAudio){
+   const notes=tone==='win'?[392,523,659,784]:tone==='loss'?[392,294,196]:[392,440];
+   notes.forEach((frequency,i)=>{
+     const at=resultAudio.currentTime+i*.105,osc=resultAudio.createOscillator(),env=resultAudio.createGain();
+     osc.type='triangle';osc.frequency.value=frequency;
+     env.gain.setValueAtTime(.085,at);env.gain.exponentialRampToValueAtTime(.001,at+.26);
+     osc.connect(env).connect(resultAudio.destination);osc.start(at);osc.stop(at+.27);
+   });
+ }
+ resultCard.animate([{opacity:0,scale:'.77'},{opacity:1,scale:'1.04',offset:.45},{opacity:1,scale:'1'}],{duration:510,easing:'ease-out'});
+}
 function updateUI(){
  const my=state.players.find(p=>p.side===state.self);
  const other=state.players.find(p=>p.side!==state.self);
@@ -235,6 +292,8 @@ function updateUI(){
  $('intro').hidden=!intro;document.body.classList.toggle('intro',intro);
  $('votes').textContent=state.players.filter(p=>p.skip).length+'/2';
  $('skip').disabled=my.skip;
+ if(!intro||my.skip)introHold.end();
+ showResult(state);
  $('sizes').hidden=!cups||(!play&&state.phase!=='placing');
  for(const button of document.querySelectorAll('[data-size]')){
    const size=Number(button.dataset.size);
@@ -268,7 +327,7 @@ function chooseSize(size){
 }
 renderer.domElement.addEventListener('click',pick);
 for(const button of document.querySelectorAll('[data-size]'))button.onclick=()=>chooseSize(Number(button.dataset.size));
-$('skip').onclick=()=>socket.emit('tableSkip');
+const introHold=holdButton($('skip'),pressed=>socket.emit('tableSkipHold',pressed));
 function exit(){
  if(exiting)return;exiting=true;
  if(parent!==window)parent.postMessage({type:'table-return'},location.origin);else location.href='/';

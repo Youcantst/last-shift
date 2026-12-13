@@ -1,4 +1,4 @@
-export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick}){
+export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick,transfer}){
  const $=id=>document.getElementById(id);
  const drawer=$('onlineDrawer'),pages=$('drawerPages'),invites=new Map(),threads=new Map(),unread=new Set();
  let directory=[],target=null,page=0,open=false;
@@ -66,7 +66,7 @@ export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick})
    const rows=peers.map(p=>{
      const row=button('',()=>{target=p;drawProfile();changePage(1);},'secondary directory-row');
      const name=document.createElement('strong'),status=document.createElement('small');
-     name.textContent=p.name+(unread.has(p.id)?' ●':'');status.textContent=p.status;row.append(name,status);
+     name.textContent=p.name+(p.host?' 👑':'')+(unread.has(p.id)?' ●':'');status.textContent=p.status;row.append(name,status);
      return row;
    });
    $('onlineRows').replaceChildren(...rows);
@@ -78,7 +78,7 @@ export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick})
    const pane=$('profileContent');pane.replaceChildren();
    if(!target)return;
    const name=document.createElement('h2'),status=document.createElement('p');
-   name.textContent=target.name;status.textContent=target.status;
+   name.textContent=target.name+(target.host?' 👑':'');status.textContent=target.status;
    pane.append(name,status);
    const members=directory.filter(player=>target.party&&player.party===target.party)
      .sort((a,b)=>Number(b.host)-Number(a.host)||a.name.localeCompare(b.name,'ja'));
@@ -87,7 +87,7 @@ export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick})
      heading.textContent=`パーティーメンバー（${members.length}人）`;list.className='party-roster';
      for(const member of members){
        const item=document.createElement('li');
-       item.textContent=member.name+(member.host?' · ホスト':'')+(member.id===socket.id?' · 自分':'');
+       item.textContent=member.name+(member.host?' 👑':'')+(member.id===socket.id?' · 自分':'');
        list.append(item);
      }
      pane.append(heading,list);
@@ -101,8 +101,9 @@ export function createPartyMenu(socket,{getState,field,selectedSuit,leave,kick})
      if(!profile())return;
      unread.delete(target.id);drawMessages();changePage(2);
    }));
-   if(same&&state.me.id===state.host&&target.member){
+   if(same&&state.me.id===state.host&&target.member&&target.member!==state.me.id){
      const targetId=target.member;
+     pane.append(button('リーダーを譲る',()=>transfer(targetId)));
      pane.append(button('キック',()=>{
        if(window.confirm(target.name+'をパーティーから退出させますか？')){kick(targetId);changePage(0);}
      },'secondary party-danger'));

@@ -14,3 +14,4 @@ button,canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:no
 #balance{position:fixed;right:max(12px,env(safe-area-inset-right));top:33%;display:grid;justify-items:center;gap:6px;font-size:.69rem;color:#fafffb;text-shadow:0 1px 4px #00121b;pointer-events:none}
 .balance-track{position:relative;width:16px;height:clamp(86px,25vh,190px);border:1px solid #ecf8ff;border-radius:10px;background:#142738d9;overflow:hidden}
 .balance-track i{position:absolute;bottom:0;width:100%;background:linear-gradient(to top,#54dd7e 0%,#e6d849 56%,#fa5459 100%);background-size:100% clamp(86px,25vh,190px);background-position:bottom;transition:height .08s linear}
+#skip {background:linear-gradient(90deg,#2f8b87 0 var(--hold,0%),#163446 var(--hold,0%) 100%);touch-action:none;user-select:none;-webkit-touch-callout:none}

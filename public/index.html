@@ -20,6 +20,7 @@
   <button type="button" data-mode="ski"><img src="/modes/ski.webp" alt=""><span>スキージャンプ</span></button>
   <button type="button" data-mode="duel"><img src="/modes/duel.webp" alt=""><span>デュエル</span></button>
   <button type="button" data-mode="cups"><img src="/modes/cups.webp" alt=""><span>カップゲーム</span></button>
+  <button type="button" data-mode="arm"><img src="/modes/arm.webp" alt=""><span>腕相撲</span></button>
   <button type="button" data-mode="oxo"><img src="/modes/oxo.webp" alt=""><span>○×ゲーム</span></button>
   <button type="button" data-revival="minecraft"><span class="revival-cover">開発中</span><span>Minecraft</span></button>
   <button type="button" data-revival="brainrot"><span class="revival-cover">開発中</span><span>You can’t steal a brainrot</span></button>
@@ -62,18 +63,20 @@
 </main>
 <dialog id="skinPicker" class="panel dialog">
  <h2>スキン選択</h2>
- <label class="field">キャラクター<select id="suit"></select></label>
- <canvas id="suitPreview" aria-label="スキン試着。ドラッグまたは左右キーで回転"></canvas>
- <div id="avatarCards" class="avatarCards" aria-label="キャラクターの顔と名前"></div>
+ <select id="suit" hidden aria-label="キャラクター"></select>
+ <div class="skin-layout">
+  <div id="avatarCards" class="avatarCards" aria-label="キャラクターの顔と名前"></div>
+  <div class="skin-preview"><canvas id="suitPreview" aria-label="スキン試着。ドラッグまたは左右キーで回転"></canvas><strong id="previewSuitName"></strong></div>
+ </div>
  <form method="dialog"><button class="secondary">戻る</button></form>
 </dialog>
 <aside id="waitingBar" class="party-left" hidden>
+ <button id="lobbyModeCard" type="button" class="secondary" aria-label="現在のゲーム。押すとモードを選びます"><img id="currentModeImage" src="/modes/shift.webp" alt=""><span id="currentModeName">LAST SHIFT</span></button>
  <button id="lobbyPractice" type="button" class="secondary">フリーモード</button>
  <button id="lobbySkin" type="button" class="secondary">スキン選択</button>
  <div id="hostSettings" class="panel"><strong>ルール設定</strong><label>インポスター <select id="hostImp"><option>1</option><option>2</option></select></label></div>
  <div id="fpsMapField" class="field" hidden><label for="fpsMap">FPS マップ</label><select id="fpsMap"></select><figure class="fps-map-preview"><img id="fpsMapPreview" width="960" height="540" decoding="async" alt=""><figcaption>ゲーム内画像</figcaption></figure></div>
- <button id="lobbyModeCard" type="button" class="secondary">ゲームを選ぶ</button>
- <select id="lobbyMode" hidden aria-label="ゲームモード"><option value="shift">LAST SHIFT</option><option value="fps">FPS チーム戦</option><option value="who">Who I AM</option><option value="ski">スキージャンプ</option><option value="duel">デュエル</option><option value="cups">カップゲーム</option><option value="oxo">○×ゲーム</option></select>
+ <select id="lobbyMode" hidden aria-label="ゲームモード"><option value="shift">LAST SHIFT</option><option value="fps">FPS チーム戦</option><option value="who">Who I AM</option><option value="ski">スキージャンプ</option><option value="duel">デュエル</option><option value="cups">カップゲーム</option><option value="oxo">○×ゲーム</option><option value="arm">腕相撲</option></select>
  <button id="fpsTraining" class="secondary wide" type="button" hidden>ソロ訓練場</button>
  <button type="button" id="skiRank" class="secondary" hidden>スキーランキング</button>
  <button id="lobbyReady" class="primary wide">準備OK</button>
@@ -102,13 +105,13 @@
 <div id="partyNotices" aria-live="polite"></div>
 <div id="phaseBanner" hidden></div><div id="guide" hidden></div>
 <button id="returnMapVote" class="secondary" type="button" hidden>ステージ投票に戻る</button>
-<aside id="meetingBar" hidden><strong id="discussionClock"></strong><div id="chatlog" role="log"></div><div class="inline"><button id="speech" class="primary">発言 Y</button><button id="meetingScan" class="secondary" hidden>鑑定 Q</button><button id="meetingEmote" class="secondary" type="button">67</button><button id="skipTalk" class="secondary">スキップ</button></div></aside>
+<aside id="meetingBar" hidden><strong id="discussionClock"></strong><div id="chatlog" role="log"></div><div class="inline"><button id="speech" class="primary">発言 Y</button><button id="meetingScan" class="secondary" hidden>鑑定 Q</button><button id="meetingEmote" class="secondary" type="button">76</button><button id="skipTalk" class="secondary">スキップ</button></div></aside>
 <section id="hud" hidden><div class="status panel"><div class="role-line"><div class="eyebrow" id="role"></div><button id="toggleRole" class="secondary" type="button" aria-pressed="false" title="Hキーで切り替え">役職を隠す</button></div><div id="objective"></div><progress id="jobProgress" max="24" value="0"></progress></div>
 <div class="map panel" id="map"><div class="eyebrow">基地マップ</div><canvas id="minimap" width="180" height="180"></canvas><div id="position"></div></div>
 <div class="reticle" aria-hidden="true"></div><div class="abilities" id="abilities"></div><div id="hint" class="hint"></div><div class="keys">WASD 移動 <b>·</b> Shift 走る <b>·</b> マウス／← → 視点 <b>·</b> R 視点切り替え <b>·</b> E 操作 <b>·</b> Esc メニュー</div></section>
 <div id="touchControls" hidden>
  <div id="joystick" aria-label="移動パッド"><span id="stick"></span></div>
- <div id="touchActions"><button id="touchSprint" type="button" aria-pressed="false">ダッシュ</button><button id="touchView" type="button">三人称へ</button><button id="touchMap">マップ</button><button id="touchMenu">メニュー</button><button id="touchKill">キル</button><button id="touchDark">停電</button><button id="touchBanana">バナナ化</button><button id="touchScan">鑑定</button><button id="touchCloak">透明化</button><button id="touchEmote">67</button><button id="touchJump" type="button">ジャンプ</button><button id="touchChat" type="button">チャット</button><button id="touchUse">操作</button></div>
+ <div id="touchActions"><button id="touchSprint" type="button" aria-pressed="false">ダッシュ</button><button id="touchView" type="button">三人称へ</button><button id="touchMap">マップ</button><button id="touchMenu">メニュー</button><button id="touchKill">キル</button><button id="touchDark">停電</button><button id="touchBanana">バナナ化</button><button id="touchScan">鑑定</button><button id="touchCloak">透明化</button><button id="touchEmote">76</button><button id="touchJump" type="button">ジャンプ</button><button id="touchChat" type="button">チャット</button><button id="touchUse">操作</button></div>
 </div>
 <section id="overlay" class="center" hidden><div id="dialog" class="panel dialog"></div></section>
 <aside id="voiceHud"><button id="voiceButton" type="button" class="secondary">ボイス設定</button><meter id="micMeter" min="0" max="1" value="0" aria-label="自分のマイク音量"></meter></aside>

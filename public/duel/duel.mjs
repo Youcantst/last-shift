@@ -11,6 +11,13 @@ const auth=Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
 const socket=window.io('/island-duel',{autoConnect:false});
 const keys=new Set(),actors=new Map();
 let state,offset=0,yaw=0,pitch=.24,distance=6.8,drag,activeSide,lastPhase='',exiting=false,audio,noise,lastCount,lastScore,lastCarry;
+const lift=document.createElement('div'), theft=document.createElement('div');
+lift.className='duel-lift';lift.innerHTML='<span>持ち上げる</span><kbd>E</kbd>';lift.hidden=true;
+theft.className='duel-theft';theft.setAttribute('role','status');theft.hidden=true;
+document.body.append(lift,theft);
+let theftUntil=0;
+socket.on('islandStolen',({name})=>{theft.textContent=name+'があなたのキャラを盗んでいます！';theftUntil=performance.now()+2000;});
+const liftPoint=new T.Vector3();
 const canvas=$('world'),stick=touchStick($('moveStick'));
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,innerWidth/innerHeight,.07,220);
 const renderer=new T.WebGLRenderer({antialias:!matchMedia('(pointer:coarse)').matches});
@@ -95,11 +102,13 @@ function makeActor(p){
  const root=originalSuitModel(suits[suitIndex(p.suit)],colors[p.side]);scene.add(root);
  const bones=new Map(),materials=new Set();
  root.traverse(o=>{if(o.isBone)bones.set(o.name.toLowerCase(),o);if(o.isMesh){o.castShadow=o.receiveShadow=true;materials.add(o);}});
- return {root,bones,materials,held:equipment(root),carry:null,body:null,impact:0,walk:0,last:null,phase:null,stone:false};
+ return {root,bones,rest:[...bones.values()].map(b=>[b,b.position.clone(),b.quaternion.clone()]),materials,held:equipment(root),carry:null,body:null,impact:0,walk:0,last:null,phase:null,stone:false};
 }
 function clearFall(a){
  if(!a.body)return;
- a.body.physics?.dispose();a.body.root.removeFromParent();a.body=null;a.root.visible=true;
+ a.body.physics?.dispose();a.body=null;
+ for(const [bone,position,rotation] of a.rest){bone.position.copy(position);bone.quaternion.copy(rotation);}
+ a.root.rotation.set(0,0,0);
 }
 const identity=new T.Quaternion();
 const ragBoxes=[
@@ -108,18 +117,26 @@ const ragBoxes=[
 ];
 function fall(a,p){
  clearFall(a);
- const root=originalSuitModel(suits[suitIndex(p.suit)],colors[p.side]);
- root.position.copy(a.root.position);root.quaternion.copy(a.root.quaternion);root.updateMatrixWorld(true);scene.add(root);
+ const root=a.root;
+ root.updateMatrixWorld(true);
  const body={root,physics:null};a.body=body;
  attachRagdoll(root,{height:()=>0,overVoid:()=>true},center=>ragBoxes.filter(box=>Math.abs(box.position.x-center.x)<box.size.x/2+8&&Math.abs(box.position.z-center.z)<box.size.z/2+8),{
    zone:'body',stable:true,velocity:{x:p.impact.x,y:2.8,z:p.impact.z},impulse:{x:p.impact.x*.55,y:p.impact.x||p.impact.z?1.3:.1,z:p.impact.z*.55}
  }).then(physics=>{
-   if(a.body!==body)physics?.dispose();else if(physics){body.physics=physics;a.root.visible=false;}
+   if(a.body!==body)physics?.dispose();else if(physics)body.physics=physics;
  }).catch(error=>console.warn('Duel ragdoll could not start',error));
 }
 function voice(type){
  if(!audio)return;
  const t=audio.currentTime;
+ if(type==='batHit'){
+   const resonator=audio.createOscillator(),envelope=audio.createGain();
+   resonator.type='triangle';
+   resonator.frequency.setValueAtTime(392,t);
+   resonator.frequency.exponentialRampToValueAtTime(108,t+.13);
+   envelope.gain.setValueAtTime(.29,t);envelope.gain.exponentialRampToValueAtTime(.001,t+.22);
+   resonator.connect(envelope).connect(audio.destination);resonator.start(t);resonator.stop(t+.23);
+ }
  if(['count','go','score','pickup'].includes(type)){
    const osc=audio.createOscillator(),gain=audio.createGain();
    osc.type='triangle';osc.frequency.value={count:440,go:660,score:784,pickup:550}[type];
@@ -132,7 +149,7 @@ function voice(type){
    for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
  }
  const source=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();
- const profile={medusa:[2900,790,.24,.42],bat:[620,140,.14,.32],impact:[260,80,.26,.24],step:[240,108,.05,.105]}[type];
+ const profile={batHit:[2450,310,.45,.13],medusa:[2900,790,.24,.42],bat:[620,140,.14,.32],impact:[260,80,.26,.24],step:[240,108,.05,.105]}[type];
  if(!profile)return;
  const [high,low,volume,duration]=profile;
  source.buffer=noise;filter.type='bandpass';filter.frequency.setValueAtTime(high,t);
@@ -146,19 +163,24 @@ function strideAngle(clip,phase,channel){
 }
 function animate(p,a,now,dt){
  const running=state.phase==='play',down=p.fall>now,stoned=p.stone>now;
+ if(!down)clearFall(a);
  const target=new T.Vector3(p.x,p.y,p.z);
  const snap=a.phase!==state.phase||!a.last||a.root.position.distanceTo(target)>6;
  const travel=snap?0:a.root.position.distanceTo(target);
  if(snap)a.root.position.copy(target);else a.root.position.lerp(target,1-Math.exp(-dt*19));
  a.root.rotation.y=p.id===state.self&&running&&!down&&!stoned?yaw:p.yaw;
  a.last=p;a.phase=state.phase;
- if(down&&p.impact&&p.impact.at!==a.impact){a.impact=p.impact.at;fall(a,p);voice('impact');}
- if(!down)clearFall(a);else a.body?.physics?.update(dt);
+ if(down&&p.impact&&p.impact.at!==a.impact){a.impact=p.impact.at;fall(a,p);voice(p.impact.kind==='bat'?'batHit':'impact');}
+ if(down){
+   a.held.bat.visible=a.held.glove.visible=false;
+   if(a.body?.physics)a.body.physics.update(dt);
+   else a.root.rotation.z=Math.min(1.42,(now-(p.impact?.at??now))*.009);
+ }
  if(stoned!==a.stone){
    a.stone=stoned;
    for(const mesh of a.materials){mesh.userData.original??=mesh.material;mesh.material=stoned?stone:mesh.userData.original;}
  }
- if(stoned)return;
+ if(stoned||down)return;
  const clip=p.carry?motion.carry:motion.walk;
  const previousWalk=a.walk;
  const moving=running&&!down&&p.y<.22&&travel>.028;
@@ -258,6 +280,15 @@ renderer.setAnimationLoop(ts=>{
    if(block)wanted.copy(aim).addScaledVector(ray.ray.direction,Math.max(.65,block.distance-.27));
    wanted.y=Math.max(wanted.y,.3);
    camera.position.copy(wanted);camera.lookAt(aim);
+   camera.updateMatrixWorld();
+   const statue=bases[other.side].statue;
+   liftPoint.set(statue.x,2.08,statue.z).project(camera);
+   lift.hidden=!my.canGrab||Math.abs(liftPoint.x)>1||Math.abs(liftPoint.y)>1||liftPoint.z< -1||liftPoint.z>1;
+   if(!lift.hidden){
+     lift.style.left=(liftPoint.x+1)*50+'%';lift.style.top=(1-liftPoint.y)*50+'%';
+     lift.style.setProperty('--fill',Math.max(0,Math.min(1,my.grabAt?(now-my.grabAt)/1000:0))+'turn');
+   }
+   theft.hidden=ts>=theftUntil;
    ring.visible=state.phase==='play'&&my.weapon==='medusa'&&!my.carry&&my.stone<=now&&my.fall<=now;
    ring.position.set(my.x,my.y+.102,my.z);
    for(const [i,statue] of statues.entries())statue.visible=!state.players.some(p=>p.side!==i&&p.carry);
@@ -286,7 +317,7 @@ renderer.setAnimationLoop(ts=>{
        b.disabled=my.carry;b.setAttribute('aria-pressed',String(b.dataset.weapon===my.weapon));
        if(b.dataset.weapon==='medusa')b.textContent='2　メデューサ'+(state.medusaAt>now?' '+Math.ceil((state.medusaAt-now)/1000)+'秒':'');
      }
-     $('notice').hidden=!playing||!(my.carry||my.grabAt||my.stone>now||my.fall>now);
+     $('notice').hidden=!playing||!(my.carry||my.stone>now||my.fall>now);
      $('status').textContent=my.carry?'自分の基地へ戻れ':my.stone>now?'石化中':my.fall>now?'転倒中':'像を持ち上げる';
      $('grabbing').hidden=!my.grabAt;$('grabbing').value=my.grabAt?Math.min(1000,now-my.grabAt):0;
    }

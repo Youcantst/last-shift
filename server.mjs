@@ -74,7 +74,7 @@ function view(g,p,online,crew,now,mapTally) {
      const waiting=lobby||launchPhases.includes(g.phase)&&!p.spectator;
      const location=waiting||q.alive?q:q.bodyLocation;
      const moving=Math.hypot(q.input.x,q.input.z)>0.01;
-     return {id:q.id,name:q.name,slot:q.slot,suit:q.suit,ready:q.ready,online:q.online,x:location?.x??0,z:location?.z??0,angle:location?.angle??0,
+     return {id:q.id,name:q.name,leader:lobby&&g.host===q.id,slot:q.slot,suit:q.suit,ready:q.ready,online:q.online,x:location?.x??0,z:location?.z??0,angle:location?.angle??0,
        alive:waiting||q.alive,ventMotion:q.ventTrip?{at:q.ventTrip.at,arrived:q.ventTrip.arrived}:undefined,jumpAt:waiting||q.alive?q.jumpAt:undefined,backward:q.input.backward===true,body:q.body,death:q.death,seat:meetingPhase(g)?q.seat:undefined,emote:q.emote,cloakUntil:running(g)&&q.alive?q.cloakUntil:0,
        ally:p.role==='impostor'&&q.role==='impostor',moving:(waiting||q.alive)&&moving,sprinting:(waiting||q.alive)&&moving&&q.input.sprint===true,
        ghost:!waiting&&(p.alive===false||p.debug?.ghosts||meetingPhase(g))&&q.alive===false?{x:q.x,z:q.z,angle:q.angle,moving,sprinting:moving&&q.input.sprint===true}:undefined};
@@ -448,9 +448,16 @@ io.on('connection',socket=>{
      const msg=clean(req.text,100);
      if(msg){p.lastBubble=now;p.bubble={text:msg,until:now+5000};}
    } else if(g.phase==='lobby'){
+     if(req.type==='leaderTransfer'){
+       if(p.id!==g.host)return fail('リーダーのみ譲渡できます');
+       const next=g.players.get(req.member);
+       if(!next?.online||next.spectator||next===p)return fail('パーティーメンバーを選んでください');
+       g.host=next.id;
+       list();
+     }
      if(req.type==='mode'){
        if(p.id!==g.host)return fail('ホストのみ操作できます');
-       if(!['shift','fps','who','ski','duel','cups','oxo'].includes(req.mode))return fail('モードを選んでください');
+       if(!['shift','fps','who','ski','duel','cups','oxo','arm'].includes(req.mode))return fail('モードを選んでください');
        if(g.fpsActive||g.whoActive||g.skiActive||g.duelActive||g.tableActive)return fail('対戦中です');
        if((g.mode||'shift')!==req.mode){g.mode=req.mode;for(const q of members(g))q.ready=false;}
      }
@@ -462,7 +469,7 @@ io.on('connection',socket=>{
        if(g.fpsActive||g.whoActive||g.skiActive||g.duelActive||g.tableActive)return fail('対戦中です');
        p.ready=!p.ready;
        const squad=connected(g);
-       if(['cups','oxo'].includes(g.mode)){
+       if(['cups','oxo','arm'].includes(g.mode)){
          if(squad.length!==2){p.ready=false;return fail('このゲームは2人で開始できます');}
          if(squad.every(q=>q.ready)){
            const game=g,type=g.mode;
@@ -528,7 +535,7 @@ io.on('connection',socket=>{
      if(req.type==='settings'&&p.id===g.host){g.impostors=req.impostors===2?2:1;list();}
      if(req.type==='start'&&p.id===g.host){
        const squad=connected(g);
-       if(g.mode==='fps'||g.mode==='ski'||g.mode==='duel'||['cups','oxo'].includes(g.mode))return fail('全員が準備OKすると開始します');
+       if(g.mode==='fps'||g.mode==='ski'||g.mode==='duel'||['cups','oxo','arm'].includes(g.mode))return fail('全員が準備OKすると開始します');
        if(g.whoActive)return fail('Who I AM は対戦中です');
        if(g.mode==='who'){
          if(![2,4].includes(squad.length))return fail('Who I AM は2人（1対1）か4人（2対2）で開始できます');

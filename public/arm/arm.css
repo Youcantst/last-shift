@@ -1,0 +1,8 @@
+#count,#reaction{position:fixed;left:50%;translate:-50% 0;text-shadow:0 4px 20px #021319;pointer-events:none;font-weight:950}
+#count{top:28%;font-size:clamp(3rem,12vw,8rem);color:#e5fcff}
+#reaction{top:19%;background:#ffdc8d;color:#142034;text-shadow:none;border-radius:14px;padding:.25rem 1rem;font-size:clamp(2rem,9vw,5rem);box-shadow:0 0 30px #ffd48399}
+#reaction[hidden],#controls[hidden]{display:none}
+#controls{position:fixed;bottom:4%;left:50%;translate:-50% 0;display:grid;gap:.5rem;justify-items:center}
+#controls meter{width:min(65vw,380px);height:1.3rem;accent-color:#54e7c7}
+#controls button{min-width:47px;min-height:44px;touch-action:none;user-select:none;font-weight:900}
+#status{position:fixed;bottom:0;left:50%;translate:-50% 0;text-align:center;margin:0;color:#d7e9ee;font-size:.8rem}

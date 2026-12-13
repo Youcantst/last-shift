@@ -596,7 +596,7 @@ export function createScene(stageId=0){
    const knife=makeKnife();knife.position.set(0,-.29,.09);hand.add(knife);knife.visible=false;
    const embedded=makeKnife();embedded.position.set(.24,1.59,.02);embedded.rotation.x=Math.PI/2;suit.add(embedded);embedded.visible=false;
    const digits=limbs.map(({elbow,s})=>{
-     const n=label(s===1?'6':'7',s===1?'#3899ff':'#ff942c',true,1.65,false);
+     const n=label(s===1?'7':'6',s===1?'#3899ff':'#ff942c',true,1.65,false);
      n.material.depthTest=true;n.position.set(0,-.32,.24);n.visible=false;elbow.add(n);return n;
    });
    const energy=makeCapsule();energy.position.set(0,-.27,.075);hand.add(energy);energy.visible=false;
@@ -1065,7 +1065,7 @@ export function createScene(stageId=0){
      const victim=animated?rendered.find(p=>p.id===cut.target):null;
      for(const q of castPlayers){
        let p=scenePlayers.get(q.id);
-       if(!p||p.name!==q.name||p.style!==suitIndex(q.suit)){if(p)dispose(p);p=character(q.slot,q.name,false,q.suit);p.root.position.set(q.x,sceneHeight(q.x,q.z),q.z);p.stride=0;p.weight=0;p.run=0;if(q.isGhost)spectral(p);scenePlayers.set(q.id,p);}
+       if(!p||p.name!==(q.leader?q.name+' 👑':q.name)||p.style!==suitIndex(q.suit)){if(p)dispose(p);p=character(q.slot,q.leader?q.name+' 👑':q.name,false,q.suit);p.root.position.set(q.x,sceneHeight(q.x,q.z),q.z);p.stride=0;p.weight=0;p.run=0;if(q.isGhost)spectral(p);scenePlayers.set(q.id,p);}
        const jumpAge=(waiting||phase==='play')&&q.alive?now-(q.jumpAt||0):Infinity;
        const airborne=jumpAge>=0&&jumpAge<jumpDuration;
        const jumpClip=jumpAge<130?motion.takeoff:jumpAge<545?motion.air:motion.land;

@@ -41,8 +41,12 @@ export function attachIslandDuel(io){
      if(dist>2.7||((q.x-p.x)*Math.sin(p.yaw)+(q.z-p.z)*Math.cos(p.yaw))<dist*.48)return;
      const dx=dist>.06?(q.x-p.x)/dist:Math.sin(p.yaw),dz=dist>.06?(q.z-p.z)/dist:Math.cos(p.yaw);
      stun(q,now,2,dx*10.5,dz*10.5);
-     q.vy=Math.max(q.vy,3.3);
+     q.impact.kind='bat';q.vy=Math.max(q.vy,3.3);
    }
+ }
+ function canGrab(p,q,now){
+   const statue=bases[q.side].statue;
+   return !p.carry&&p.stone<=now&&p.fall<=now&&p.y<1&&distance(p,statue)<1.65&&clearPath(p,{...statue,y:0});
  }
  function step(p,q,m,now){
    if(p.stone&&p.stone<=now){p.stone=0;stun(p,now,3,0,0);}
@@ -60,10 +64,9 @@ export function attachIslandDuel(io){
    if(p.vy<=0&&y<=ground){p.y=ground;p.vy=0;}else p.y=y;
    p.kx*=.966;p.kz*=.966;
    if(down)return;
-   const statue=bases[q.side].statue;
-   if(!p.carry&&input.grab&&p.y<1&&distance(p,statue)<1.65&&clearPath(p,{...statue,y:0})){
+   if(input.grab&&canGrab(p,q,now)){
      p.grabAt||=now;
-     if(now-p.grabAt>=1000){p.carry=true;p.grabAt=0;p.hitAt=0;}
+     if(now-p.grabAt>=1000){p.carry=true;p.grabAt=0;p.hitAt=0;q.socket?.emit('islandStolen',{name:p.name});}
    }else p.grabAt=0;
    const home=bases[p.side];
    if(p.carry&&p.y<1&&Math.abs(p.x-home.x)<4.6&&p.z>=-8.9&&p.z<=-.4){
@@ -128,7 +131,7 @@ export function attachIslandDuel(io){
      if(m.phase==='result'&&now>=m.until){finish(m);continue;}
      if(now-m.sent<45)continue;
      m.sent=now;
-     const players=m.players.map(view),votes=['bat','both'].map(type=>m.players.filter(p=>p.vote===type).length);
+     const players=m.players.map((p,i)=>({...view(p),canGrab:m.phase==='play'&&canGrab(p,m.players[1-i],now)})),votes=['bat','both'].map(type=>m.players.filter(p=>p.vote===type).length);
      for(const p of m.players)p.socket?.volatile.emit('islandState',{now,phase:m.phase,until:m.until,timeLeft:m.timeLeft,roundReason:m.roundReason,
        scores:m.scores,loadout:m.loadout,votes,winner:m.winner,players,self:p.id,vote:p.vote,medusaAt:p.medusaAt,replay:p.replay});
    }

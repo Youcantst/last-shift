@@ -32,3 +32,8 @@ header{padding:8px;gap:5px}
 #roundNotice{position:absolute;top:21%;left:50%;transform:translateX(-50%);background:#123544df;padding:.45em .8em;border-radius:6px;text-align:center;white-space:nowrap}
 #moveStick{pointer-events:auto;touch-action:none;display:grid;place-items:center;width:clamp(91px,19vw,113px);aspect-ratio:1;border-radius:50%;background:#112c40a0;border:2px solid #c3ecf5a0;margin:0 0 7px 7px}
 #moveStick span{width:38%;aspect-ratio:1;border-radius:50%;background:#97d5ded9;border:1px solid #ebfcff;pointer-events:none}
+.duel-lift,.duel-theft{position:fixed;z-index:12;pointer-events:none;color:#fff;font-weight:750}
+.duel-lift{transform:translate(-50%,-100%);display:flex;align-items:center;gap:.65rem;background:#081720eb;padding:.36rem .55rem .36rem .72rem;border-radius:999px;white-space:nowrap}
+.duel-lift kbd{display:grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:radial-gradient(circle,#183640 53%,transparent 56%),conic-gradient(#6af8c9 var(--fill),#3c5663 0);font:inherit}
+.duel-theft{left:50%;top:18%;transform:translateX(-50%);width:max-content;max-width:88vw;text-align:center;padding:.7rem 1.1rem;background:#511a25ec;border:1px solid #ff9692;border-radius:10px}
+.duel-lift[hidden],.duel-theft[hidden]{display:none}
