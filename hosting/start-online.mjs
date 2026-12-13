@@ -134,7 +134,7 @@ async function publicLink(tunnel, pattern, local, server, {timeoutMs = 45000, ke
       return {pendingUrl:reportedUrl, lastStatus, exited};
     }
     tunnel.child.kill();
-    if (/429\b/.test(buffered)) return {error:'Cloudflare returned HTTP 429.'};
+    if (keepRegistered && /429\b/.test(buffered)) return {error:'Cloudflare returned HTTP 429.'};
   }
   return {...result, exited};
 }
@@ -171,6 +171,18 @@ try {
     );
   } catch (error) {
     result = {error:error.message};
+  }
+  if (!result.url && !result.pendingUrl && !stopping) {
+    console.log(result.error + ' Trying localhost.run.');
+    result = await publicLink(
+      launch('ssh', [
+        '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new',
+        '-o', 'ConnectTimeout=10', '-o', 'ExitOnForwardFailure=yes',
+        '-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=3',
+        '-R', '80:' + loopback + ':' + port, 'nokey@localhost.run'
+      ], options),
+      /https:\/\/[a-z0-9-]+\.lhr\.life\b/i, local, server, {timeoutMs:25000}
+    );
   }
   if (!result.url && !result.pendingUrl && !stopping) {
     console.log(result.error + ' Switching to Pinggy.');
