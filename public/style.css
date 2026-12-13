@@ -193,3 +193,13 @@ body.party-lobby #front{top:auto;bottom:clamp(14px,4vh,45px);transform:none}
 #skiLobbyRanking header{display:flex;justify-content:space-between;align-items:center;gap:12px}
 #skiLobbyRanking table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #skiLobbyRanking td,#skiLobbyRanking th{text-align:left;padding:9px 5px;border-bottom:1px solid #385363;overflow-wrap:anywhere}
+
+#modeList{width:min(890px,94vw);max-height:87dvh;overflow:auto}
+#modeList header{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px}
+#modeList .mode-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+#modeList .mode-cards button{width:100%;padding:0;text-align:left;overflow:hidden;background:#10232d;border:1px solid #345965;border-radius:10px;display:grid;gap:0}
+#modeList .mode-cards button[aria-pressed=true]{border-color:#72eee0;background:#18434b}
+#modeList .mode-cards img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;pointer-events:none}
+#modeList .mode-cards span{padding:9px 11px}
+@media(max-width:590px){#modeList .mode-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
+button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}

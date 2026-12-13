@@ -1,3 +1,4 @@
+import {attachIslandDuel} from './island-duel.mjs';
 import {attachSki} from './ski-server.mjs';
 import {arenaNames} from './public/fps/arena-layouts.mjs';
 import {attachWho} from './who-server.mjs';
@@ -30,6 +31,7 @@ app.use(express.static('public'));
 const fps=attachFps(io.of('/fps'));
 const who=attachWho(io.of('/who'));
 const ski=attachSki(io.of('/ski'),app);
+const island=attachIslandDuel(io.of('/island-duel'));
 const games=new Map();
 const time=()=>Date.now();
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -58,7 +60,7 @@ function view(g,p,online,crew,now,mapTally) {
  const phase=p.spectator&&!p.watching&&g.phase!=='end'?'lobby':g.phase;
  const lobby=phase==='lobby';
  const hidden=q=>q!==p&&running(g)&&q.alive&&q.cloakUntil-now>cloakWarning;
- return {code:g.code,title:g.title,public:g.public,impostors:g.impostors,host:g.host,mode:g.mode||'shift',fpsActive:Boolean(g.fpsActive),whoActive:Boolean(g.whoActive),skiActive:Boolean(g.skiActive),fpsMap:g.fpsMap||0,phase,partyPhase:g.phase,spectator:p.spectator===true,end:g.end,introUntil:p.spectator?0:g.introUntil,
+ return {code:g.code,title:g.title,public:g.public,impostors:g.impostors,host:g.host,mode:g.mode||'shift',fpsActive:Boolean(g.fpsActive),whoActive:Boolean(g.whoActive),skiActive:Boolean(g.skiActive),duelActive:Boolean(g.duelActive),fpsMap:g.fpsMap||0,phase,partyPhase:g.phase,spectator:p.spectator===true,end:g.end,introUntil:p.spectator?0:g.introUntil,
    blackout:g.blackout,banana:g.banana,meeting:g.meeting,meetingLockedUntil:g.meetingLockedUntil,until:g.until,eligible:g.eligible?.length,
    stage:g.stage??0,mapChoices:g.phase==='mapVote'?g.mapChoices:undefined,mapVote:g.mapVotes?.get(p.id),mapTally,known:g.known,report:g.report,phaseAt:g.phaseAt,skipReady:g.skips?.has(p.id),skipCount:g.skips?.size,chatAt:p.lastChat||0,now,vote:g.votes?.get(p.id),messages:g.messages,cinema:g.cinema,meetingShot:meetingPhase(g)?g.meetingShot:undefined,
    tasks:g.tasks,gateOpen:g.gateOpen===true,escapeBy:g.escapeBy,
@@ -164,6 +166,7 @@ function remove(g,p){
 function depart(game,player){
  if(player.fpsSeat)fps.release(player.fpsSeat);
  if(player.skiSeat)ski.release(player.skiSeat);
+ if(player.duelSeat)island.release(player.duelSeat);
  if(player.spectator||game.phase==='lobby'||game.phase==='end'){remove(game,player);return;}
  player.token=null;player.online=false;player.offline=time();player.input={x:0,z:0};player.challenge=null;
  if(player.alive){dropTask(game,player);leaveBody(player);}
@@ -187,6 +190,7 @@ io.on('connection',socket=>{
    if(p.fpsSeat)socket.emit('fpsLaunch',p.fpsSeat);
    if(p.whoSeat)socket.emit('whoLaunch',p.whoSeat);
    if(p.skiSeat)socket.emit('skiLaunch',p.skiSeat);
+   if(p.duelSeat)socket.emit('islandLaunch',p.duelSeat);
  };
  const respond=(cb,result)=>{if(typeof cb==='function')cb(result)};
  function enterParty(game,name,suit,transfer){
@@ -366,10 +370,22 @@ io.on('connection',socket=>{
      p.fpsSeat=seat;tell(p,'fpsLaunch',seat);emit(g);list();return respond(cb,null);
    }
    if(req.type==='fpsTraining'&&g.phase==='lobby'){
-     if(p.fpsSeat||g.fpsActive||g.whoActive||g.skiActive)return fail('対戦中です');
+     if(p.fpsSeat||g.fpsActive||g.whoActive||g.skiActive||g.duelActive)return fail('対戦中です');
      p.fpsSeat=fps.training(p,()=>{p.fpsSeat=null;});
      tell(p,'fpsLaunch',p.fpsSeat);return respond(cb,null);
    }
+   if(req.type==='skiChallenge'&&g.phase==='lobby'){
+     if(p.skiSeat||p.duelSeat||p.fpsSeat||g.fpsActive||g.whoActive||g.skiActive||g.duelActive)return fail('対戦中です');
+     if(typeof req.record!=='string'||!/^[0-9a-f]{48}$/.test(req.record))return fail('この記録には挑戦できません');
+     const player=p,game=g;
+     const seats=ski.register([player],()=>{
+       if(player.skiSeat?.match===seats[0].match)player.skiSeat=null;
+       player.ready=false;emit(game);list();
+     },req.record);
+     if(!seats)return fail('この記録のゴーストを取得できません');
+     p.ready=false;p.skiSeat=seats[0];tell(p,'skiLaunch',p.skiSeat);emit(g);return respond(cb,null);
+   }
+   if(req.type==='duelReturn'&&p.duelSeat){island.release(p.duelSeat);return respond(cb,null);}
    if(req.type==='skiReturn'&&p.skiSeat){
      const seat=p.skiSeat;p.skiSeat=null;p.ready=false;ski.release(seat);emit(g);list();return respond(cb,null);
    }
@@ -422,17 +438,32 @@ io.on('connection',socket=>{
    } else if(g.phase==='lobby'){
      if(req.type==='mode'){
        if(p.id!==g.host)return fail('ホストのみ操作できます');
-       if(!['shift','fps','who','ski'].includes(req.mode))return fail('モードを選んでください');
-       if(g.fpsActive||g.whoActive||g.skiActive)return fail('対戦中です');
+       if(!['shift','fps','who','ski','duel'].includes(req.mode))return fail('モードを選んでください');
+       if(g.fpsActive||g.whoActive||g.skiActive||g.duelActive)return fail('対戦中です');
        if((g.mode||'shift')!==req.mode){g.mode=req.mode;for(const q of members(g))q.ready=false;}
      }
      if(req.type==='fpsMap'&&p.id===g.host&&g.mode==='fps'&&!g.fpsActive&&Number.isInteger(req.map)&&req.map>=0&&req.map<arenaNames.length){
        g.fpsMap=req.map;for(const q of members(g))q.ready=false;
      }
      if(req.type==='ready'){
-       if(g.fpsActive||g.whoActive||g.skiActive)return fail('対戦中です');
+       if(p.skiSeat||connected(g).some(q=>q.skiSeat))return fail('スキージャンプ中です');
+       if(g.fpsActive||g.whoActive||g.skiActive||g.duelActive)return fail('対戦中です');
        p.ready=!p.ready;
        const squad=connected(g);
+       if(g.mode==='duel'){
+         if(squad.length!==2){p.ready=false;return fail('デュエルは2人で開始できます');}
+         if(squad.every(q=>q.ready)){
+           const game=g;
+           const seats=island.register(squad,()=>{
+             game.duelActive=false;
+             for(const q of members(game)){q.duelSeat=null;q.ready=false;}
+             emit(game);list();
+           });
+           g.duelActive=true;
+           for(const seat of seats){const q=g.players.get(seat.id);q.duelSeat=seat;tell(q,'islandLaunch',seat);}
+           list();
+         }
+       }
        if(g.mode==='ski'&&squad.length>4){p.ready=false;return fail('スキージャンプは1〜4人で遊べます');}
        if(g.mode==='ski'&&squad.every(q=>q.ready)){
          const currentGame=g;
@@ -471,7 +502,7 @@ io.on('connection',socket=>{
      if(req.type==='settings'&&p.id===g.host){g.impostors=req.impostors===2?2:1;list();}
      if(req.type==='start'&&p.id===g.host){
        const squad=connected(g);
-       if(g.mode==='fps'||g.mode==='ski')return fail('全員が準備OKすると開始します');
+       if(g.mode==='fps'||g.mode==='ski'||g.mode==='duel')return fail('全員が準備OKすると開始します');
        if(g.whoActive)return fail('Who I AM は対戦中です');
        if(g.mode==='who'){
          if(![2,4].includes(squad.length))return fail('Who I AM は2人（1対1）か4人（2対2）で開始できます');
@@ -592,6 +623,7 @@ io.on('connection',socket=>{
  });
  socket.on('disconnect',()=>{
    if(!g||p.socket!==socket.id)return;
+   if(p.duelSeat)island.release(p.duelSeat);
    p.online=false;p.offline=time();p.input={x:0,z:0};p.challenge=null;
    if(g.host===p.id)g.host=party(g)[0]?.id||p.id;
    emit(g);list();

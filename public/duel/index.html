@@ -1,0 +1,13 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>デュエル · LAST SHIFT</title><link rel="stylesheet" href="./duel.css"><script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script></head>
+<body>
+<main id="world" aria-label="デュエルの島"></main>
+<header><strong>デュエル</strong><div id="score" hidden></div><button id="leave">ロビーへ</button></header>
+<div id="banner" role="status">接続中…</div>
+<section id="vote" class="panel" hidden><h1>武器を選ぶ</h1><p id="voteTime"></p><div class="choices"><button data-vote="bat">バットのみ <span></span></button><button data-vote="both">バット＋メデューサ <span></span></button></div></section>
+<section id="result" class="panel" hidden><h1 id="winner"></h1><p id="again">もう一度？</p><div class="choices"><button id="yes">はい</button><button id="no">いいえ</button></div></section>
+<div id="notice" hidden><span id="status"></span><progress id="grabbing" max="1000" value="0" hidden></progress></div>
+<div id="weapons" hidden><button data-weapon="bat">1　バット</button><button data-weapon="medusa">2　メデューサ</button></div>
+<p id="hint">WASD 移動　·　Space ジャンプ　·　E 長押しで像を持つ　·　左クリック 攻撃　·　ホイール カメラ距離</p>
+<div id="touch"><div><button data-key="KeyW">↑</button><div><button data-key="KeyA">←</button><button data-key="KeyS">↓</button><button data-key="KeyD">→</button></div></div><div><button data-key="Space">ジャンプ</button><button data-key="KeyE">持つ</button><button id="touchAttack">攻撃</button></div></div>
+<script src="/socket.io/socket.io.js"></script><script type="module" src="./duel.mjs"></script>
+</body></html>

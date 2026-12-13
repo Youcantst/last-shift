@@ -1,3 +1,4 @@
+import {replayPose} from './replay.mjs';
 import * as T from 'three';
 import {buildVenue} from './venue.mjs';
 import {skier} from './skier.mjs';
@@ -9,6 +10,11 @@ import {clamp,lip,windowStart,laneX,skis,snowY,stadium} from './course.mjs';
 const $=id=>document.getElementById(id),meters=value=>(value/1000).toFixed(3)+' m';
 const auth=Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
 const sound=skiSound(),pressed=new Set();
+const loadReplay=id=>fetch('/ski/replay/'+encodeURIComponent(id)).then(response=>{
+ if(!response.ok)throw Error('replay');
+ return response.json();
+});
+const replayReady=auth.ghost?loadReplay(auth.ghost).catch(()=>null):null;
 let state,socket,previousState,offset=0,frameAt=0,lastCue='',lastPhase='',lastResult='';
 let skippedIntro=false,skippedFinish=false;
 function movie(p,until){
@@ -32,14 +38,15 @@ function rows(element,records){
    return row;
  }));
 }
-function exit(){
+function exit(record){
  socket?.disconnect();
- if(parent!==window)parent.postMessage({type:'ski-return'},location.origin);
+ if(parent!==window)parent.postMessage({type:'ski-return',record:typeof record==='string'?record:undefined},location.origin);
  else location.href='/';
 }
-$('exit').onclick=exit;
+$('exit').onclick=()=>exit();
 $('music').onclick=()=>{$('music').textContent=sound.toggle()?'音 オン':'音 オフ';};
 document.addEventListener('pointerdown',()=>sound.unlock(),{once:true,capture:true});
+document.addEventListener('contextmenu',e=>{if(e.target.closest('button,canvas'))e.preventDefault();});
 document.addEventListener('keydown',e=>{
  sound.unlock();
  if(document.querySelector('dialog[open]')||(e.code==='Space'&&e.target instanceof HTMLButtonElement))return;
@@ -56,7 +63,7 @@ for(const button of document.querySelectorAll('[data-key]')){
 }
 $('jump').onpointerdown=e=>{e.preventDefault();tap();};
 $('skip').onclick=tap;
-const ranking=()=>openRanking($('ranking'),$('records'),$('rankStatus'));
+const ranking=()=>openRanking($('ranking'),$('records'),$('rankStatus'),parent!==window?record=>exit(record):undefined);
 $('rank').onclick=$('resultRank').onclick=ranking;
 $('rankClose').onclick=()=>$('ranking').close();
 function shop(){
@@ -129,7 +136,7 @@ function startView(){
  addEventListener('resize',()=>{
    renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
  });
- let actors,last=performance.now(),shot='',attempt,shadowAt=0,hudAt=0,slowFrames=0;
+ let actors,ghost,ghostRun,lanes,last=performance.now(),shot='',attempt,shadowAt=0,hudAt=0,slowFrames=0;
  function render(now){
    requestAnimationFrame(render);
    const elapsed=now-last,dt=Math.min(.10,elapsed/1000);last=now;
@@ -142,8 +149,16 @@ function startView(){
    }
    if(state){
      if(!actors){
-       buildVenue(scene,state.players.length);
+       lanes=state.ghost?2:state.players.length;
+       buildVenue(scene,lanes);
        actors=state.players.map(p=>skier(scene,p));
+       if(state.ghost)(replayReady??loadReplay(state.ghost)).then(replay=>{
+         if(!replay)throw Error('replay');
+         const ghostMaterial=new T.MeshBasicMaterial({color:0x70eaff,opacity:.46,transparent:true,depthWrite:false});
+         const actor=skier(scene,{suit:replay.suit,slot:0,lane:1},ghostMaterial);
+         ghost={actor,replay};actor.root.visible=false;
+       }).catch(()=>{$('ghostDelta').textContent='ゴーストを読み込めませんでした';$('ghostDelta').hidden=false;});
+
      }
      const me=state.players.find(p=>p.id===state.self),meIndex=me.lane,p=me.run;
      const age=state.phase==='play'?clamp((now-frameAt)/1000,0,.085):0;
@@ -161,7 +176,7 @@ function startView(){
        const height=canInterpolate?T.MathUtils.lerp(previous.y,run.y,blend):run.y+run.vy*age;
        const y=flying?Math.max(snowY(z),height):snowY(z);
        const x=canInterpolate?T.MathUtils.lerp(previous.x,run.x,blend):run.x;
-       target.set(laneX(i,actors.length)+x,y+.025,-z);
+       target.set(laneX(i,lanes)+x,y+.025,-z);
        const cinematicCut=(actor.phase==='air'&&run.phase==='runout')||(actor.phase==='run'&&flying)||(actor.phase==='miss'&&run.phase==='crash');
        actor.phase=run.phase;
        if(reset)actor.resetPose();
@@ -169,6 +184,14 @@ function startView(){
        else actor.root.position.lerp(target,1-Math.exp(-dt*24));
        actor.root.visible=!item.left;actor.pose(run,dt);
        actor.boardMaterial.color.setHex(skis.find(s=>s.id===item.board)?.color??skis[0].color);
+     }
+     if(ghost){
+       const elapsed=state.phase==='waiting'||state.phase==='count'?0:Math.min(state.elapsed+age,ghost.replay.frames.length*.025);
+       ghostRun=replayPose(ghost.replay.frames,elapsed);
+       ghost.actor.root.visible=true;
+       ghost.actor.root.position.set(laneX(1,lanes)+ghostRun.x,ghostRun.y+.025,-ghostRun.z);
+       if(reset)ghost.actor.resetPose();
+       ghost.actor.pose(ghostRun,dt);
      }
      const own=actors[meIndex].root.position,until=(state.goAt-Date.now()-offset)/1000;
      const showing=movie(p,until);
@@ -252,6 +275,11 @@ function startView(){
        $('jump').textContent=showing?'スキップ':p.phase==='air'?'着地':'ジャンプ';
        document.body.classList.toggle('cinema',Boolean(caption)&&state.phase!=='result');
        drawHud(me,age);
+       if(ghostRun){
+         const delta=me.run.z-ghostRun.z;
+         $('ghostDelta').textContent=ghost.replay.name+'　'+(delta>=0?'+':'')+delta.toFixed(1)+' m';
+         $('ghostDelta').hidden=false;
+       }
      }
    }
    renderer.render(scene,camera);
@@ -295,14 +323,14 @@ if(!auth.match){
 }else{
  try{startView();}catch(e){$('count').textContent='3D描画を初期化できませんでした';throw e;}
  $('hint').hidden=false;$('touch').hidden=!matchMedia('(pointer:coarse)').matches;
- socket=window.io('/ski');
+ socket=window.io('/ski',{autoConnect:false});
  let key=localStorage.getItem('last-shift-ski-key');
  if(!/^[a-f0-9]{64}$/.test(key||'')){
    key=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
    localStorage.setItem('last-shift-ski-key',key);
  }
  socket.on('connect',()=>socket.emit('skiJoin',{...auth,key},error=>{if(error){$('count').hidden=false;$('count').textContent=error;}}));
- socket.on('skiEnd',exit);
+ socket.on('skiEnd',()=>exit());
  socket.on('skiState',next=>{
    const walletChanged=JSON.stringify(state?.stats)!==JSON.stringify(next.stats);
    const counting=state?.phase!=='count'&&next.phase==='count';
@@ -322,6 +350,11 @@ if(!auth.match){
      if($('store').open&&state.phase!=='waiting')$('store').close();
    }
  });
+ if(replayReady)replayReady.then(replay=>{
+   if(replay)socket.connect();
+   else $('count').textContent='ゴーストを読み込めませんでした。ロビーから入り直してください';
+ });
+ else socket.connect();
  setInterval(()=>{
    if(!socket.connected||state?.phase!=='play')return;
    const menu=document.querySelector('dialog[open]');

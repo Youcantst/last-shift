@@ -11,7 +11,16 @@
 </dialog>
 <iframe id="fpsFrame" title="FPSチーム戦" allow="autoplay; fullscreen" hidden></iframe>
 <header id="top"><div class="brand"><span class="logo">◈</span> LAST SHIFT</div><div class="top-actions"><button id="modeSwitch" class="secondary" type="button">その他のモード</button><button class="secondary" id="touchToggle" type="button" aria-pressed="false">スマホ操作</button><button id="lobbyMusic" class="secondary" type="button" aria-pressed="true">BGM</button><span class="live"><i></i><span id="connection">接続中</span></span></div></header>
-<dialog id="modeList" class="panel dialog"><h2>モード選択</h2><form method="dialog"><button class="secondary">LAST SHIFT</button> <button id="fpsMenu" type="button" class="secondary">FPS · チーム戦</button><p><button disabled>GILLA</button> <small>ゲームデータ未接続</small></p></form></dialog>
+<dialog id="modeList" class="panel dialog">
+ <header><h2>ゲームを選ぶ</h2><form method="dialog"><button>閉じる</button></form></header>
+ <div class="mode-cards">
+  <button type="button" data-mode="shift"><img src="/modes/shift.webp" alt=""><span>LAST SHIFT</span></button>
+  <button type="button" data-mode="fps"><img src="/fps/maps/0.webp" alt=""><span>FPS チーム戦</span></button>
+  <button type="button" data-mode="who"><img src="/modes/who.webp" alt=""><span>Who I AM</span></button>
+  <button type="button" data-mode="ski"><img src="/modes/ski.webp" alt=""><span>スキージャンプ</span></button>
+  <button type="button" data-mode="duel"><img src="/modes/duel.webp" alt=""><span>デュエル</span></button>
+ </div>
+</dialog>
 <form id="nearbyChatForm" class="panel chat-compose" hidden><input id="nearbyMessage" maxlength="100" aria-label="近接チャット" placeholder="近くの人にメッセージ"><button class="primary">送信</button><button id="closeNearbyChat" class="secondary" type="button" aria-label="チャットを閉じる">閉じる</button></form>
 <main id="front" class="party-left">
  <form id="create" class="party-setup">
@@ -35,7 +44,8 @@
  <button id="lobbySkin" type="button" class="secondary">スキン選択</button>
  <div id="hostSettings" class="panel"><strong>ルール設定</strong><label>インポスター <select id="hostImp"><option>1</option><option>2</option></select></label></div>
  <div id="fpsMapField" class="field" hidden><label for="fpsMap">FPS マップ</label><select id="fpsMap"></select><figure class="fps-map-preview"><img id="fpsMapPreview" width="960" height="540" decoding="async" alt=""><figcaption>ゲーム内画像</figcaption></figure></div>
- <label class="field">モード切替<select id="lobbyMode"><option value="shift">LAST SHIFT</option><option value="fps">FPS チーム戦</option><option value="who">Who I AM</option><option value="ski">スキージャンプ</option></select></label>
+ <button id="lobbyModeCard" type="button" class="secondary">ゲームを選ぶ</button>
+ <select id="lobbyMode" hidden aria-label="ゲームモード"><option value="shift">LAST SHIFT</option><option value="fps">FPS チーム戦</option><option value="who">Who I AM</option><option value="ski">スキージャンプ</option><option value="duel">デュエル</option></select>
  <button id="fpsTraining" class="secondary wide" type="button" hidden>ソロ訓練場</button>
  <button type="button" id="skiRank" class="secondary" hidden>スキーランキング</button>
  <button id="lobbyReady" class="primary wide">準備OK</button>
@@ -98,5 +108,5 @@ setTimeout(()=>{
  if(!startupError.textContent)showStartupProblem('接続に時間がかかっています。公開リンクが有効か確認し、ページを再読み込みしてください。');
 },18000);
 </script>
-<script id="socketClient" src="/socket.io/socket.io.js"></script><script id="gameModule" type="module" src="/app.mjs"></script><dialog id="skiLobbyRanking"><header><h2>飛距離ランキング</h2><button id="skiLobbyRankClose">閉じる</button></header><table><thead><tr><th>順位</th><th>選手</th><th>距離</th><th>日時</th></tr></thead><tbody id="skiLobbyRecords"></tbody></table><p id="skiLobbyRankStatus" role="status"></p></dialog>
+<script id="socketClient" src="/socket.io/socket.io.js"></script><script id="gameModule" type="module" src="/app.mjs"></script><dialog id="skiLobbyRanking"><header><h2>飛距離ランキング</h2><button id="skiLobbyRankClose">閉じる</button></header><table><thead><tr><th>順位</th><th>選手</th><th>距離</th><th>日時</th><th>ゴースト</th></tr></thead><tbody id="skiLobbyRecords"></tbody></table><p id="skiLobbyRankStatus" role="status"></p></dialog>
 </body></html>

@@ -9,3 +9,5 @@
 #skip{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(60px,12%);z-index:1}
 #skip kbd{margin-left:.3em;color:#bce4ed}
 @media(pointer:coarse){#skip{display:none}}
+button,canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#ghostDelta{font-size:.75rem;color:#8eeaff;font-variant-numeric:tabular-nums}

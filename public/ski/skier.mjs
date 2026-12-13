@@ -60,7 +60,7 @@ function falling(R,frame,bones,position,speed){
    }
  },position(result){return result.copy(active.get('pelvis').body.translation());},free(){world.free();}};
 }
-export function skier(scene,player){
+export function skier(scene,player,ghostMaterial){
  const root=new T.Group(),pivot=new T.Group();
  root.add(pivot);scene.add(root);
  const design=suits[suitIndex(player.suit)],accent=colors[player.slot]??colors[player.lane];
@@ -71,7 +71,7 @@ export function skier(scene,player){
    pivot.add(frame);frame.rotation.y=Math.PI;
    const bones=new Map();
    frame.traverse(part=>{
-     if(part.isMesh){part.castShadow=part.receiveShadow=true;}
+     if(part.isMesh){part.castShadow=part.receiveShadow=!ghostMaterial;if(ghostMaterial)part.material=ghostMaterial;}
      if(part.isBone)bones.set(part.name.toLowerCase(),part);
    });
    model={frame,bones,imported,rests:new Map([...bones].map(([name,bone])=>[name,{q:bone.quaternion.clone(),p:bone.position.clone()}]))};
@@ -82,7 +82,7 @@ export function skier(scene,player){
  const sidewall=new T.MeshStandardMaterial({color:0x22343c,roughness:.6});
  const boards=[-1,1].map(side=>{
    const ski=new T.Group();root.add(ski);
-   function add(w,h,d,y,z,m){const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),m);mesh.position.set(0,y,z);mesh.castShadow=true;ski.add(mesh);return mesh;}
+   function add(w,h,d,y,z,m){const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),ghostMaterial??m);mesh.position.set(0,y,z);mesh.castShadow=!ghostMaterial;ski.add(mesh);return mesh;}
    add(.205,.065,2.15,.05,-.34,sidewall);
    add(.216,.036,2.17,.095,-.34,surf);
    add(.209,.052,.26,.144,-1.51,surf).rotation.x=.35;

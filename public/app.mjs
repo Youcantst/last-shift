@@ -415,7 +415,7 @@ function readyOrStart(){
  if(state?.phase!=='lobby')return;
  $('lobbyError').textContent='';
  if(state.mode==='fps'&&state.fpsActive){$('fpsLateError').textContent='';refreshFpsOptions();return;}
- act(state.spectator?'spectate':['fps','ski'].includes(state.mode)?'ready':state.host===state.me.id?'start':'ready');
+ act(state.spectator?'spectate':['fps','ski','duel'].includes(state.mode)?'ready':state.host===state.me.id?'start':'ready');
 }
 const fpsFrame=$('fpsFrame');
 const lobbyMusicButton=$('lobbyMusic'),lobbyMusic=new Audio('/audio/lobby.mp3');
@@ -441,24 +441,29 @@ lobbyMusicButton.onclick=()=>{
  localStorage.setItem('shift-lobby-music',musicEnabled?'on':'off');syncLobbyMusic();
 };
 syncLobbyMusic();
-let fpsRequested=new URLSearchParams(location.search).get('mode')==='fps';
-function launchMode(path,title,{match,access}){
+let requestedMode=new URLSearchParams(location.search).get('mode')==='fps'?'fps':null;
+function launchMode(path,title,{match,access,ghost}){
  partyMenu.close();keys.clear();clearPad();document.exitPointerLock?.();
  if(!fpsFrame.hidden)return;
  voice.mute();fpsFrame.title=title;fpsFrame.hidden=false;syncLobbyMusic();
- fpsFrame.src=path+'#'+new URLSearchParams({match,access});
+ fpsFrame.src=path+'#'+new URLSearchParams({match,access,...(ghost?{ghost}:{})});
  if(path==='/ski/')fpsFrame.focus();
 }
+socket.on('islandLaunch',seat=>launchMode('/duel/','デュエル',seat));
 socket.on('fpsLaunch',seat=>launchMode('/fps/','FPSチーム戦',seat));
 socket.on('whoLaunch',seat=>launchMode('/who/','Who I AM',seat));
-$('skiRank').onclick=()=>openRanking($('skiLobbyRanking'),$('skiLobbyRecords'),$('skiLobbyRankStatus'));
+$('skiRank').onclick=()=>openRanking($('skiLobbyRanking'),$('skiLobbyRecords'),$('skiLobbyRankStatus'),record=>act('skiChallenge',{record}));
 $('skiLobbyRankClose').onclick=()=>$('skiLobbyRanking').close();
 socket.on('skiLaunch',seat=>{if($('skiLobbyRanking').open)$('skiLobbyRanking').close();launchMode('/ski/','スキージャンプ',seat);});
 addEventListener('message',event=>{
  if(event.origin!==location.origin||event.source!==fpsFrame.contentWindow)return;
- if(!['who-return','fps-return','ski-return'].includes(event.data?.type))return;
+ if(!['who-return','fps-return','ski-return','duel-return'].includes(event.data?.type))return;
  fpsFrame.hidden=true;fpsFrame.removeAttribute('src');syncLobbyMusic();
- if(event.data.type==='ski-return')act('skiReturn');
+ if(event.data.type==='ski-return'){
+   if(event.data.record)socket.emit('act',{type:'skiReturn'},()=>act('skiChallenge',{record:event.data.record}));
+   else act('skiReturn');
+ }
+ if(event.data.type==='duel-return')act('duelReturn');
  if(event.data.type==='fps-return'){scene?.quality(localStorage.getItem('shift-quality'));act('fpsReturn');}
 });
 $('lobbyMode').onchange=()=>act('mode',{mode:$('lobbyMode').value});
@@ -476,18 +481,21 @@ $('fpsMap').onchange=()=>{
  showFpsMapPreview(map);
  act('fpsMap',{map});
 };
-$('fpsMenu').onclick=()=>{
+$('lobbyModeCard').onclick=()=>$('modeList').showModal();
+for(const card of document.querySelectorAll('[data-mode]'))card.onclick=()=>{
+ if(state?.phase==='lobby')act('mode',{mode:card.dataset.mode});
+ else if(!state){requestedMode=card.dataset.mode;field.focus();}
  $('modeList').close();
- fpsRequested=true;
- if(state?.phase==='lobby')renderLobby();
- else if(!state)field.focus();
 };
 function renderLobby(){
  const host=state.host===state.me.id,me=state.players.find(p=>p.id===state.me.id);
- if(fpsRequested&&host){fpsRequested=false;act('mode',{mode:'fps'});}
+ if(requestedMode&&host){const mode=requestedMode;requestedMode=null;act('mode',{mode});}
  $('lobbyMode').value=state.mode||'shift';
  $('skiRank').hidden=state.mode!=='ski';
  $('lobbyMode').disabled=!host||state.spectator;
+ $('lobbyModeCard').disabled=!host||state.spectator||state.duelActive;
+ $('lobbyModeCard').textContent=$('lobbyMode').selectedOptions[0]?.textContent;
+ for(const card of document.querySelectorAll('[data-mode]')){card.disabled=!host||state.spectator;card.setAttribute('aria-pressed',String(card.dataset.mode===state.mode));}
  $('hostSettings').hidden=state.mode!=='shift';
  $('fpsMapField').hidden=state.mode!=='fps';
  $('fpsTraining').hidden=state.mode!=='fps'||state.fpsActive;
