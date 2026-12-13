@@ -1,130 +1,219 @@
 import * as T from 'three';
-import {laneX,lip,rampY,snowY} from './course.mjs';
-const material=(color,roughness=.65,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness});
-const snow=material(0xf0f7ff,.91),ice=material(0xd1edf6,.42),trim=material(0x49dbea,.50,.22),steel=material(0x273c50,.59,.29);
-const dark=material(0x132337),sand=material(0xedac65),visor=material(0x193c58,.18,.55),bib=material(0xf3f9fb),glove=material(0x202934);
+import {batchScenery} from '../static-batches.mjs';
+import {laneX,lip,rampY,snowY,stadium,windowStart} from './course.mjs';
+
+const material=(color,roughness=.7,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness});
+const steel=material(0x334b58,.52,.37),teal=material(0x088595,.48,.26),wood=material(0xa36944),chalk=material(0xe3e8ed);
+const rubber=material(0x24333b),amber=material(0xf0ad4c),red=material(0xe75d4f);
+const glass=new T.MeshPhysicalMaterial({color:0x94d6e8,roughness:.11,transparent:true,opacity:.30,depthWrite:false,side:T.DoubleSide});
+const light=new T.MeshStandardMaterial({color:0xeafaff,emissive:0xa5dfff,emissiveIntensity:1.6});
 const cube=new T.BoxGeometry(1,1,1);
 function box(parent,m,x,y,z,w,h,d){
  const o=new T.Mesh(cube,m);o.position.set(x,y,z);o.scale.set(w,h,d);o.castShadow=o.receiveShadow=true;parent.add(o);return o;
 }
+function beam(group,m,a,b,width){
+ const start=new T.Vector3(...a),end=new T.Vector3(...b),mid=start.clone().lerp(end,.5),direction=end.sub(start);
+ const mesh=box(group,m,...mid.toArray(),width,direction.length(),width);
+ mesh.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),direction.normalize());
+}
+const hash=n=>{const v=Math.sin(n*127.1+31.7)*43758.5453;return v-Math.floor(v);};
+function texture(){
+ const pixels=new Uint8Array(128*128*4);
+ for(let i=0;i<pixels.length;i+=4){const shade=219+Math.floor(hash(i)*36);pixels.set([shade,shade,shade,255],i);}
+ const map=new T.DataTexture(pixels,128,128);map.wrapS=map.wrapT=T.RepeatWrapping;map.colorSpace=T.SRGBColorSpace;
+ map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.needsUpdate=true;return map;
+}
 function strip(group,m,cx,width,a,b,dy,y){
- const geometry=new T.BufferGeometry(),values=[],indices=[];
- for(let i=0;i<=100;i++){
-   const z=a+(b-a)*i/100;
+ const segments=Math.max(2,Math.ceil((b-a)*1.3)),geometry=new T.BufferGeometry(),values=[],indices=[],uv=[];
+ for(let i=0;i<=segments;i++){
+   const z=a+(b-a)*i/segments;
    values.push(cx-width/2,y(z)+dy,-z,cx+width/2,y(z)+dy,-z);
+   uv.push(0,z*.7,width*.7,z*.7);
    if(i){const j=(i-1)*2;indices.push(j,j+1,j+2,j+1,j+3,j+2);}
  }
- geometry.setAttribute('position',new T.Float32BufferAttribute(values,3));geometry.setIndex(indices);geometry.computeVertexNormals();
+ geometry.setAttribute('position',new T.Float32BufferAttribute(values,3));geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+ geometry.setIndex(indices);geometry.computeVertexNormals();
  const mesh=new T.Mesh(geometry,m);mesh.receiveShadow=true;group.add(mesh);
 }
-function mountain(group,x,z,width,h,seed){
- const g=new T.ConeGeometry(width,h,7,3);g.translate(0,h/2,0);
- const p=g.attributes.position,color=[];
- for(let j=0;j<p.count;j++){
-   const py=p.getY(j),px=p.getX(j),pz=p.getZ(j),wave=1+Math.sin(px*.21+pz*.38+py*.36+seed)*.18;
-   p.setXYZ(j,px*wave,py+Math.sin(px*.31+pz*.18+seed)*Math.min(3,py*.13),pz*wave);
-   const c=py>h*.63+Math.sin(px*.7+pz*.19)*h*.13?new T.Color(0xe0edfa):new T.Color(0x58748f);
-   c.multiplyScalar(.82+.18*wave);color.push(c.r,c.g,c.b);
+function flankHeight(x,z,edge,end){
+ const t=T.MathUtils.clamp((Math.abs(x)-edge-4.8)/130,0,1);
+ const rim=snowY(z)-.20;
+ const base=end-1.55;
+ const variation=(Math.sin(z*.075+x*.1)*.85+Math.sin(z*.039-x*.15)*1.8)*Math.sin(t*Math.PI);
+ return base+(rim-base)*(1-t)**3.2+variation;
+}
+function flank(group,mat,dir,edge,end){
+ const width=130,length=stadium+108,steps=28,rows=172;
+ const g=new T.PlaneGeometry(width,length,steps,rows),position=g.attributes.position,uv=g.attributes.uv;
+ g.rotateX(-Math.PI/2);
+ for(let i=0;i<position.count;i++){
+   const x=dir*(edge+4.8)+position.getX(i)+(dir*width*.5);
+   const z=length*.5-position.getZ(i)-45;
+   position.setXYZ(i,x,flankHeight(x,z,edge,end),-z);
+   uv.setXY(i,x*.7,z*.7);
  }
- g.setAttribute('color',new T.Float32BufferAttribute(color,3));g.computeVertexNormals();
- const mountain=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,flatShading:true}));mountain.position.set(x,-31,z);group.add(mountain);
+ g.computeVertexNormals();
+ const mesh=new T.Mesh(g,mat);mesh.receiveShadow=true;group.add(mesh);
+}
+function typography(group,text,w,h,x,y,z,angle=0){
+ const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=180;
+ const ctx=canvas.getContext('2d');ctx.fillStyle='#13343c';ctx.fillRect(0,0,1024,180);ctx.fillStyle='#64e0d6';ctx.fillRect(0,169,1024,11);
+ ctx.font='bold 81px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#edf9ff';ctx.fillText(text,512,84,960);
+ const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+ const sign=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map}));sign.position.set(x,y,z);sign.rotation.y=angle;group.add(sign);
+}
+function ridge(group,cx,cz,width,depth,height,base,seed){
+ const g=new T.PlaneGeometry(width,depth,78,50);g.rotateX(-Math.PI/2);
+ const p=g.attributes.position,colors=[],snow=new T.Color(0xe7eef7),stone=new T.Color(0x677484),shade=new T.Color();
+ for(let i=0;i<p.count;i++){
+   const x=p.getX(i),z=p.getZ(i),u=x/(width*.5),v=z/(depth*.5);
+   const profile=.57+.24*Math.cos(u*7+seed)+.13*Math.sin(u*17-seed);
+   const spine=.17*Math.sin(u*5+seed)+.11*Math.sin(u*12);
+   const valley=Math.max(0,1-Math.abs(v-spine)*1.13)**1.65;
+   const erosion=.077*Math.sin(x*.049+3*v)*Math.sin(z*.057+seed)+.015*Math.sin(x*.23+z*.18);
+   const elevation=Math.max(0,(profile*valley+erosion)*Math.min(1,(1-Math.abs(u))*5,(1-Math.abs(v))*5))*height;
+   p.setXYZ(i,x+cx,base+elevation,z+cz);
+   const cover=T.MathUtils.smoothstep(elevation/height+.40*valley-.17*Math.sin(x*.15+z*.083),.37,.70);
+   shade.copy(stone).lerp(snow,cover).multiplyScalar(.83+.21*hash(i+seed));
+   colors.push(shade.r,shade.g,shade.b);
+ }
+ g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.computeVertexNormals();
+ group.add(new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.95})));
+}
+function sky(scene){
+ const dome=new T.Mesh(new T.SphereGeometry(1550,48,24),new T.ShaderMaterial({
+   side:T.BackSide,depthWrite:false,
+   uniforms:{low:{value:new T.Color(0xe0ecf4)},high:{value:new T.Color(0x3375a7)},sun:{value:new T.Color(0xffe4b6)}},
+   vertexShader:'varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+   fragmentShader:`varying vec3 dir;uniform vec3 low,high,sun;
+   float h(vec2 p){return fract(sin(dot(p,vec2(187.3,137.1)))*42163.21);}
+   float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+   void main(){vec3 d=normalize(dir);float t=max(d.y,0.);vec3 c=mix(low,high,pow(t,.55));float s=max(0.,dot(d,normalize(vec3(-.56,.45,-.67))));c+=sun*(.22*pow(s,16.)+1.8*pow(s,1550.));
+   vec2 q=d.xz/(.21+t)*5.;float cloud=n(q)*.58+n(q*2.1)*.27+n(q*4.)*.15;
+   c=mix(c,low*1.28,smoothstep(.56,.83,cloud)*smoothstep(.02,.37,t)*.7);gl_FragColor=vec4(c,1.);
+   #include <tonemapping_fragment>
+   #include <colorspace_fragment>
+   }`
+ }));
+ scene.add(dome);
+}
+function trees(group,edge,end){
+ const geom=new T.ConeGeometry(1,1,7);
+ const bark=material(0x655b56),green=material(0x365758),snow=material(0xc9dde4);
+ const fir=new T.InstancedMesh(geom,green,660),dust=new T.InstancedMesh(geom,snow,660);
+ const temp=new T.Object3D();
+ for(let i=0;i<220;i++){
+   const upper=i>=160,dir=i%2?1:-1;
+   const z=upper?15+hash(i+41)*165:320+hash(i+41)*257;
+   const x=dir*(upper?edge+15+hash(i+99)*19:edge+22+hash(i+99)*95);
+   const y=flankHeight(x,z,edge,end),height=2.7+hash(i+174)*6;
+   if(i%4===0)box(group,bark,x,y+height*.25,-z,.25,height*.6,.25).castShadow=false;
+   for(let j=0;j<3;j++){
+     const r=height*(.23-.047*j),h=height*(.52-.07*j);
+     temp.position.set(x,y+height*(.35+j*.21),-z);temp.scale.set(r,h,r);temp.rotation.y=hash(i)*3;temp.updateMatrix();
+     fir.setMatrixAt(i*3+j,temp.matrix);
+     temp.position.y+=h*.099;temp.scale.multiplyScalar(.84);temp.updateMatrix();dust.setMatrixAt(i*3+j,temp.matrix);
+   }
+ }
+ group.add(fir,dust);
 }
 export function buildVenue(scene,count){
+ sky(scene);
  const group=new T.Group();scene.add(group);
- box(group,snow,0,-30,-105,350,2,425);
- for(let i=0;i<32;i++){
-   const a=i*Math.PI*2/32,r=183+18*(i%5);
-   mountain(group,Math.sin(a)*r,-105+Math.cos(a)*r,21+(i*17%24),40+(i*37%80),i);
+ const snow=material(0xf0f6fa,.91),ice=material(0xd5ebed,.50),groove=material(0xaecdd6,.56);
+ const map=texture();snow.map=map;snow.bumpMap=map;snow.bumpScale=.12;
+ ice.map=map;ice.bumpMap=map;ice.bumpScale=.042;
+ const end=snowY(stadium),half=count*4,base=snowY(lip+220)-5;
+ box(group,snow,0,end-3,-300,720,3,1100).castShadow=false;
+ ridge(group,0,-955,1860,470,490,end-18,2.6);
+ ridge(group,-630,-570,830,490,400,end-9,8);
+ ridge(group,650,-480,840,530,410,end-13,3.8);
+ ridge(group,-320,-477,285,390,147,end-8,3);
+ ridge(group,323,-610,330,310,152,end-8,2);
+ ridge(group,0,222,620,295,260,end-15,6);
+ for(const side of [-1,1]){
+   const x=side*(half+6);
+   flank(group,snow,side,half,end);
+   strip(group,wood,x,.32,-4,lip,.43,rampY);
+   for(let z=13;z<lip;z+=17){
+     const y=rampY(z);
+     box(group,teal,x+side*.13,y+.68,-z,.29,1.8,.23);
+     box(group,light,x+side*.20,y+1.62,-z,.50,.12,.56);
+   }
+   for(let z=4;z<lip;z+=7){
+     const y=rampY(z);box(group,steel,x,y+.17,-z,.20,1.35,.23);
+     if(z>18&&z%2===0)beam(group,steel,[x,y-.4,-z],[x+side*3,Math.max(base,y-16),-z-5],.32);
+   }
  }
+ strip(group,snow,0,2*half+10,-5,stadium+40,0,snowY);
  for(let lane=0;lane<count;lane++){
    const x=laneX(lane,count);
-   strip(group,ice,x,6.9,0,lip,0,rampY);
-   strip(group,snow,x,7.86,lip,lip+171,0,snowY);
-   for(const side of [-1,1]){
-     strip(group,trim,x+side*3.36,.10,0,lip,.12,rampY);
-     strip(group,steel,x+side*3.52,.17,0,lip,.61,rampY);
-     strip(group,ice,x+side*1.12,.055,0,lip,.024,rampY);
-     strip(group,trim,x+side*3.85,.075,lip,lip+153,.019,snowY);
-     for(let z=0;z<lip;z+=3.85)box(group,steel,x+side*3.51,rampY(z)+.35,-z,.08,.70,.10);
-     for(let z=13;z<lip;z+=8){
-       const height=rampY(z)+28;
-       box(group,steel,x+side*2.8,-28+height/2,-z,.42,height,.44);
-       box(group,steel,x,rampY(z)-.66,-z,6,.38,.46);
-     }
-     for(let d=40;d<=140;d+=10){
-       const z=lip+d;
-       box(group,d%20===0?sand:trim,x+side*3.65,snowY(z)+.24,-z,.14,.52,.12);
+   strip(group,ice,x,7.15,-6,lip,.018,rampY);
+   for(const s of [-1,1]){
+     strip(group,groove,x+s*.21,.10,0,lip,.034,rampY);
+     strip(group,teal,x+s*3.55,.095,0,windowStart,.04,rampY);
+     strip(group,amber,x+s*3.55,.095,windowStart,lip,.04,rampY);
+     strip(group,teal,x+s*3.84,.065,lip,stadium,.028,snowY);
+     for(let d=20;d<=260;d+=10){
+       const z=lip+d;box(group,d%40===0?red:teal,x+s*3.86,snowY(z)+.15,-z,.07,.32,.10);
      }
    }
-   box(group,steel,x,rampY(0)-.34,.6,7.7,.70,5.2);
-   for(const side of [-1,1])box(group,trim,x+side*2.7,rampY(0)+1,.65,.18,2.1,.22);
-   box(group,steel,x,rampY(0)+2.1,.65,5.6,.18,.27);
+   for(const z of [windowStart,lip-.4])box(group,amber,x,rampY(z)+.055,-z,7,.08,.24);
+   box(group,rubber,x,rampY(0)-.21,2.77,7.8,.23,5.4);
+   for(const s of [-1,1]){
+     box(group,teal,x+s*3.34,114.04,1,.24,2.35,6);
+     box(group,glass,x+s*3.15,114.69,0,.05,1.42,7.3);
+     box(group,steel,x+s*3.40,115.72,1.1,.17,.25,8.02);
+   }
+   box(group,steel,x,116.2,2.94,7.6,.25,4.25);
+   box(group,wood,x,115.96,2.94,7.7,.20,4.3);
+   box(group,light,x,115.82,1.25,3.2,.045,.12);
+   typography(group,'GATE  0'+(lane+1),2.35,.46,x,115.61,.77,Math.PI);
  }
- const end=snowY(lip+156);
- box(group,ice,0,end-.35,-226,count*8+13,.70,22);
- box(group,dark,0,end+2,-236,count*8+12,4.7,6);
- box(group,visor,0,end+2,-232.9,count*8+9,2.16,.22);
- const audience=Array.from({length:6},(_,i)=>material([0x60ccd9,0xffa572,0x6b85cd,0xe4eefa,0xb3494e,0x69787d][i]));
  for(const side of [-1,1]){
-   const x=side*(count*4+6);
-   for(let row=0;row<6;row++){
-     box(group,steel,x+side*row*.52,end+.28*row-.14,-190,1.15,.65,29);
-     for(let n=0;n<32;n++)if((row*7+n*11)%5!==0){
-       const o=box(group,audience[(row*13+n*7)%6],x+side*row*.52,end+.28*row+.55,-204+n*.87,.29,.50,.28);
-       o.castShadow=false;
+   const x=side*(half+1);
+   strip(group,steel,x,.35,lip-33,lip,-.37,rampY);
+   strip(group,teal,x,.14,lip-26,lip,-.07,rampY);
+   for(let i=0;i<7;i++){
+     const z=lip-30+i*4.8,y=rampY(z);
+     beam(group,steel,[x,y-.4,-z],[x+side*1.4,y-3.4,-z+2],.24);
+   }
+ }
+ for(const d of [50,100,150,200,250]){
+   const z=lip+d,y=snowY(z),x=half+2.28;
+   box(group,steel,x,y+.64,-z,.18,1.3,.34);
+   typography(group,d+' M',1.86,.47,x,y+1.08,-z+.24);
+ }
+ trees(group,half,end);
+ for(const s of [-1,1]){
+   const x=s*(half+9),z=-stadium+8;
+   box(group,chalk,x+s*2.5,end-1.04,z,7.2,2.05,67);
+   for(let row=0;row<8;row++){
+     const xx=x+s*row*.81,yy=end+row*.48;
+     box(group,chalk,xx,yy-.27,z,1.0,.53,67);
+     box(group,steel,xx+s*.30,yy+.055,z,.10,.13,67);
+     for(let n=0;n<48;n++){
+       if(n%12===0||hash(n+row*52)<.24)continue;
+       box(group,[teal,steel,amber,red][(n+row*3)%4],xx,yy+.26,z-32+n*1.35,.53,.36,.6).castShadow=false;
      }
    }
-   for(const z of [-174,-218]){
-     box(group,steel,x,end+5.9,z,.24,12,.28);
-     box(group,bib,x,end+12,z,2.45,.85,.35);
-     box(group,trim,x+side*1.8,end+1.9,z,.17,3.8,.18);
+   const roof=box(group,steel,x+s*3.1,end+6.35,z,8,.30,69);roof.rotation.z=-s*.107;
+   for(let d=-33;d<=35;d+=11){
+     const zz=z+d;
+     beam(group,steel,[x+s*6.1,end,zz],[x+s*6.1,end+6,zz],.29);
+     beam(group,steel,[x+s*6.1,end+5.2,zz],[x-s*.6,end+6.75,zz],.20);
+     box(group,light,x+s*.10,end+6.23,zz,1.2,.11,.35);
+   }
+   for(const zz of [z-38,z+40]){
+     box(group,steel,x,end+7.2,zz,.30,14.4,.30);
+     box(group,steel,x,end+14.15,zz,3.6,.98,.34);
+     for(let j=-1;j<=1;j++)box(group,light,x+j*1.05,end+14.15,zz+.19,.86,.63,.12);
    }
  }
- return group;
-}
-const ball=new T.SphereGeometry(1,14,10);
-function limb(group,m,x,y,z,sx,sy,sz){
- const piece=new T.Mesh(ball,m);piece.position.set(x,y,z);piece.scale.set(sx,sy,sz);
- piece.castShadow=true;group.add(piece);return piece;
-}
-function pivot(group,x,y,z){
- const o=new T.Group();o.position.set(x,y,z);group.add(o);return o;
-}
-export function skier(scene,index){
- const root=new T.Group();scene.add(root);
- const torso=pivot(root,0,.78,0),suit=material([0xdb573f,0x397eb3,0xaf5dbe,0xe89e39][index%4]);
- limb(torso,suit,0,.24,0,.29,.43,.19);
- box(torso,bib,0,.31,.133,.43,.30,.13);
- limb(torso,suit,0,.74,-.03,.19,.22,.20);
- limb(torso,visor,0,.755,-.165,.18,.101,.085);
- const boots=[],legs=[],arms=[],boardMaterial=material(0x38d5de,.33,.32);
- for(const side of [-1,1]){
-   const leg=pivot(root,side*.14,.74,0),knee=pivot(leg,0,-.31,0);
-   limb(leg,suit,0,-.14,0,.113,.20,.113);
-   limb(knee,suit,0,-.16,0,.092,.21,.091);
-   const arm=pivot(torso,side*.27,.48,0);
-   limb(arm,suit,0,-.13,0,.087,.22,.08);
-   limb(arm,glove,0,-.34,0,.072,.14,.075);
-   arms.push(arm);legs.push([leg,knee]);
-   const ski=pivot(root,side*.145,0,0);
-   box(ski,boardMaterial,0,.038,-.19,.13,.055,2.08);
-   box(ski,boardMaterial,0,.07,-1.24,.125,.055,.19).rotation.x=-.24;
-   box(ski,dark,0,.12,0,.13,.15,.33);
-   boots.push(ski);
- }
- return {root,boardMaterial,pose(p,dt){
-   const air=p.phase==='air',crash=p.phase==='crash',cheer=p.phase==='cheer';
-   const blend=1-Math.exp(-dt*12);
-   torso.rotation.x=T.MathUtils.lerp(torso.rotation.x,air?-.92-p.lean*.25:cheer?.03:-.44-p.lean*.12,blend);
-   root.rotation.z=T.MathUtils.lerp(root.rotation.z,crash?1.34:p.x*.025,blend);
-   root.rotation.x=T.MathUtils.lerp(root.rotation.x,air?.09:crash?.50:0,blend);
-   for(let i=0;i<2;i++){
-     const side=i===0?-1:1,[leg,knee]=legs[i];
-     leg.rotation.x=T.MathUtils.lerp(leg.rotation.x,air?.08:cheer?0:.38,blend);
-     knee.rotation.x=T.MathUtils.lerp(knee.rotation.x,air?0:cheer?-.01:-.72,blend);
-     boots[i].rotation.y=T.MathUtils.lerp(boots[i].rotation.y,air?-side*.29:0,blend);
-     arms[i].rotation.x=T.MathUtils.lerp(arms[i].rotation.x,cheer?-2.5:air?.9:.43,blend);
-     arms[i].rotation.z=T.MathUtils.lerp(arms[i].rotation.z,side*(cheer?.6:air?.30:.13),blend);
-   }
- }};
+ const far=-stadium-17;
+ box(group,steel,0,end+2.1,far,count*8+16,4.2,6);
+ box(group,glass,0,end+2.45,far+3.02,count*8+14,2.6,.07);
+ box(group,wood,0,end+4.25,far,count*8+18,.38,7);
+ typography(group,'LAST SHIFT   /   ALPINE JUMP',9,1.2,0,end+5,far+3.03);
+ batchScenery(group);
 }

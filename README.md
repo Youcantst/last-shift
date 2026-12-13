@@ -80,3 +80,11 @@ Last Shiftのロビーで、準備OKの上にあるモード切替から **Who I
 `/build-lab/` opens the first-person town arena. Create an A or B team room, or join a public room by selecting a team. A round starts when both teams are represented. New players during a round spectate until the next one.
 
 The F2 panel in either mode accepts the shared game passcode by default. The optional server environment variable `GAME_ADMIN_CODE` overrides it.
+
+## スキージャンプ
+
+ロビーのモード切替で「スキージャンプ」を選び、「準備OK」を押します。1人では記録更新、2〜4人では5本の合計飛距離で競います。「スキーランキング」はロビー内で開けます。
+
+- W / S で重心、A / D で左右を調整します。踏み切りバーが出たら Space でジャンプし、着地直前にもう一度 Space を押します。
+- 踏み切りを逃したジャンプは記録無効です。ランキングやコインには反映されません。
+- ランキングと板ショップの保存先はサーバーの `data/ski-jump.json` です。ホストPCのフォルダーを移す場合は、このファイルも引き継げます。

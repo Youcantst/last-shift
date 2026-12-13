@@ -1,22 +1,41 @@
-export const lip=48,windowStart=39.5,ideal=46.65;
+export const lip=195,windowStart=77,ideal=189,stadium=lip+325;
 export const laneX=(lane,count)=>(lane-(count-1)*.5)*8;
 export const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-export const rampY=z=>55-.70*z+.0044*z*z;
+const bend=lip-26;
+export function rampY(z){
+ const approach=clamp(z,0,77);
+ const uphill=clamp(z-bend,0,lip-bend);
+ return 113-.95*approach+.004*approach**2-.16*Math.max(0,z-77)+.0108*uphill**2;
+}
 export function snowY(z){
- const d=Math.max(0,z-lip);
- return rampY(lip)-4.5-.39*Math.min(d,127)-Math.max(0,d-127)*.075;
+ if(z<=lip)return rampY(z);
+ const d=z-lip,steep=Math.min(d,220),flatten=clamp((d-220)/58,0,1);
+ return rampY(lip)-.18*steep-.00125*steep**2-42.34*(flatten-.5*flatten**2);
 }
 export const skis=[
  {id:'summit',name:'サミット',color:0x38d5de,cost:0},{id:'sunrise',name:'サンライズ',color:0xff8354,cost:270},
  {id:'aurora',name:'オーロラ',color:0xb696ff,cost:580},{id:'lime',name:'ライム',color:0xa5ef65,cost:950},
  {id:'ice',name:'アイスブルー',color:0x81aeff,cost:1450},{id:'gold',name:'ゴールド',color:0xffd058,cost:2100}
 ];
-export const newRun=()=>({z:0,x:0,y:rampY(0),v:7,vy:0,lean:0,phase:'run',distance:0,time:0,landAt:-10,done:false});
+export const newRun=()=>({z:0,x:0,y:rampY(0),v:0,vy:0,lean:0,phase:'run',distance:0,time:0,landAt:-10,done:false});
 export function pressJump(p){
  if(p.phase==='run'&&p.z>=windowStart&&p.z<lip){
-   const timing=Math.exp(-((p.z-ideal)**2)/7);
-   p.phase='air';p.launch=p.z;p.v+=2.2*timing;p.vy=1+4.2*timing-.5*Math.abs(p.lean-.45);
+   const timing=Math.exp(-((p.z-ideal)**2)/400);
+   p.phase='air';p.launch=p.z;p.v+=3.6*timing;
+   const lift=4+4.4*timing-1.15*Math.abs(p.lean-.45);
+   const timeToLip=(lip-p.z)/p.v;
+   const clearance=(rampY(lip)-p.y)/timeToLip+timeToLip*8+1.9;
+   p.vy=p.z>=bend?Math.max(lift,clearance):lift;
  }else if(p.phase==='air')p.landAt=p.time;
+}
+function flight(p,dt,gravity){
+ const oldZ=p.z,oldY=p.y;
+ p.vy-=gravity*dt;p.z+=p.v*dt;p.y+=p.vy*dt;
+ if(p.y>snowY(p.z))return false;
+ const previous=oldY-snowY(oldZ),current=p.y-snowY(p.z);
+ p.z=oldZ+(p.z-oldZ)*clamp(previous/(previous-current||1),0,1);
+ p.y=snowY(p.z);
+ return true;
 }
 export function stepRun(p,input,dt){
  if(p.done)return;
@@ -24,30 +43,31 @@ export function stepRun(p,input,dt){
  const steering=input.side||0,lean=input.lean||0;
  p.lean+=(lean-p.lean)*Math.min(1,5*dt);
  if(p.phase==='run'){
-   p.x=clamp(p.x+steering*2.6*dt,-2.72,2.72);
-   p.v=Math.min(32,p.v+(6.8+1.4*p.lean-.58*Math.abs(steering)-.16*Math.abs(p.x))*dt);
-   p.z+=p.v*dt;p.y=rampY(p.z);
-   if(p.z>=lip){p.z=lip;p.y=rampY(lip);p.phase='crash';p.crashAt=p.time;}
+   p.x=clamp(p.x+steering*3.2*dt,-2.72,2.72);
+   const top=40+3*p.lean;
+   p.v=Math.min(top,p.v+(9.7+1.4*p.lean-.58*Math.abs(steering)-.16*Math.abs(p.x))*dt);
+   p.z+=p.v*dt;p.y=rampY(Math.min(p.z,lip));
+   if(p.z>=lip){p.z=lip;p.phase='miss';p.invalid=true;p.vy=2.3;}
  }else if(p.phase==='air'){
-   const oldZ=p.z,oldY=p.y;
-   p.x=clamp(p.x+steering*2.2*dt,-3.55,3.55);
-   const idealLean=p.z-p.launch<48?.32:.66,form=Math.max(0,1-Math.abs(p.lean-idealLean));
-   p.v=Math.max(18,p.v-(.78+.52*Math.abs(p.x)-.54*form)*dt);
-   p.vy-= (9.25-1.82*form)*dt;
-   p.z+=p.v*dt;p.y+=p.vy*dt;
-   if(p.z>=lip&&p.y<=snowY(p.z)){
-     const previous=oldY-snowY(oldZ),current=p.y-snowY(p.z);
-     const blend=clamp(previous/(previous-current||1),0,1);
-     p.z=oldZ+(p.z-oldZ)*blend;p.y=snowY(p.z);
-     p.distance=Math.max(0,Math.round((p.z-p.launch)*1000));
-     p.clean=p.time-p.landAt<.32&&p.lean<.66&&Math.abs(p.x)<2.7;
-     p.phase='runout';p.landed=true;p.stopAt=Math.max(p.z+8,lip+146);
+   p.x=clamp(p.x+steering*2.2*dt,-3.46,3.46);
+   const idealLean=p.z-p.launch<55?.32:.66,form=Math.max(0,1-Math.abs(p.lean-idealLean));
+   p.v=Math.max(27,p.v-(1.1+.68*Math.abs(p.x)-.60*form)*dt);
+   if(flight(p,dt,13.1-2.1*form)){
+     p.distance=Math.round((p.z-p.launch)*1000);
+     p.clean=p.time-p.landAt<.32&&p.lean<.70&&Math.abs(p.x)<2.7;
+     p.phase='runout';p.landed=true;p.landTime=p.time;p.landSpeed=p.v;
    }
  }else if(p.phase==='runout'){
-   p.v=Math.max(6,p.v-8.1*dt);p.z+=p.v*dt;p.y=snowY(p.z);
-   if(p.z>=p.stopAt){p.phase='cheer';p.done=true;p.v=0;}
+   const remaining=stadium-p.z;
+   const goal=Math.min(p.landSpeed,Math.sqrt(Math.max(0,remaining)*19));
+   p.v+=(goal-p.v)*Math.min(1,5*dt);p.z+=p.v*dt;p.y=snowY(p.z);
+   if(p.z>=stadium-.16){p.z=stadium;p.y=snowY(p.z);p.phase='cheer';p.cheerAt=p.time;p.v=0;}
+ }else if(p.phase==='cheer'){
+   if(p.time-p.cheerAt>2)p.done=true;
+ }else if(p.phase==='miss'){
+   if(flight(p,dt,26)){p.phase='crash';p.crashAt=p.time;p.v=14;}
  }else if(p.phase==='crash'){
-   p.z+=Math.max(0,1-(p.time-p.crashAt))*8*dt;p.y=Math.max(snowY(p.z),p.y-4*dt);
-   if(p.time-p.crashAt>1.15)p.done=true;
+   p.v=Math.max(0,p.v-13*dt);p.z+=p.v*dt;p.y=snowY(p.z);
+   if(p.time-p.crashAt>2.6)p.done=true;
  }
 }

@@ -1,3 +1,4 @@
+import {openRanking} from './ski/ranking.mjs';
 import {arenaNames} from './fps/arena-layouts.mjs';
 import {createPartyMenu} from './party-menu.mjs';
 import {counterDuration} from './counter.mjs';
@@ -450,7 +451,9 @@ function launchMode(path,title,{match,access}){
 }
 socket.on('fpsLaunch',seat=>launchMode('/fps/','FPSチーム戦',seat));
 socket.on('whoLaunch',seat=>launchMode('/who/','Who I AM',seat));
-socket.on('skiLaunch',seat=>launchMode('/ski/','スキージャンプ',seat));
+$('skiRank').onclick=()=>openRanking($('skiLobbyRanking'),$('skiLobbyRecords'),$('skiLobbyRankStatus'));
+$('skiLobbyRankClose').onclick=()=>$('skiLobbyRanking').close();
+socket.on('skiLaunch',seat=>{if($('skiLobbyRanking').open)$('skiLobbyRanking').close();launchMode('/ski/','スキージャンプ',seat);});
 addEventListener('message',event=>{
  if(event.origin!==location.origin||event.source!==fpsFrame.contentWindow)return;
  if(!['who-return','fps-return','ski-return'].includes(event.data?.type))return;

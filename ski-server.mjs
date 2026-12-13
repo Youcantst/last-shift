@@ -21,7 +21,7 @@ export function attachSki(io,app){
    for(const p of m.players)p.socket?.emit('skiEnd');
  }
  function start(m,now){
-   m.round++;m.phase='count';m.goAt=now+3100;
+   m.round++;m.phase='count';m.goAt=now+9700;
    for(const p of m.players){
      p.run=newRun();p.input={lean:0,side:0};p.reward=0;p.personalBest=false;p.rank=0;p.scored=false;
    }
@@ -87,7 +87,7 @@ export function attachSki(io,app){
      if(m.phase==='count'&&now>=m.goAt)m.phase='play';
      if(m.phase==='play'){
        for(const p of m.players){
-         if(p.left){p.run.done=true;continue;}
+         if(p.left){p.run.done=true;p.run.invalid=!p.run.landed;continue;}
          stepRun(p.run,now-p.inputAt<220?p.input:{lean:0,side:0},.025);
          if((p.run.landed||p.run.done)&&!p.scored)record(p);
        }
@@ -102,7 +102,7 @@ export function attachSki(io,app){
      }
      if(now-m.synced<65)continue;
      m.synced=now;
-     const players=m.players.map((p,i)=>({id:p.id,lane:i,name:p.name,run:p.run,board:p.key?profile(p).selected:'summit',results:p.results,left:p.left,ready:p.next}));
+     const players=m.players.map((p,i)=>({id:p.id,lane:i,name:p.name,suit:p.suit,slot:p.slot,run:p.run,board:p.key?profile(p).selected:'summit',results:p.results,left:p.left,ready:p.next}));
      for(const p of m.players)if(p.socket)p.socket.volatile.emit('skiState',{
        now,phase:m.phase,goAt:m.goAt,round:m.round,maxRounds:m.maxRounds,players,
        self:p.id,stats:profile(p),reward:p.reward,rank:p.rank,personalBest:p.personalBest
@@ -112,7 +112,7 @@ export function attachSki(io,app){
  return {
    register(squad,onFinish){
      const id=token();
-     const players=squad.map(({id,name})=>({id,name,access:token(),run:newRun(),results:[],input:{lean:0,side:0}}));
+     const players=squad.map(({id,name,suit,slot})=>({id,name,suit,slot,access:token(),run:newRun(),results:[],input:{lean:0,side:0}}));
      matches.set(id,{id,players,onFinish,phase:'waiting',created:Date.now(),round:0,maxRounds:players.length===1?1:5,synced:0});
      return players.map(p=>({id:p.id,match:id,access:p.access}));
    },

@@ -187,3 +187,9 @@ body.party-lobby #front{top:auto;bottom:clamp(14px,4vh,45px);transform:none}
 @media(max-height:550px){#waitingBar.party-left{max-height:calc(100dvh - 64px)}}
 #lobbyMusic{white-space:nowrap}
 #lobbyMusic[aria-pressed="true"]{color:var(--aqua)}
+
+#skiLobbyRanking{width:min(620px,calc(100% - 24px));max-height:80dvh;padding:18px 22px;background:#101f29;color:#e8f8ff;border:1px solid #60b9c3;border-radius:14px}
+#skiLobbyRanking::backdrop{background:#08131dbb}
+#skiLobbyRanking header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#skiLobbyRanking table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#skiLobbyRanking td,#skiLobbyRanking th{text-align:left;padding:9px 5px;border-bottom:1px solid #385363;overflow-wrap:anywhere}

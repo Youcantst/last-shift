@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {ideal,lip,newRun,pressJump,rampY,snowY,stadium,stepRun,windowStart} from '../public/ski/course.mjs';
+
+const tick=1/80;
+function replay(launch,lean=.65){
+ const run=newRun(),phases=new Set();
+ let begins,ends,distanceAtLanding,peak=0;
+ for(let i=0;i<4000&&!run.done;i++){
+   if(run.phase==='run'&&run.z>=windowStart)begins??=run.time;
+   if(run.phase==='run'&&run.z>=launch)pressJump(run);
+   stepRun(run,{lean,side:0},tick);
+   if(run.phase!=='run')ends??=run.time;
+   if(run.phase==='runout')distanceAtLanding??=run.distance;
+   phases.add(run.phase);peak=Math.max(peak,run.v);
+   assert.ok(run.y>=snowY(run.z)-1e-6);
+ }
+ return {run,phases,begins,ends,distanceAtLanding,peak};
+}
+
+test('alpine ski keeps the takeoff window near three seconds at sustained speeds',()=>{
+ for(const lean of [-1,0,1]){
+   const {ends,begins,peak}=replay(Infinity,lean);
+   assert.ok(ends-begins>=2.65&&ends-begins<=3.25);
+   assert.ok(peak>=36);
+ }
+});
+
+test('a timed jump scores only at touchdown and sails through to the stands',()=>{
+ assert.ok(rampY(lip-20)<rampY(lip-24));
+ assert.ok(rampY(lip)>rampY(lip-6)+1.8);
+ const big=replay(ideal),early=replay(windowStart);
+ assert.ok(big.run.distance>180000);
+ assert.ok(early.run.distance>0&&early.run.distance<big.run.distance);
+ assert.equal(big.distanceAtLanding,big.run.distance);
+ assert.deepEqual([...big.phases],['run','air','runout','cheer']);
+ assert.equal(big.run.z,stadium);
+ assert.equal(big.run.done,true);
+});
+
+test('missing the lip produces an invalid hop, crash, and no distance',()=>{
+ const {run,phases}=replay(lip);
+ assert.deepEqual([...phases],['run','miss','crash']);
+ assert.equal(run.invalid,true);
+ assert.equal(run.landed,undefined);
+ assert.equal(run.distance,0);
+ assert.equal(run.done,true);
+});

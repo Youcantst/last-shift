@@ -1,14 +1,15 @@
 import * as T from 'three';
-import {buildVenue,skier} from './venue.mjs';
+import {buildVenue} from './venue.mjs';
+import {skier} from './skier.mjs';
+import {openRanking} from './ranking.mjs';
 import {skiSound} from './sound.mjs';
-import {clamp,lip,windowStart,laneX,skis,rampY,snowY} from './course.mjs';
+import {clamp,lip,windowStart,laneX,skis,snowY,stadium} from './course.mjs';
 
 const $=id=>document.getElementById(id),meters=value=>(value/1000).toFixed(3)+' m';
 const auth=Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
 const sound=skiSound(),pressed=new Set();
 let state,socket,offset=0,frameAt=0,roundSignature='',lastCue='',lastPhase='',lastResult='';
 const tap=()=>{sound.unlock();if(state?.phase==='play'&&!document.querySelector('dialog[open]'))socket.emit('skiJump');};
-const formatDate=new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeStyle:'short'});
 function rows(element,records){
  $(element).replaceChildren(...records.map(record=>{
    const row=document.createElement('tr');
@@ -26,7 +27,7 @@ $('music').onclick=()=>{$('music').textContent=sound.toggle()?'音 オン':'音 
 document.addEventListener('pointerdown',()=>sound.unlock(),{once:true,capture:true});
 document.addEventListener('keydown',e=>{
  sound.unlock();
- if(document.querySelector('dialog[open]')||e.target instanceof HTMLButtonElement)return;
+ if(document.querySelector('dialog[open]')||(e.code==='Space'&&e.target instanceof HTMLButtonElement))return;
  if(['KeyA','KeyD','KeyW','KeyS','Space'].includes(e.code))e.preventDefault();
  if(e.code==='Space'&&!e.repeat)tap();
  pressed.add(e.code);
@@ -39,17 +40,7 @@ for(const button of document.querySelectorAll('[data-key]')){
  for(const type of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(type,()=>pressed.delete(key));
 }
 $('jump').onpointerdown=e=>{e.preventDefault();tap();};
-async function ranking(){
- if(!$('ranking').open)$('ranking').showModal();
- $('rankStatus').textContent='読み込み中…';
- try{
-   const req=await fetch('./records',{cache:'no-store'});
-   if(!req.ok)throw Error('records');
-   const board=await req.json();
-   rows('records',board.map(r=>[r.rank,r.name,meters(r.distance),formatDate.format(r.at)]));
-   $('rankStatus').textContent=board.length?'':'まだ記録がありません';
- }catch{$('rankStatus').textContent='ランキングを取得できませんでした';}
-}
+const ranking=()=>openRanking($('ranking'),$('records'),$('rankStatus'));
 $('rank').onclick=$('resultRank').onclick=ranking;
 $('rankClose').onclick=()=>$('ranking').close();
 function shop(){
@@ -91,59 +82,121 @@ function showResult(me){
    $('resultTitle').textContent=state.maxRounds===1?'ジャンプ結果':state.round===state.maxRounds?'最終結果':'第'+state.round+'本の結果';
    $('resultNote').textContent=me.run.distance?
      [me.run.clean?'きれいな着地':'着地', '+'+state.reward+' コイン',state.personalBest?'自己ベスト更新':'',state.rank?'ランキング '+state.rank+'位':''].filter(Boolean).join('　·　')
-     :'踏み切り失敗　·　0.000 m';
+     :'今回の記録は無効です';
    const sorted=state.players.map(p=>({...p,total:p.results.reduce((a,b)=>a+b,0)})).sort((a,b)=>b.total-a.total);
-   rows('standings',sorted.map((p,i)=>[i+1,p.name,meters(p.run.distance),meters(p.total)]));
+   rows('standings',sorted.map((p,i)=>[i+1,p.name,p.run.invalid?'無効':meters(p.run.distance),meters(p.total)]));
    if(!$('results').open)$('results').showModal();
  }
  $('next').disabled=Boolean(me.ready);
  $('next').textContent=me.ready?'待機中…':state.maxRounds===1?'もう一度':state.round===state.maxRounds?'ロビーへ':'次のジャンプ';
 }
 function startView(){
- const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,innerWidth/innerHeight,.05,540);
- scene.background=new T.Color(0x87bbdf);scene.fog=new T.FogExp2(0x98beda,.0026);
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(60,innerWidth/innerHeight,.12,2100);
+ scene.background=new T.Color(0xb9d1e5);scene.fog=new T.FogExp2(0xb6cbdc,.00086);
  const renderer=new T.WebGLRenderer({antialias:true});
- renderer.setPixelRatio(Math.min(devicePixelRatio,matchMedia('(pointer:coarse)').matches?1.15:1.6));
+ const mobile=matchMedia('(pointer:coarse)').matches;
+ renderer.setPixelRatio(Math.min(devicePixelRatio,mobile?1.15:1.5));
  renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
- renderer.toneMapping=T.ACESFilmicToneMapping;
+ renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;
  $('world').append(renderer.domElement);
- scene.add(new T.HemisphereLight(0xd2efff,0x60748e,2.4));
- const sun=new T.DirectionalLight(0xffebce,2.8);
- sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.normalBias=.03;
- Object.assign(sun.shadow.camera,{left:-26,right:26,top:27,bottom:-27,far:145});
+ scene.add(new T.HemisphereLight(0xb9d9ff,0x84949f,1.58));
+ const sun=new T.DirectionalLight(0xffe4c2,3.2);
+ sun.castShadow=true;sun.shadow.mapSize.set(mobile?1024:1536,mobile?1024:1536);sun.shadow.normalBias=.045;
+ Object.assign(sun.shadow.camera,{left:-31,right:31,top:31,bottom:-31,far:155});
  scene.add(sun,sun.target);
- const look=new T.Vector3(0,41,-12),desired=new T.Vector3(0,59,7),target=new T.Vector3();
- camera.position.copy(desired);camera.lookAt(look);
+ const look=new T.Vector3(),desired=new T.Vector3(),target=new T.Vector3(),impact=new T.Vector3();
  addEventListener('resize',()=>{
    renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
  });
- let actors,last=performance.now();
+ let actors,last=performance.now(),shot='';
  function render(now){
    requestAnimationFrame(render);
    const dt=Math.min(.06,(now-last)/1000);last=now;
    if(state){
      if(!actors){
        buildVenue(scene,state.players.length);
-       actors=state.players.map((_,i)=>skier(scene,i));
+       actors=state.players.map(p=>skier(scene,p));
      }
      const me=state.players.find(p=>p.id===state.self),meIndex=me.lane,p=me.run;
      const age=state.phase==='play'?clamp((now-frameAt)/1000,0,.085):0;
-     const key=state.round+':'+state.phase;
-     if(roundSignature!==key){roundSignature=key;if(state.phase==='count')camera.position.set(laneX(meIndex,actors.length),p.y+3.2,5.4);}
+     const key=String(state.round);
+     const reset=roundSignature!==key;
+     if(reset)roundSignature=key;
      for(const [i,item] of state.players.entries()){
        const run=item.run,actor=actors[i],z=run.z+(run.done?0:age*run.v);
-       const y=run.phase==='air'?run.y+run.vy*age:run.phase==='run'?rampY(Math.min(z,lip)):run.phase==='runout'?snowY(z):run.y;
-       target.set(laneX(i,actors.length)+run.x,y+.03,-z);
-       actor.root.position.lerp(target,1-Math.exp(-dt*18));
-       if(state.phase==='count')actor.root.position.copy(target);
+       const flying=run.phase==='air'||run.phase==='miss';
+       const y=flying?Math.max(snowY(z),run.y+run.vy*age):snowY(z);
+       target.set(laneX(i,actors.length)+run.x,y+.025,-z);
+       const touchdown=actor.phase==='air'&&run.phase==='runout';
+       actor.phase=run.phase;
+       if(reset||touchdown||state.phase==='count')actor.root.position.copy(target);
+       else actor.root.position.lerp(target,1-Math.exp(-dt*24));
        actor.root.visible=!item.left;actor.pose(run,dt);
        actor.boardMaterial.color.setHex(skis.find(s=>s.id===item.board)?.color??skis[0].color);
      }
-     const own=actors[meIndex].root.position,air=p.phase==='air';
-     desired.set(own.x+(p.done?2.2:0),own.y+(air?3.1:2.28),own.z+(air?6.65:5.6));
-     target.set(own.x,own.y+(air?-.95:.12),own.z-(air?13:10));
-     camera.position.lerp(desired,1-Math.exp(-dt*9));look.lerp(target,1-Math.exp(-dt*10));camera.lookAt(look);
-     sun.target.position.copy(own);sun.position.copy(own).add(desired.set(-28,61,18));
+     const own=actors[meIndex].root.position,until=(state.goAt-Date.now()-offset)/1000;
+     let view='ride',fov=57+clamp(p.v/45,0,1)*10,caption='';
+     const gateBlend=clamp(p.z/12,0,1);
+     desired.set(own.x+.38,own.y+2.65+gateBlend,own.z+3.15+gateBlend*2.55);
+     target.set(own.x,own.y+.95,own.z-2.8);
+     if(state.phase==='waiting'||(state.phase==='count'&&until>6.02)){
+       view='overview';caption='アルパイン・ジャンプ台';
+       const pan=clamp((9.7-until)/3.68,0,1),side=meIndex<(actors.length-1)/2?-1:1;
+       desired.set(side*(36-pan*12),own.y+17-pan*5,37-pan*14);
+       target.set(own.x*.4,own.y-25,-119);fov=59;
+     }else if(state.phase==='count'&&until>4.35){
+       view='lip';caption='踏み切り台';
+       const pan=clamp((6.02-until)/1.67,0,1);
+       desired.set(31+pan*3,snowY(lip)+9,-lip+13-pan*4.2);
+       target.set(0,snowY(lip)+3,-lip+5);fov=53;
+     }else if(state.phase==='count'&&until>3.12){
+       view='gate';caption='スタートゲート';
+       const pan=clamp((4.35-until)/1.23,0,1);
+       desired.set(own.x+2.18-pan*.53,own.y+1.85+pan*.25,own.z-3.5+pan*.62);
+       target.set(own.x,own.y+1.07,own.z+.15);fov=52;
+     }else if(p.phase==='air'||p.phase==='miss'){
+       const flight=clamp((p.z-(p.launch??lip))/60,0,1);
+       desired.set(own.x+.62+flight*1.45,own.y+2.55,own.z+6.45);
+       target.set(own.x,own.y+.58,own.z-3.2);
+     }else if(p.phase==='runout'){
+       const since=Math.max(0,p.time-p.landTime);
+       view=since<1.75?'touchdown':'stadium';
+       caption=since<1.75?'着地':'フィニッシュ滑走';
+       if(view==='touchdown'){
+         desired.set(own.x+6.5-since*1.25,own.y+2.55+since*.34,own.z-4.4+since*2.5);
+         fov=50-since*6;
+       }else{
+         const closing=clamp((stadium-p.z)/48,0,1);
+         desired.set(own.x-4.0-closing*4.8,own.y+2.38+closing*3.1,own.z-5-closing*4.2);
+         fov=45+closing*11;
+       }
+       target.set(own.x,own.y+1.02,own.z);
+     }else if(p.phase==='cheer'){
+       view='cheer';caption='フィニッシュ';
+       const pan=clamp((p.time-p.cheerAt)*.5,0,1);
+       desired.set(own.x-3.45+pan*1.5,own.y+2.28,own.z-5.8+pan*1.06);
+       target.set(own.x,own.y+1.1,own.z);fov=41-pan*4;
+     }else if(p.phase==='crash'){
+       view='crash';caption='記録無効';
+       actors[meIndex].crashPosition(impact);
+       desired.set(impact.x+4.25,impact.y+2.65,impact.z+4.3);
+       target.copy(impact);fov=49;
+     }
+     // The camera moves back along an uphill slope. Clamp against the actual
+     // surface beneath the lens, including after interpolation.
+     const cut=reset||view!==shot;
+     if(cut){camera.position.copy(desired);look.copy(target);camera.fov=fov;}
+     else{
+       camera.position.lerp(desired,1-Math.exp(-dt*(view==='ride'?18:9)));
+       look.lerp(target,1-Math.exp(-dt*13));
+       camera.fov=T.MathUtils.lerp(camera.fov,fov,1-Math.exp(-dt*8));
+     }
+     shot=view;
+     camera.position.y=Math.max(camera.position.y,snowY(-camera.position.z)+1.15);
+     camera.updateProjectionMatrix();camera.lookAt(look);
+     $('shot').textContent=caption;$('shot').hidden=!caption||state.phase==='result';
+     document.body.classList.toggle('cinema',Boolean(caption)&&state.phase!=='result');
+     sun.target.position.copy(own);sun.position.copy(own).add(desired.set(-47,77,-38));
      drawHud(me,age,now);
    }
    renderer.render(scene,camera);
@@ -157,13 +210,14 @@ function drawHud(me,age,now){
  $('needle').style.left=100*clamp((lip-estimate)/(lip-windowStart),0,1)+'%';
  $('round').textContent=state.maxRounds===1?'個人記録':Math.max(1,state.round)+' / 5 本';
  const distance=p.phase==='air'?Math.max(0,estimate-p.launch)*1000:p.distance;
- $('distance').textContent=meters(distance);
+ $('distance').textContent=p.invalid?'記録無効':meters(distance);
+ sound.motion(p.v,p.phase);
  $('speed').textContent=Math.round(p.v*3.6)+' km/h';
  let banner='';
  if(state.phase==='waiting')banner='選手を待機中';
- else if(state.phase==='count')banner=String(clamp(Math.ceil((state.goAt-Date.now()-offset)/1000),1,3));
- else if(Date.now()+offset<state.goAt+710)banner='GO!';
- else if(p.phase==='crash'&&!p.done)banner='0.000 m';
+ else if(state.phase==='count'&&state.goAt-Date.now()-offset<=3050)banner=String(clamp(Math.ceil((state.goAt-Date.now()-offset)/1000),1,3));
+ else if(play&&Date.now()+offset<state.goAt+710)banner='GO!';
+
  $('count').textContent=banner;$('count').hidden=!banner;
  if(banner!==lastCue){
    if(/^[1-3]$/.test(banner))sound.cue('count');
