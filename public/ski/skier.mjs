@@ -49,7 +49,7 @@ function falling(R,frame,bones,position,speed){
  }
  let simulated=0;
  return {step(elapsed){
-   while(simulated+world.timestep<=elapsed){world.step();simulated+=world.timestep;}
+   for(let steps=0;steps<8&&simulated+world.timestep<=elapsed;steps++){world.step();simulated+=world.timestep;}
    for(const {bone,body,offset} of active.values()){
      const rotation=orientation.copy(body.rotation());
      local.copy(body.translation()).sub(tmp.copy(offset).applyQuaternion(rotation));
@@ -123,9 +123,23 @@ export function skier(scene,player){
    root.worldToLocal(anklePosition);
    ski.position.copy(anklePosition);
  }
- return {root,boardMaterial:surf,crashPosition(result){return doll?doll.position(result):result.copy(root.position);},pose(p,dt){
+ function resetPose(){
+   doll?.free();doll=null;
+   for(const [name,rest] of model.rests){
+     const bone=model.bones.get(name);
+     bone.position.copy(rest.p);bone.quaternion.copy(rest.q);
+   }
+   angle=0;lean=0;lastPhase='';
+   pivot.rotation.set(0,0,0);pivot.position.set(0,.14,0);
+ }
+ const head=new T.Vector3();
+ return {root,boardMaterial:surf,resetPose,headPosition(result){
+   const bone=model.bones.get('head');
+   if(bone)return bone.getWorldPosition(result);
+   return root.localToWorld(result.copy(head.set(0,1.95,0)));
+ },crashPosition(result){return doll?doll.position(result):result.copy(root.position);},pose(p,dt){
    const finishing=p.phase==='cheer';
-   if(p.phase!=='crash'&&doll){doll.free();doll=null;for(const [name,rest] of model.rests)model.bones.get(name).position.copy(rest.p);}
+   if(p.phase!=='crash'&&doll)resetPose();
    if(p.phase==='crash'&&R&&!doll&&model.bones.has('pelvis')){
      pivot.rotation.set(-.59,0,.31);pivot.position.y=.27;
      doll=falling(R,model.frame,model.bones,root.position,p.v);
@@ -143,7 +157,6 @@ export function skier(scene,player){
    const nextAngle=air?pitch:miss?-.09:Math.atan(grade);
    angle=runout&&lastPhase==='air'?nextAngle:T.MathUtils.lerp(angle,nextAngle,blend);
    pivot.rotation.set(crash?-1.23:angle*.58,0,crash?.9:-p.x*.04);
-   if(lastPhase==='crash'&&run){pivot.rotation.set(0,0,0);angle=0;}
    const windup=run&&p.timing!==undefined?clamp((z-lip+11)/11,0,1):0;
    const tuck=run?clamp(p.v/32,0,1)*(.45+.38*lean)+windup*.14:runout?.20:0;
    const contact=runout?Math.max(0,1-(p.time-p.landTime)*3):0;

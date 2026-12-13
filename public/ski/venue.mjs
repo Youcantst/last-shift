@@ -191,7 +191,7 @@ export function buildVenue(scene,count){
      strip(group,teal,x+s*3.55,.095,0,windowStart,.04,rampY);
      strip(group,amber,x+s*3.55,.095,windowStart,lip,.04,rampY);
      strip(group,teal,x+s*3.84,.065,landingStart,stadium,.028,landingY);
-     for(let d=20;d<=260;d+=10){
+     for(let d=20;d<=350;d+=10){
        const z=lip+d;box(group,d%40===0?red:teal,x+s*3.86,landingY(z)+.15,-z,.07,.32,.10);
      }
    }
@@ -221,7 +221,7 @@ export function buildVenue(scene,count){
      beam(group,steel,[x,y-.4,-z],[x+side*1.4,y-3.4,-z+2],.24);
    }
  }
- for(const d of [50,100,150,200,250]){
+ for(const d of [50,100,150,200,250,300,350]){
    const z=lip+d,y=landingY(z),x=half+2.28;
    box(group,steel,x,y+.64,-z,.18,1.3,.34);
    typography(group,d+' M',1.86,.47,x,y+1.08,-z+.24);

@@ -1,4 +1,4 @@
-export const lip=195,windowStart=77,ideal=189,landingStart=lip+14,stadium=lip+325;
+export const lip=195,windowStart=77,ideal=189,landingStart=lip+14,stadium=lip+407;
 export const laneX=(lane,count)=>(lane-(count-1)*.5)*8;
 export const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const bend=lip-26;
@@ -6,11 +6,11 @@ export function rampY(z){
  const approach=clamp(z,0,77);
  const uphill=clamp(z-bend,0,lip-bend);
  const run=Math.max(0,z-77);
- return 113-.95*approach+.004*approach**2-.16*run-5.22*(1-Math.exp(-run/30))+.0108*uphill**2;
+ return 113-.95*approach+.004*approach**2-.16*run-5.22*(1-Math.exp(-run/30))+.0068*uphill**2;
 }
 export function landingY(z){
- const d=Math.max(0,z-landingStart),steep=Math.min(d,220),flatten=clamp((d-220)/58,0,1);
- return rampY(lip)-8-.20*steep-.00090*steep**2-34.568*(flatten-.5*flatten**2);
+ const d=Math.max(0,z-landingStart),steep=Math.min(d,275),flatten=clamp((d-275)/74,0,1);
+ return rampY(lip)-8-.20*steep-.00090*steep**2-51.43*(flatten-.5*flatten**2);
 }
 export function snowY(z){
  if(z<=lip)return rampY(z);
@@ -52,14 +52,14 @@ export function stepRun(p,input,dt){
        p.phase='miss';p.invalid=true;p.vy=2.3;
      }else{
        p.phase='air';p.launch=lip;
-       p.v+=3.6*p.timing;
-       p.vy=4.6+8.4*p.timing-1.15*Math.abs(p.lean-.45);
+       p.v+=5.2+5.8*p.timing;
+       p.vy=2.6+3.9*p.timing-1.15*Math.abs(p.lean-.45);
      }
    }
  }else if(p.phase==='air'){
    p.x=clamp(p.x+steering*2.2*dt,-3.46,3.46);
    const idealLean=p.z-p.launch<55?.32:.66,form=Math.max(0,1-Math.abs(p.lean-idealLean));
-   p.v=Math.max(27,p.v-(1.1+.68*Math.abs(p.x)-.60*form)*dt);
+   p.v=Math.max(27,p.v-(.85+.68*Math.abs(p.x)-.60*form)*dt);
    if(flight(p,dt,13.1-2.1*form)){
      p.distance=Math.round((p.z-p.launch)*1000);
      p.clean=p.time-p.landAt<.32&&p.lean<.70&&Math.abs(p.x)<2.7;

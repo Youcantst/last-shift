@@ -67,8 +67,8 @@ export function skiSound(){
      if(!ctx||!enabled)return;
      const air=phase==='air'||phase==='miss';
      const goal=Math.min(1,speed/44);
-     ambience.gain.setTargetAtTime(goal*(air?.17:.30),ctx.currentTime,.17);
-     filter.frequency.setTargetAtTime((air?920:2300)+goal*630,ctx.currentTime,.19);
+     ambience.gain.setTargetAtTime(goal*(air?.075:.095),ctx.currentTime,.17);
+     filter.frequency.setTargetAtTime((air?780:1480)+goal*390,ctx.currentTime,.19);
    },
    cue(kind){
      if(!ctx||!enabled||ctx.state!=='running')return;

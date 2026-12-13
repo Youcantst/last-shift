@@ -4,3 +4,8 @@
 @media(pointer:coarse){#shot{bottom:25%;left:4%}}
 #timing.armed .track{border-color:#6df8b8;background:#184b4a}
 #timing.armed small{visibility:hidden}
+#world canvas{touch-action:none;cursor:grab}
+#world canvas:active{cursor:grabbing}
+#skip{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(60px,12%);z-index:1}
+#skip kbd{margin-left:.3em;color:#bce4ed}
+@media(pointer:coarse){#skip{display:none}}
