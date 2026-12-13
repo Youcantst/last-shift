@@ -153,13 +153,13 @@ function startView(){
    }
    if(state){
      if(!actors){
-       lanes=state.ghost?2:state.players.length;
+       lanes=state.players.length;
        buildVenue(scene,lanes);
        actors=state.players.map(p=>skier(scene,p));
        if(state.ghost)(replayReady??loadReplay(state.ghost)).then(replay=>{
          if(!replay)throw Error('replay');
          const ghostMaterial=new T.MeshBasicMaterial({color:0x70eaff,opacity:.46,transparent:true,depthWrite:false});
-         const actor=skier(scene,{suit:replay.suit,slot:0,lane:1},ghostMaterial);
+         const actor=skier(scene,{suit:replay.suit,slot:0,lane:0},ghostMaterial);
          ghost={actor,replay};actor.root.visible=false;
        }).catch(()=>{$('ghostDelta').textContent='ゴーストを読み込めませんでした';$('ghostDelta').hidden=false;});
 
@@ -193,7 +193,7 @@ function startView(){
        const elapsed=state.phase==='waiting'||state.phase==='count'?0:Math.min(state.elapsed+age,ghost.replay.frames.length*.025);
        ghostRun=replayPose(ghost.replay.frames,elapsed);
        ghost.actor.root.visible=true;
-       ghost.actor.root.position.set(laneX(1,lanes)+ghostRun.x,ghostRun.y+.025,-ghostRun.z);
+       ghost.actor.root.position.set(laneX(meIndex,lanes)+ghostRun.x,ghostRun.y+.025,-ghostRun.z);
        if(reset)ghost.actor.resetPose();
        ghost.actor.pose(ghostRun,dt);
      }
