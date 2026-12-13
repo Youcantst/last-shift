@@ -2,7 +2,7 @@ import * as T from 'three';
 import {originalSuitModel} from '../original-avatar.mjs';
 import {loadAvatar} from '../avatar-model.mjs';
 import {colors,suits,suitIndex} from '../rules.mjs';
-import {clamp,lip,rampY,snowY} from './course.mjs';
+import {clamp,landingY,lip,rampY,snowY} from './course.mjs';
 
 const physics=import('/physics/rapier.mjs').then(async ({default:R})=>{await R.init();return R;}).catch(error=>{
  console.error('Ski crash physics could not load',error);
@@ -19,10 +19,13 @@ const segments=[
 ];
 function falling(R,frame,bones,position,speed){
  const world=new R.World({x:0,y:-16,z:0});world.timestep=1/90;
- const z=-position.z,y=snowY(z),slope=(snowY(z+1)-snowY(z-1))/2;
- const ground=world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(0,y-.36,-z)
-   .setRotation(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.atan(slope))));
- world.createCollider(R.ColliderDesc.cuboid(40,.32,70).setFriction(.56),ground);
+ const z=-position.z,vertices=[],indices=[];
+ for(let i=0;i<=55;i++){
+   const along=z-6+i,y=landingY(along);
+   vertices.push(-30,y,-along,30,y,-along);
+   if(i){const j=(i-1)*2;indices.push(j,j+1,j+2,j+1,j+3,j+2);}
+ }
+ world.createCollider(R.ColliderDesc.trimesh(new Float32Array(vertices),new Uint32Array(indices)).setFriction(.56));
  const active=new Map(),tmp=new T.Vector3(),local=new T.Vector3(),q=new T.Quaternion(),orientation=new T.Quaternion();
  frame.updateWorldMatrix(true,true);
  for(const [id,parent,radius,half,offset] of segments){
@@ -44,10 +47,9 @@ function falling(R,frame,bones,position,speed){
      world.createImpulseJoint(R.JointData.spherical(a,b),linked.body,body,true);
    }
  }
- let accumulator=0;
- return {step(dt){
-   accumulator+=dt;
-   while(accumulator>=world.timestep){world.step();accumulator-=world.timestep;}
+ let simulated=0;
+ return {step(elapsed){
+   while(simulated+world.timestep<=elapsed){world.step();simulated+=world.timestep;}
    for(const {bone,body,offset} of active.values()){
      const rotation=orientation.copy(body.rotation());
      local.copy(body.translation()).sub(tmp.copy(offset).applyQuaternion(rotation));
@@ -91,6 +93,8 @@ export function skier(scene,player){
  let lastPhase='',angle=0,lean=0;
  const axis=new T.Vector3(1,0,0),turnAxis=new T.Vector3(0,0,1),turn=new T.Quaternion();
  const parentRotation=new T.Quaternion(),delta=new T.Quaternion(),worldAxis=new T.Vector3();
+ const anklePosition=new T.Vector3(),ankleRotation=new T.Quaternion(),inverseRoot=new T.Quaternion(),worldYaw=new T.Quaternion();
+ const soles=new T.Vector3(0,-.205,.018);
  function rotate(name,pitch,roll=0){
    const bone=model.bones.get(name),rest=model.rests.get(name);
    if(!bone||!rest)return;
@@ -104,24 +108,44 @@ export function skier(scene,player){
      bone.quaternion.copy(rest.q).multiply(delta.setFromAxisAngle(axis,pitch)).multiply(turn.setFromAxisAngle(turnAxis,roll));
    }
  }
+ function secureBoard(ski,key,ragdoll){
+   const ankle=model.bones.get('foot_'+key);
+   if(!ankle)return;
+   ankle.getWorldPosition(anklePosition);
+   if(!model.imported){
+     ankle.getWorldQuaternion(ankleRotation);
+     anklePosition.add(worldAxis.copy(soles).applyQuaternion(ankleRotation));
+     if(ragdoll){
+       root.getWorldQuaternion(inverseRoot).invert();
+       ski.quaternion.copy(inverseRoot).multiply(ankleRotation).multiply(worldYaw.setFromAxisAngle(T.Object3D.DEFAULT_UP,Math.PI));
+     }
+   }else anklePosition.y-=.15;
+   root.worldToLocal(anklePosition);
+   ski.position.copy(anklePosition);
+ }
  return {root,boardMaterial:surf,crashPosition(result){return doll?doll.position(result):result.copy(root.position);},pose(p,dt){
    const finishing=p.phase==='cheer';
    if(p.phase!=='crash'&&doll){doll.free();doll=null;for(const [name,rest] of model.rests)model.bones.get(name).position.copy(rest.p);}
-   if(p.phase==='crash'&&R&&!doll){
+   if(p.phase==='crash'&&R&&!doll&&model.bones.has('pelvis')){
      pivot.rotation.set(-.59,0,.31);pivot.position.y=.27;
      doll=falling(R,model.frame,model.bones,root.position,p.v);
    }
-   if(doll){if(!p.done)doll.step(dt);boards.forEach(ski=>ski.visible=false);lastPhase=p.phase;return;}
+   if(doll){
+     doll.step(Math.min(2.6,p.time-p.crashAt));
+     boards.forEach((ski,i)=>secureBoard(ski,i===0?'l':'r',true));
+     lastPhase=p.phase;return;
+   }
    const air=p.phase==='air',miss=p.phase==='miss',run=p.phase==='run',runout=p.phase==='runout',crash=p.phase==='crash';
    const blend=1-Math.exp(-dt*12);
    lean=T.MathUtils.lerp(lean,p.lean,blend);
    const pitch=air?-.17+.36*lean:0;
-   const z=p.z,grade=(snowY(z+.4)-snowY(z-.4))/.8;
+   const z=p.z,surface=run?rampY:landingY,grade=(surface(z+.4)-surface(z-.4))/.8;
    const nextAngle=air?pitch:miss?-.09:Math.atan(grade);
    angle=runout&&lastPhase==='air'?nextAngle:T.MathUtils.lerp(angle,nextAngle,blend);
    pivot.rotation.set(crash?-1.23:angle*.58,0,crash?.9:-p.x*.04);
    if(lastPhase==='crash'&&run){pivot.rotation.set(0,0,0);angle=0;}
-   const tuck=run?clamp(p.v/32,0,1)*(.45+.38*lean):runout?.20:0;
+   const windup=run&&p.timing!==undefined?clamp((z-lip+11)/11,0,1):0;
+   const tuck=run?clamp(p.v/32,0,1)*(.45+.38*lean)+windup*.14:runout?.20:0;
    const contact=runout?Math.max(0,1-(p.time-p.landTime)*3):0;
    const cheer=finishing?clamp((p.time-p.cheerAt)*3,0,1):0;
    const flight=air?clamp((p.z-p.launch)/13,0,1):0;
@@ -131,18 +155,26 @@ export function skier(scene,player){
    rotate('spine_03',bow*.38);
    rotate('neck_01',-bow*.36);
    boards.forEach((ski,i)=>{
-     const side=i===0?-1:1,key=side>0?'l':'r';
+     const side=i===0?-1:1,key=side<0?'l':'r';
      const stride=contact*side*.16;
      const thigh=-tuck*.88-contact*.56+stride+flight*.12,calf=tuck*1.44+contact*.85-flight*.07;
-     rotate('thigh_'+key,thigh,flight*side*.11);
+     rotate('thigh_'+key,thigh,-flight*side*.30);
      rotate('calf_'+key,calf);
-     rotate('foot_'+key,-thigh-calf);
+     rotate('foot_'+key,-thigh-calf,flight*side*.23);
      rotate('upperarm_'+key,tuck*.68+flight*.78-cheer*(2.54+.12*Math.sin(p.time*10+i)),side*(.10+flight*.31+cheer*.38));
      rotate('lowerarm_'+key,-tuck*.64-flight*.20-cheer*.32-contact*.43);
-     ski.visible=!crash;ski.rotation.set(angle,side*flight*.25,side*flight*.14);
+     ski.rotation.set(angle,0,side*flight*.07);
      ski.position.z=stride;ski.position.x=side*(.18+flight*.065);
      ski.position.y=(run?Math.max(0,rampY(Math.max(0,p.z-.34))-p.y)*.32:0);
+     if(air||miss||crash)secureBoard(ski,key,false);
    });
+   if(air){
+     const spacing=Math.max(0,boards[1].position.x-boards[0].position.x);
+     // Keep enough clear width between the tails as the tips open outward.
+     const tailClearance=Math.asin(clamp((spacing-.245)/1.66,0,1));
+     const yaw=Math.min(flight*.19,tailClearance);
+     boards[0].rotation.y=yaw;boards[1].rotation.y=-yaw;
+   }
    lastPhase=p.phase;
  }};
 }

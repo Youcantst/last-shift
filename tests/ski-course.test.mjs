@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {ideal,lip,newRun,pressJump,rampY,snowY,stadium,stepRun,windowStart} from '../public/ski/course.mjs';
+import {ideal,landingStart,lip,newRun,pressJump,rampY,snowY,stadium,stepRun,windowStart} from '../public/ski/course.mjs';
 
 const tick=1/80;
 function replay(launch,lean=.65){
@@ -30,6 +30,10 @@ test('a timed jump scores only at touchdown and sails through to the stands',()=
  assert.ok(rampY(lip-20)<rampY(lip-24));
  assert.ok(rampY(lip)>rampY(lip-6)+1.8);
  const big=replay(ideal),early=replay(windowStart);
+ assert.equal(big.run.launch,lip);
+ assert.equal(early.run.launch,lip);
+ assert.ok(lip+early.run.distance/1000>landingStart);
+ assert.ok(snowY(lip)-snowY(lip+.5)>15);
  assert.ok(big.run.distance>180000);
  assert.ok(early.run.distance>0&&early.run.distance<big.run.distance);
  assert.equal(big.distanceAtLanding,big.run.distance);

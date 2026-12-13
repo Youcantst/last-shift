@@ -2,3 +2,5 @@
 #shot{position:absolute;bottom:10%;left:4.5%;padding:.55rem .9rem;background:#112a36e0;border-left:3px solid #7aeddc;color:#f2fcff;font-size:clamp(.78rem,1.8vw,1.25rem);letter-spacing:.12em}
 .cinema #world::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 5vh 0 #07141d38,inset 0 -7vh 0 #07141d40}
 @media(pointer:coarse){#shot{bottom:25%;left:4%}}
+#timing.armed .track{border-color:#6df8b8;background:#184b4a}
+#timing.armed small{visibility:hidden}

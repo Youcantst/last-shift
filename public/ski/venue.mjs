@@ -1,10 +1,11 @@
 import * as T from 'three';
 import {batchScenery} from '../static-batches.mjs';
-import {laneX,lip,rampY,snowY,stadium,windowStart} from './course.mjs';
+import {laneX,lip,landingStart,landingY,rampY,stadium,windowStart} from './course.mjs';
 
 const material=(color,roughness=.7,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness});
 const steel=material(0x334b58,.52,.37),teal=material(0x088595,.48,.26),wood=material(0xa36944),chalk=material(0xe3e8ed);
 const rubber=material(0x24333b),amber=material(0xf0ad4c),red=material(0xe75d4f);
+const deckMetal=new T.MeshStandardMaterial({color:0x6c8b9d,roughness:.52,metalness:.22,emissive:0x284454,emissiveIntensity:.37});
 const glass=new T.MeshPhysicalMaterial({color:0x94d6e8,roughness:.11,transparent:true,opacity:.30,depthWrite:false,side:T.DoubleSide});
 const light=new T.MeshStandardMaterial({color:0xeafaff,emissive:0xa5dfff,emissiveIntensity:1.6});
 const cube=new T.BoxGeometry(1,1,1);
@@ -35,9 +36,28 @@ function strip(group,m,cx,width,a,b,dy,y){
  geometry.setIndex(indices);geometry.computeVertexNormals();
  const mesh=new T.Mesh(geometry,m);mesh.receiveShadow=true;group.add(mesh);
 }
+function deckShell(group,width){
+ const start=-6,end=lip,segments=232,depth=.58;
+ const positions=[],faces=[];
+ for(let i=0;i<=segments;i++){
+   const z=start+(end-start)*i/segments,y=rampY(z)-.06;
+   positions.push(-width/2,y,-z,width/2,y,-z,-width/2,y-depth,-z,width/2,y-depth,-z);
+   if(i){
+     const a=(i-1)*4,b=i*4;
+     faces.push(a+2,b+2,a+3,a+3,b+2,b+3); // soffit
+     faces.push(a,b,a+2,a+2,b,b+2);
+     faces.push(a+1,a+3,b+1,a+3,b+3,b+1);
+   }
+ }
+ const b=segments*4;
+ faces.push(0,2,1,1,2,3,b,b+1,b+2,b+1,b+3,b+2);
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute(positions,3));g.setIndex(faces);g.computeVertexNormals();
+ const shell=new T.Mesh(g,deckMetal);shell.castShadow=shell.receiveShadow=true;group.add(shell);
+}
 function flankHeight(x,z,edge,end){
  const t=T.MathUtils.clamp((Math.abs(x)-edge-4.8)/130,0,1);
- const rim=snowY(z)-.20;
+ const rim=z<landingStart?rampY(Math.min(lip,z))-25-6*Math.sin(z*.023):landingY(z)-.20;
  const base=end-1.55;
  const variation=(Math.sin(z*.075+x*.1)*.85+Math.sin(z*.039-x*.15)*1.8)*Math.sin(t*Math.PI);
  return base+(rim-base)*(1-t)**3.2+variation;
@@ -123,7 +143,7 @@ export function buildVenue(scene,count){
  const snow=material(0xf0f6fa,.91),ice=material(0xd5ebed,.50),groove=material(0xaecdd6,.56);
  const map=texture();snow.map=map;snow.bumpMap=map;snow.bumpScale=.12;
  ice.map=map;ice.bumpMap=map;ice.bumpScale=.042;
- const end=snowY(stadium),half=count*4,base=snowY(lip+220)-5;
+ const end=landingY(stadium),half=count*4;
  box(group,snow,0,end-3,-300,720,3,1100).castShadow=false;
  ridge(group,0,-955,1860,470,490,end-18,2.6);
  ridge(group,-630,-570,830,490,400,end-9,8);
@@ -131,39 +151,61 @@ export function buildVenue(scene,count){
  ridge(group,-320,-477,285,390,147,end-8,3);
  ridge(group,323,-610,330,310,152,end-8,2);
  ridge(group,0,222,620,295,260,end-15,6);
+ for(const side of [-1,1])flank(group,snow,side,half,end);
+ const ravine=z=>rampY(Math.min(lip,z))-25-6*Math.sin(z*.023);
+ strip(group,snow,0,2*half+10,-42,landingStart+.1,0,ravine);
+ strip(group,snow,0,2*half+10,landingStart,stadium+40,0,landingY);
+ strip(group,rubber,0,2*half+1.7,-6,lip,-.029,rampY);
+ deckShell(group,2*half+1.7);
+ const columns=[-3,19,43,72,104,140,173,lip-2];
  for(const side of [-1,1]){
-   const x=side*(half+6);
-   flank(group,snow,side,half,end);
-   strip(group,wood,x,.32,-4,lip,.43,rampY);
-   for(let z=13;z<lip;z+=17){
+   const edge=side*(half+.72);
+   strip(group,wood,edge,.15,-4,lip,.72,rampY);
+   strip(group,teal,edge,.17,-5,lip,-.44,rampY);
+   strip(group,steel,edge,.24,-5,lip,-2.4,rampY);
+   for(let z=-3;z<lip;z+=4.3){
      const y=rampY(z);
-     box(group,teal,x+side*.13,y+.68,-z,.29,1.8,.23);
-     box(group,light,x+side*.20,y+1.62,-z,.50,.12,.56);
+     box(group,steel,edge,y+.10,-z,.13,1.36,.16);
+     const next=Math.min(z+4.3,lip);
+     const rising=Math.floor((z+3)/4.3)%2===0;
+     beam(group,steel,[edge,y-(rising?.58:2.42),-z],[edge,rampY(next)-(rising?2.42:.58),-next],.19);
    }
-   for(let z=4;z<lip;z+=7){
-     const y=rampY(z);box(group,steel,x,y+.17,-z,.20,1.35,.23);
-     if(z>18&&z%2===0)beam(group,steel,[x,y-.4,-z],[x+side*3,Math.max(base,y-16),-z-5],.32);
+   for(const z of columns){
+     const top=rampY(z)-1.98,bottom=ravine(z);
+     const outer=edge+side*1.25;
+     box(group,chalk,outer,bottom+.4,-z,2.3,2.5,2.9);
+     beam(group,steel,[outer,bottom+.9,-z],[edge,top,-z],.62);
+     beam(group,steel,[outer,bottom+1.5,-z-5.3],[edge,top,-z],.34);
+     box(group,amber,edge,top,-z,.47,.68,1.32);
    }
  }
- strip(group,snow,0,2*half+10,-5,stadium+40,0,snowY);
+ for(const z of columns)box(group,steel,0,rampY(z)-2.03,-z,2*half+2.8,.60,.55);
+ const face=new T.Mesh(new T.PlaneGeometry(2*half+10,landingY(landingStart)-ravine(landingStart)),chalk);
+ face.position.set(0,(landingY(landingStart)+ravine(landingStart))/2,-landingStart);
+ group.add(face);
  for(let lane=0;lane<count;lane++){
    const x=laneX(lane,count);
-   strip(group,ice,x,7.15,-6,lip,.018,rampY);
+   strip(group,ice,x,7.86,-6,lip,.018,rampY);
    for(const s of [-1,1]){
      strip(group,groove,x+s*.21,.10,0,lip,.034,rampY);
      strip(group,teal,x+s*3.55,.095,0,windowStart,.04,rampY);
      strip(group,amber,x+s*3.55,.095,windowStart,lip,.04,rampY);
-     strip(group,teal,x+s*3.84,.065,lip,stadium,.028,snowY);
+     strip(group,teal,x+s*3.84,.065,landingStart,stadium,.028,landingY);
      for(let d=20;d<=260;d+=10){
-       const z=lip+d;box(group,d%40===0?red:teal,x+s*3.86,snowY(z)+.15,-z,.07,.32,.10);
+       const z=lip+d;box(group,d%40===0?red:teal,x+s*3.86,landingY(z)+.15,-z,.07,.32,.10);
      }
    }
    for(const z of [windowStart,lip-.4])box(group,amber,x,rampY(z)+.055,-z,7,.08,.24);
-   box(group,rubber,x,rampY(0)-.21,2.77,7.8,.23,5.4);
+   box(group,rubber,x,rampY(0)-.17,3.03,7.8,.24,5.4);
    for(const s of [-1,1]){
      box(group,teal,x+s*3.34,114.04,1,.24,2.35,6);
      box(group,glass,x+s*3.15,114.69,0,.05,1.42,7.3);
      box(group,steel,x+s*3.40,115.72,1.1,.17,.25,8.02);
+   }
+   box(group,steel,x,112.55,3.1,7.9,.42,5.25);
+   for(const side of [-1,1]){
+     box(group,chalk,x+side*3.1,114.39,5.47,.38,3.04,.38);
+     box(group,teal,x+side*3.21,113.46,3.5,.16,.68,4.06);
    }
    box(group,steel,x,116.2,2.94,7.6,.25,4.25);
    box(group,wood,x,115.96,2.94,7.7,.20,4.3);
@@ -180,7 +222,7 @@ export function buildVenue(scene,count){
    }
  }
  for(const d of [50,100,150,200,250]){
-   const z=lip+d,y=snowY(z),x=half+2.28;
+   const z=lip+d,y=landingY(z),x=half+2.28;
    box(group,steel,x,y+.64,-z,.18,1.3,.34);
    typography(group,d+' M',1.86,.47,x,y+1.08,-z+.24);
  }

@@ -68,6 +68,7 @@ function drawShop(){
 }
 $('shop').onclick=$('resultShop').onclick=shop;
 $('shopClose').onclick=()=>$('store').close();
+$('results').addEventListener('cancel',e=>e.preventDefault());
 $('next').onclick=()=>{
  if(state?.maxRounds>1&&state.round===state.maxRounds){exit();return;}
  socket.emit('skiContinue');
@@ -123,13 +124,14 @@ function startView(){
      const reset=roundSignature!==key;
      if(reset)roundSignature=key;
      for(const [i,item] of state.players.entries()){
-       const run=item.run,actor=actors[i],z=run.z+(run.done?0:age*run.v);
+       const run=item.run,actor=actors[i],predicted=run.z+(run.done?0:age*run.v);
+       const z=run.phase==='run'?Math.min(lip,predicted):predicted;
        const flying=run.phase==='air'||run.phase==='miss';
        const y=flying?Math.max(snowY(z),run.y+run.vy*age):snowY(z);
        target.set(laneX(i,actors.length)+run.x,y+.025,-z);
-       const touchdown=actor.phase==='air'&&run.phase==='runout';
+       const cinematicCut=(actor.phase==='air'&&run.phase==='runout')||(actor.phase==='run'&&flying);
        actor.phase=run.phase;
-       if(reset||touchdown||state.phase==='count')actor.root.position.copy(target);
+       if(reset||cinematicCut||state.phase==='count')actor.root.position.copy(target);
        else actor.root.position.lerp(target,1-Math.exp(-dt*24));
        actor.root.visible=!item.left;actor.pose(run,dt);
        actor.boardMaterial.color.setHex(skis.find(s=>s.id===item.board)?.color??skis[0].color);
@@ -147,17 +149,19 @@ function startView(){
      }else if(state.phase==='count'&&until>4.35){
        view='lip';caption='踏み切り台';
        const pan=clamp((6.02-until)/1.67,0,1);
-       desired.set(31+pan*3,snowY(lip)+9,-lip+13-pan*4.2);
-       target.set(0,snowY(lip)+3,-lip+5);fov=53;
+       desired.set(63+pan*9,snowY(lip)+21,-lip+25-pan*7.2);
+       target.set(0,snowY(lip)-4,-lip+18);fov=52;
      }else if(state.phase==='count'&&until>3.12){
        view='gate';caption='スタートゲート';
        const pan=clamp((4.35-until)/1.23,0,1);
        desired.set(own.x+2.18-pan*.53,own.y+1.85+pan*.25,own.z-3.5+pan*.62);
        target.set(own.x,own.y+1.07,own.z+.15);fov=52;
      }else if(p.phase==='air'||p.phase==='miss'){
-       const flight=clamp((p.z-(p.launch??lip))/60,0,1);
-       desired.set(own.x+.62+flight*1.45,own.y+2.55,own.z+6.45);
-       target.set(own.x,own.y+.58,own.z-3.2);
+       view='air';
+       const flight=clamp((p.z-(p.launch??lip))/50,0,1);
+       desired.set(own.x+1.4-flight*.70,own.y+3.85-flight*.70,own.z+4.3+flight*1.95);
+       target.set(own.x,own.y+.74,own.z-.7);
+       fov=55;
      }else if(p.phase==='runout'){
        const since=Math.max(0,p.time-p.landTime);
        view=since<1.75?'touchdown':'stadium';
@@ -185,7 +189,7 @@ function startView(){
      // The camera moves back along an uphill slope. Clamp against the actual
      // surface beneath the lens, including after interpolation.
      const cut=reset||view!==shot;
-     if(cut){camera.position.copy(desired);look.copy(target);camera.fov=fov;}
+     if(cut||view==='air'){camera.position.copy(desired);look.copy(target);camera.fov=fov;}
      else{
        camera.position.lerp(desired,1-Math.exp(-dt*(view==='ride'?18:9)));
        look.lerp(target,1-Math.exp(-dt*13));
@@ -205,7 +209,10 @@ function startView(){
 }
 function drawHud(me,age,now){
  const p=me.run,play=state.phase==='play',estimate=p.z+(play&&!p.done?age*p.v:0);
- const showing=play&&p.phase==='run'&&estimate>=windowStart&&estimate<lip;
+ const showing=play&&p.phase==='run'&&estimate>=windowStart;
+ const armed=p.timing!==undefined;
+ $('timing').classList.toggle('armed',armed);
+ $('timingLabel').textContent=armed?'踏み切りセット':'踏み切りゾーン';
  $('metrics').hidden=false;$('timing').hidden=!showing;
  $('needle').style.left=100*clamp((lip-estimate)/(lip-windowStart),0,1)+'%';
  $('round').textContent=state.maxRounds===1?'個人記録':Math.max(1,state.round)+' / 5 本';
@@ -247,6 +254,8 @@ if(!auth.match){
  socket.on('skiEnd',exit);
  socket.on('skiState',next=>{
    const walletChanged=JSON.stringify(state?.stats)!==JSON.stringify(next.stats);
+   const counting=state?.phase!=='count'&&next.phase==='count';
+   if(counting&&$('ranking').open)$('ranking').close();
    state=next;offset=state.now-Date.now();frameAt=performance.now();
    if(state.phase==='count'&&!lastCue)sound.unlock();
    $('mode').textContent=state.maxRounds===1?'記録更新':'対決';
