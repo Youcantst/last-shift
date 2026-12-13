@@ -414,7 +414,7 @@ function readyOrStart(){
  if(state?.phase!=='lobby')return;
  $('lobbyError').textContent='';
  if(state.mode==='fps'&&state.fpsActive){$('fpsLateError').textContent='';refreshFpsOptions();return;}
- act(state.spectator?'spectate':state.mode==='fps'?'ready':state.host===state.me.id?'start':'ready');
+ act(state.spectator?'spectate':['fps','ski'].includes(state.mode)?'ready':state.host===state.me.id?'start':'ready');
 }
 const fpsFrame=$('fpsFrame');
 const lobbyMusicButton=$('lobbyMusic'),lobbyMusic=new Audio('/audio/lobby.mp3');
@@ -446,13 +446,16 @@ function launchMode(path,title,{match,access}){
  if(!fpsFrame.hidden)return;
  voice.mute();fpsFrame.title=title;fpsFrame.hidden=false;syncLobbyMusic();
  fpsFrame.src=path+'#'+new URLSearchParams({match,access});
+ if(path==='/ski/')fpsFrame.focus();
 }
 socket.on('fpsLaunch',seat=>launchMode('/fps/','FPSチーム戦',seat));
 socket.on('whoLaunch',seat=>launchMode('/who/','Who I AM',seat));
+socket.on('skiLaunch',seat=>launchMode('/ski/','スキージャンプ',seat));
 addEventListener('message',event=>{
  if(event.origin!==location.origin||event.source!==fpsFrame.contentWindow)return;
- if(!['who-return','fps-return'].includes(event.data?.type))return;
+ if(!['who-return','fps-return','ski-return'].includes(event.data?.type))return;
  fpsFrame.hidden=true;fpsFrame.removeAttribute('src');syncLobbyMusic();
+ if(event.data.type==='ski-return')act('skiReturn');
  if(event.data.type==='fps-return'){scene?.quality(localStorage.getItem('shift-quality'));act('fpsReturn');}
 });
 $('lobbyMode').onchange=()=>act('mode',{mode:$('lobbyMode').value});
@@ -480,6 +483,7 @@ function renderLobby(){
  const host=state.host===state.me.id,me=state.players.find(p=>p.id===state.me.id);
  if(fpsRequested&&host){fpsRequested=false;act('mode',{mode:'fps'});}
  $('lobbyMode').value=state.mode||'shift';
+ $('skiRank').hidden=state.mode!=='ski';
  $('lobbyMode').disabled=!host||state.spectator;
  $('hostSettings').hidden=state.mode!=='shift';
  $('fpsMapField').hidden=state.mode!=='fps';
