@@ -2,57 +2,42 @@ import * as T from 'three';
 
 export const limits={left:-68,right:94,depth:61};
 export const redPath=[[-62,0],[89,0]];
-const mergeCurve=new T.QuadraticBezierCurve(
- new T.Vector2(-43,15),new T.Vector2(-36,15),new T.Vector2(-36,8));
-const greenBend=mergeCurve.getPoints(16).map(p=>[p.x,p.y]);
-const joinCurve=new T.QuadraticBezierCurve(
- new T.Vector2(-36,5),new T.Vector2(-36,0),new T.Vector2(-30,0));
-const joinBend=joinCurve.getPoints(12).map(p=>[p.x,p.y]);
-export const greenPath=[[-62,15],...greenBend,...joinBend,[89,0]];
+// The courtyard reference uses two quarter-circle bends near the entrance.
+const laneOffset=8, radius=3, turnX=-46;
+const firstBend=Array.from({length:13},(_,i)=>{
+ const theta=Math.PI/2-i*Math.PI/24;
+ return [turnX+radius*Math.cos(theta),laneOffset-radius+radius*Math.sin(theta)];
+});
+const secondBend=Array.from({length:13},(_,i)=>{
+ const theta=Math.PI+i*Math.PI/24;
+ return [turnX+2*radius+radius*Math.cos(theta),radius+radius*Math.sin(theta)];
+});
+export const greenPath=[[-62,laneOffset],...firstBend,...secondBend,[89,0]];
 export const baseScale={x:1.28,y:1.25,z:1.25};
 export const bases=Array.from({length:8},(_,i)=>({x:-33+Math.floor(i/2)*34,z:(i%2?1:-1)*35,dir:i%2?1:-1}));
 
-function pavement(){
- const canvas=document.createElement('canvas');
- canvas.width=canvas.height=256;
- const c=canvas.getContext('2d');c.fillStyle='#bcc4bc';c.fillRect(0,0,256,256);
- let n=983;
- for(let i=0;i<9500;i++){
-   n=(Math.imul(n,1664525)+1013904223)>>>0;
-   const x=n%256,y=n>>>10&255;
-   c.fillStyle=i%2?'#252f2b20':'#f1e8cf40';c.fillRect(x,y,1+i%3,1+i%2);
- }
- c.strokeStyle='#48565145';c.lineWidth=2;c.strokeRect(1,1,254,254);
- const t=new T.CanvasTexture(canvas);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(33,24);
- return t;
-}
 export function buildDistrict(scene,{box,mesh,sign}){
- const ground=box(0x729474,13,-.28,0,170,.5,127);
- const surface=ground.material.clone();surface.map=pavement();ground.material=surface;
+ const ground=new T.Mesh(new T.BoxGeometry(170,.5,127),new T.MeshStandardMaterial({color:0x79c34f,roughness:1}));
+ ground.position.set(13,-.28,0);scene.add(ground);
  box(0x757e83,13,.005,0,158,.07,15);
  box(0x9c3e43,13,.055,0,152,.06,6.3);
- const greenSurface=[[-62,15],...greenBend,...joinBend.filter(([,z])=>z>=3.9),[-35.7,3.23]];
- const ribbon=(path,half,color,y)=>{
-   const positions=[],index=[],uv=[];
-   for(let i=0;i<path.length;i++){
-     const [x,z]=path[i],a=path[Math.max(i-1,0)],b=path[Math.min(i+1,path.length-1)];
-     const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
-     positions.push(x-dz/len*half,y,z+dx/len*half,x+dz/len*half,y,z-dx/len*half);
-     uv.push(0,i,1,i);
-     const k=i*2;if(i)index.push(k-2,k,k-1,k-1,k,k+1);
-   }
-   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(index);geo.computeVertexNormals();
-   const item=new T.Mesh(geo,new T.MeshStandardMaterial({color,roughness:.65,side:T.DoubleSide}));scene.add(item);
+ // Clip the green ribbon at the paved red strip so the two edges never cross.
+ const edge=(i,side)=>{
+   const [x,z]=greenPath[i],a=greenPath[Math.max(i-1,0)],b=greenPath[Math.min(i+1,greenPath.length-1)];
+   const dx=b[0]-a[0],dz=b[1]-a[1],span=Math.hypot(dx,dz);
+   return [x-dz/span*2.13*side,z+dx/span*2.13*side];
  };
- ribbon(greenSurface,2.77,0x85b897,.076);
- ribbon(greenSurface,2.55,0x377b5e,.085);
- for(const z of [-3.3,3.3])box(0xf5b99b,13,.10,z,151,.03,.12);
- for(const x of [2,35,68])for(const side of [-1,1]){
-   const z=side*18.3;
-   box(0x7a8980,x,.056,z,6.4,.06,2.58);
-   box(0x50725c,x,.12,z,6.14,.13,2.27);
-   for(let i=0;i<5;i++)mesh('ball',i%2?0x446955:0x668878,x-2.58+i*1.29,.44,z,1.15,.69,1.12);
+ const polygon=[...greenPath.map((_,i)=>edge(i,1)),...greenPath.map((_,i)=>edge(i,-1)).reverse()];
+ const clipped=[];
+ for(let i=0;i<polygon.length;i++){
+   const a=polygon[i],b=polygon[(i+1)%polygon.length],threshold=3.36;
+   if(a[1]>=threshold)clipped.push(a);
+   if((a[1]>=threshold)!==(b[1]>=threshold))clipped.push([T.MathUtils.lerp(a[0],b[0],(threshold-a[1])/(b[1]-a[1])),threshold]);
  }
+ const outline=new T.Shape(clipped.map(([x,z])=>new T.Vector2(x,-z)));
+ const surface=new T.Mesh(new T.ShapeGeometry(outline),new T.MeshStandardMaterial({color:0x299575,roughness:.82,side:T.DoubleSide}));
+ surface.rotation.x=-Math.PI/2;surface.position.y=.084;scene.add(surface);
+ for(const z of [-3.3,3.3])box(0xf5b99b,13,.10,z,151,.03,.12);
  for(const side of [-1,1]){
    box(0x536761,13,.89,side*59.4,163,1.78,.68);
    box(0xa4aa8d,13,1.82,side*59.4,163,.16,.84);
@@ -63,19 +48,24 @@ export function buildDistrict(scene,{box,mesh,sign}){
      hill.rotation.y=i*.53;
    }
  }
- const grey=0x6b8290, dark=0x233947, trim=0xb2c6c9, warm=0xffe0a5, roofs=[];
+ const grey=0x687079, dark=0x252f3a, trim=0xe4e8ec, warm=0xffe0a5, roofs=[];
  const glass=new T.MeshPhysicalMaterial({color:0x82b5bd,transparent:true,opacity:.17,roughness:.18,metalness:.10,depthWrite:false});
  for(const [i,{x,z,dir}] of bases.entries()){
    const building=new T.Group();scene.add(building);
    building.scale.set(baseScale.x,baseScale.y,baseScale.z);
    building.position.set(x*(1-baseScale.x),0,z*(1-baseScale.z));
    const construct=(...args)=>{if(args.length===7)args.push(building);return box(...args);};
-   const mould=(...args)=>{if(args.length===8)args.push(building);return mesh(...args);};
    const front=z-dir*6.7;
    construct(0x565f63,x,.14,z,20,.28,13.5);
    construct(0x3e565e,x,.3,z,19.7,.055,13.2);
-   construct(0x6b393b,x,.343,z,3.1,.031,13.1);
-   construct(0x273941,x,2.05,z+dir*6.58,19.7,3.55,.32);
+   construct(0xa63834,x,.343,z,3.1,.031,13.1);
+   const back=z+dir*6.58;
+   construct(dark,x,.52,back,19.7,.47,.32);
+   construct(dark,x,3.56,back,19.7,.59,.32);
+   for(const y of [.79,3.21])construct(trim,x,y,back,18.6,.13,.35);
+   for(const dx of [-9.25,0,9.25])construct(trim,x+dx,2,back,.13,2.55,.37);
+   construct(trim,x,2,back,18.45,2.32,.1).material=glass;
+
    for(const side of [-1,1]){
      const xx=x+side*9.72;
      construct(dark,xx,.6,z,.4,.64,13.2);
@@ -87,12 +77,11 @@ export function buildDistrict(scene,{box,mesh,sign}){
      }
      construct(dark,x+side*8.17,1.82,front,3.1,3.22,.3);
      for(const y of [.55,3.10])construct(trim,x+side*8.17,y,front-dir*.17,2.8,.072,.12);
-     construct(0x5d6b62,x+side*7.5,.11,front-dir*2.05,3.1,.22,2.4);
-     for(let k=0;k<4;k++)mould('ball',0x527753,x+side*(6.64+k*.55),.44+(k%2)*.15,front-dir*2.05,.9,.72,.91);
    }
    for(const xx of [x-6.48,x+6.48])construct(grey,xx,1.96,front,.45,3.75,.44);
    construct(dark,x,3.47,front,13.4,.48,.45);
-   sign(i===0?'自分の基地':'基地 '+(i+1),x,3.64,front-dir*.28,5.8,'#defff2',building);
+   construct(0x75482d,x,3.68,front-dir*.34,8.6,.96,.21);
+   sign(i===0?'自分の基地':'基地 '+(i+1),x,3.64,front-dir*.28,5.8,'#ffead3',building);
    const roof=new T.Group();building.add(roof);
    construct(0x4a626f,x,3.98,z,20.55,.36,14.15,roof);
    construct(0x8096a0,x,4.23,z,20.8,.14,14.35,roof);
@@ -108,8 +97,12 @@ export function buildDistrict(scene,{box,mesh,sign}){
    construct(0x2b3b45,x,2.75,z+dir*6.36,7.2,.42,.21);
    for(let n=-4;n<=4;n++)construct(0x627d80,x+n*.72,2.75,z+dir*6.23,.5,.065,.06);
    construct(0xa79c8b,x,.25,front-dir*.32,4.2,.10,.58);
-   construct(0xa5a397,x,.045,front-dir*3,10.2,.08,5.6);
-   construct(0x679a77,x,.106,front-dir*2.0,4.1,.032,1.8);
+   construct(0x90999b,x,.045,front-dir*2.4,6.7,.08,3.7);
+   construct(0x43cc53,x,.106,front-dir*2.4,6.25,.032,3.2);
+   const collectLabel=sign('COLLECT ZONE',x,.15,front-dir*2.4,4.1,'#eaffeb',building);
+   // The scene sign remains legible from the approach while the pad stays flush.
+   collectLabel.position.y=.50;
+
  }
  for(let i=0;i<27;i++){
    const x=-65+i*6.1;

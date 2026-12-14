@@ -14,7 +14,7 @@ export function chooseLane(pools,green,tier,random=Math.random){
    [scale*interval/(160*3600),pools.ranks[7]],
    [scale*interval/(160*3600),pools.high],
    [scale*interval/(.5*3600),pools.nearby],
-   [.075+luck*.008,pools.ranks[5]], [.10,pools.ranks[4]], [.12,pools.ranks[3]],
+   [.012+luck*.002,pools.ranks[5]], [.10,pools.ranks[4]], [.12,pools.ranks[3]],
    [.15,pools.ranks[2]], [.20,pools.ranks[1]],
  ];
  let roll=random();

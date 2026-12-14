@@ -1,5 +1,4 @@
 import {spawn} from 'node:child_process';
-import {randomBytes} from 'node:crypto';
 import {createWriteStream} from 'node:fs';
 import {mkdir, rename, rm, stat} from 'node:fs/promises';
 import {createServer} from 'node:net';
@@ -141,10 +140,8 @@ async function publicLink(tunnel, pattern, local, server, {timeoutMs = 45000, re
 try {
   const port = await freePort();
   const local = 'http://' + loopback + ':' + port;
-  // Public sessions never fall back to the legacy shared administrator code.
-  const admin = process.env.GAME_ADMIN_CODE?.trim() || randomBytes(24).toString('hex');
   const server = launch(process.execPath, ['server.mjs'], {
-    env:{...process.env, PORT:String(port), HOST:loopback, GAME_ADMIN_CODE:admin},
+    env:{...process.env, PORT:String(port), HOST:loopback},
     stdio:['ignore', 'inherit', 'inherit']
   });
   const ready = (async () => {
