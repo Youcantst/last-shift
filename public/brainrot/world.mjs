@@ -17,7 +17,7 @@ export const baseScale={x:1.28,y:1.25,z:1.25};
 export const bases=Array.from({length:8},(_,i)=>({x:-33+Math.floor(i/2)*34,z:(i%2?1:-1)*35,dir:i%2?1:-1}));
 
 export function buildDistrict(scene,{box,mesh,sign}){
- const ground=new T.Mesh(new T.BoxGeometry(170,.5,127),new T.MeshStandardMaterial({color:0x79c34f,roughness:1}));
+ const ground=new T.Mesh(new T.BoxGeometry(170,.5,127),new T.MeshStandardMaterial({color:0x54b74b,roughness:1}));
  ground.position.set(13,-.28,0);scene.add(ground);
  box(0x757e83,13,.005,0,158,.07,15);
  box(0x9c3e43,13,.055,0,152,.06,6.3);

@@ -13,3 +13,5 @@
 .fuse-card{display:grid;justify-items:center;align-content:start;gap:.27rem;text-align:center;background:#172233;border:1px solid #445975;border-radius:8px;padding:.32rem;min-height:95px;overflow-wrap:anywhere}.fuse-card img{width:100%;max-width:124px;aspect-ratio:124/98;object-fit:contain}.fuse-card strong{font-size:.79rem}.fuse-card small{font-size:.68rem}.fuse-card button{font-size:.72rem;padding:.28rem .5rem}.fuse-percent{color:#b2ffd9;font-variant-numeric:tabular-nums}
 @media(max-width:620px){.fuse-dialog{padding:9px}.fuse-layout{grid-template-columns:1fr}.fuse-side{grid-template-columns:1fr 1fr}.fuse-card strong{font-size:.70rem}#globalChat{top:94px}}
 @media(pointer:coarse){#event{bottom:max(5.15rem,calc(env(safe-area-inset-bottom) + 4rem))}}
+
+nav select[aria-label="BGMの曲"]{width:8rem;max-width:30vw;padding-inline:.45rem}
