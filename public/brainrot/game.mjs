@@ -462,8 +462,9 @@ const lasers=new T.Group();scene.add(lasers);for(let i=-11;i<=11;i++)box(0xfb5b7
 function target(){
  if(held&&distance(collect.x,collect.z)<1.65&&fuseInputs.length<4&&!fuse)return {kind:'deposit',label:'フューズに投入'};
  if(held){const i=owned.indexOf(held),at=pad(i);if(distance(at.x,at.z)<2.2)return {kind:'return',label:'E 長押し · 元のスロットに戻す'};return null;}
- const available=active.filter(o=>!o.delivery&&distance(o.x,o.z)<2.6).sort((a,b)=>distance(a.x,a.z)-distance(b.x,b.z));
- if(available.length){const o=available[0],d=roster[o.id];return {kind:'buy',o,label:o.required>tier(currentLuck())?'購入にはLuck Tier '+o.required+'が必要':'E 長押し · '+d.name+' · '+(o.gift?'配布':money(price(d)))};}
+ const locked=keys.has('KeyE')&&!holdFired&&holdObject?.mesh&&active.includes(holdObject)&&!holdObject.delivery&&distance(holdObject.x,holdObject.z)<3.85?holdObject:null;
+ const available=locked??active.filter(o=>!o.delivery&&distance(o.x,o.z)<2.6).sort((a,b)=>distance(a.x,a.z)-distance(b.x,b.z))[0];
+ if(available){const o=available,d=roster[o.id];return {kind:'buy',o,label:o.required>tier(currentLuck())?'購入にはLuck Tier '+o.required+'が必要':'E 長押し · '+d.name+' · '+(o.gift?'配布':money(price(d)))};}
  for(const station of stations)if(distance(station.x,station.z)<3.35)return {...station,label:station.kind==='fuse'&&fuse&&now()>=fuse.end?'E 長押し · フューズを開封':'E · '+station.name};
  for(const [i,o] of owned.entries()){const s=pad(i);if(distance(s.x,s.z)<1.35)return {kind:'owned',o,label:'E · 詳細 / E 長押し · 持ち上げる'};}
  if(distance(-51,-10)<3.2)return {kind:'board',label:'E · 通知ボード'};
@@ -544,7 +545,7 @@ function tick(dt){
  fs.board.userData.update(fuse?now()>=fuse.end?'開封可能':seconds((fuse.end-now())/1000):'FUSE MACHINE');
  focus=target();
  if(keys.has('KeyE')&&!holdFired&&holdObject!==(focus?.o??null)){holdFired=true;}
- if(keys.has('KeyE')&&!holdFired&&appTime-holding>=1&&canAct()){holdFired=true;action(true);focus=target();}
+ if(keys.has('KeyE')&&!holdFired&&appTime-holding>=1&&canAct()){action(true);holdFired=true;focus=target();}
  $('hint').textContent=focus?.label??(held?'運搬中 · フューズの緑のゾーンへ':selectedSeed>=0?'装備中 · クリックで種を開封':lockUntil>now()&&tick.lockedPad?'ロック中です':'レーンのキャラに近づいて購入');
  if(focus?.o)$('hint').textContent='';
  if(appTime>announceAt)$('announce').hidden=true;
