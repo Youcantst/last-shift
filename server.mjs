@@ -1,4 +1,3 @@
-import {attachBrainrotEvents} from './brainrot-events.mjs';
 import {attachTable} from './table-server.mjs';
 import {revivalSurvey} from './revival-survey.mjs';
 import {attachIslandDuel} from './island-duel.mjs';
@@ -19,6 +18,7 @@ import {suitIndex} from './public/rules.mjs';
 import {hallSpawn,roomSeat,stageAt,stages} from './public/deck.mjs';
 import express from 'express';
 import {createServer} from 'node:http';
+import {posix} from 'node:path';
 import {randomBytes, randomInt} from 'node:crypto';
 import {Server} from 'socket.io';
 import {roles,maxPlayers,rulesAt,newTasks,taskCountForPlayers,taskInteractionRange,taskTarget,dropTask,physicalTask,terminalChallenge} from './public/rules.mjs';
@@ -30,13 +30,18 @@ app.use('/avatar-assets',express.static('local-avatars'));
 app.get('/avatar-options',(_req,res)=>res.json(importedSuits.flatMap(({asset,id})=>existsSync('local-avatars/'+asset+'.glb')?[id]:[])));
 app.get(['/expedition','/expedition/','/expedition/index.html'],(_req,res)=>res.redirect('/'));
 app.get(['/build-lab','/build-lab/','/build-lab/index.html'],(_req,res)=>res.redirect('/?mode=fps'));
+app.use((req,res,next)=>{
+ let path;
+ try{path=posix.normalize(decodeURIComponent(req.path).replaceAll('\\','/')).toLowerCase();}catch{return res.sendStatus(400);}
+ if(/^\/(?:brainrot|oddity-offline)(?:\/|$)/i.test(path)||path==='/modes/brainrot.webp')return res.set('Cache-Control','no-store').sendStatus(404);
+ next();
+});
 app.use(express.static('public'));
 const fps=attachFps(io.of('/fps'));
 const who=attachWho(io.of('/who'));
 const ski=attachSki(io.of('/ski'),app);
 const island=attachIslandDuel(io.of('/island-duel'));
 const table=attachTable(io.of('/table'));
-attachBrainrotEvents(io.of('/brainrot-events'));
 const games=new Map();
 const survey=revivalSurvey();
 const time=()=>Date.now();
@@ -459,7 +464,7 @@ io.on('connection',socket=>{
      }
      if(req.type==='mode'){
        if(p.id!==g.host)return fail('ホストのみ操作できます');
-       if(!['shift','fps','who','ski','duel','cups','oxo','arm','brainrot'].includes(req.mode))return fail('モードを選んでください');
+       if(!['shift','fps','who','ski','duel','cups','oxo','arm','frontier'].includes(req.mode))return fail('モードを選んでください');
        if(g.fpsActive||g.whoActive||g.skiActive||g.duelActive||g.tableActive)return fail('対戦中です');
        if((g.mode||'shift')!==req.mode){g.mode=req.mode;for(const q of members(g))q.ready=false;}
      }
@@ -469,9 +474,9 @@ io.on('connection',socket=>{
      if(req.type==='ready'){
        if(p.skiSeat||connected(g).some(q=>q.skiSeat))return fail('スキージャンプ中です');
        if(g.fpsActive||g.whoActive||g.skiActive||g.duelActive||g.tableActive)return fail('対戦中です');
-       if(g.mode==='brainrot'){
+       if(g.mode==='frontier'){
          if(p.spectator)return fail('ロビーのプレイヤーのみ参加できます');
-         tell(p,'brainrotLaunch');return respond(cb,null);
+         tell(p,'frontierLaunch');return respond(cb,null);
        }
        p.ready=!p.ready;
        const squad=connected(g);
@@ -541,7 +546,7 @@ io.on('connection',socket=>{
      if(req.type==='settings'&&p.id===g.host){g.impostors=req.impostors===2?2:1;list();}
      if(req.type==='start'&&p.id===g.host){
        const squad=connected(g);
-       if(g.mode==='fps'||g.mode==='ski'||g.mode==='duel'||['cups','oxo','arm','brainrot'].includes(g.mode))return fail('全員が準備OKすると開始します');
+       if(g.mode==='fps'||g.mode==='ski'||g.mode==='duel'||['cups','oxo','arm','frontier'].includes(g.mode))return fail('全員が準備OKすると開始します');
        if(g.whoActive)return fail('Who I AM は対戦中です');
        if(g.mode==='who'){
          if(![2,4].includes(squad.length))return fail('Who I AM は2人（1対1）か4人（2対2）で開始できます');

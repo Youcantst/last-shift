@@ -585,14 +585,7 @@ function action(long){
 function moveCreature(o,dt){
  const dest=o.path[o.seg];if(!dest)return;
  const dx=dest[0]-o.x,dz=dest[1]-o.z,len=Math.hypot(dx,dz);
- let travel=(o.delivery?6.1:3.15)*dt;
- if(!o.delivery){
-   const advance=Math.min(len,travel), nextX=o.x+(len?dx/len*advance:0),nextZ=o.z+(len?dz/len*advance:0);
-   const obstructed=active.some(other=>other!==o&&!other.delivery&&
-     (other.x>o.x+.05||(other.lanePath===o.lanePath&&other.seg>o.seg))&&
-     Math.hypot(nextX-other.x,nextZ-other.z)<6.0);
-   if(obstructed)travel=0;
- }
+ const travel=(o.delivery?6.1:3.15)*dt;
  if(len>0&&travel>0){
   const heading=Math.atan2(-dx,-dz);
   const delta=T.MathUtils.euclideanModulo(heading-o.mesh.rotation.y+Math.PI,2*Math.PI)-Math.PI;
@@ -631,6 +624,7 @@ function tick(dt){
  if(!$('globalChat').hidden&&now()>=globalUntil)$('globalChat').hidden=true;
  let x=0,z=0;
  if(canAct()){x=Number(keys.has('KeyD'))-Number(keys.has('KeyA'));z=Number(keys.has('KeyW'))-Number(keys.has('KeyS'));}
+ x=-x;
  const walking=x||z;
  if(walking){const a=Math.hypot(x,z),velocity=(held ? .70 : equipment==='スピードシューズ'?1.2:1)*8*dt/a,dx=x*Math.cos(yaw)+z*Math.sin(yaw),dz=z*Math.cos(yaw)-x*Math.sin(yaw);const toX=clamp(actor.position.x+dx*velocity,limits.left,limits.right),toZ=clamp(actor.position.z+dz*velocity,-limits.depth,limits.depth);
  if(districtWalkable(toX,actor.position.z))actor.position.x=toX;

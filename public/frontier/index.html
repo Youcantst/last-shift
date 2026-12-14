@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>フロンティア建築 · LAST SHIFT</title>
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+</head>
+<body>
+<main id="world" aria-label="ブロック建築ワールド"></main>
+<header><strong>フロンティア建築</strong><div><button id="save">保存</button><button id="exit">ロビーへ</button></div></header>
+<div id="crosshair" aria-hidden="true"></div>
+<button id="play" class="play">クリックして操作</button>
+<p id="message" role="status"></p>
+<div id="tools" aria-label="建材"></div>
+<aside id="touch" aria-label="タッチ操作">
+ <div class="pad"><button data-key="KeyW">↑</button><button data-key="KeyA">←</button><button data-key="KeyS">↓</button><button data-key="KeyD">→</button></div>
+ <div class="actions"><button data-key="Space">ジャンプ</button><button id="break">壊す</button><button id="place">置く</button></div>
+</aside>
+<footer>WASD 移動 · Space ジャンプ · 左クリック 壊す · 右クリック 置く · Esc カーソルを戻す</footer>
+<script type="module" src="./world.mjs"></script>
+</body>
+</html>
