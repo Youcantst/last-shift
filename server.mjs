@@ -457,7 +457,7 @@ io.on('connection',socket=>{
      }
      if(req.type==='mode'){
        if(p.id!==g.host)return fail('ホストのみ操作できます');
-       if(!['shift','fps','who','ski','duel','cups','oxo','arm'].includes(req.mode))return fail('モードを選んでください');
+       if(!['shift','fps','who','ski','duel','cups','oxo','arm','brainrot'].includes(req.mode))return fail('モードを選んでください');
        if(g.fpsActive||g.whoActive||g.skiActive||g.duelActive||g.tableActive)return fail('対戦中です');
        if((g.mode||'shift')!==req.mode){g.mode=req.mode;for(const q of members(g))q.ready=false;}
      }
@@ -467,6 +467,10 @@ io.on('connection',socket=>{
      if(req.type==='ready'){
        if(p.skiSeat||connected(g).some(q=>q.skiSeat))return fail('スキージャンプ中です');
        if(g.fpsActive||g.whoActive||g.skiActive||g.duelActive||g.tableActive)return fail('対戦中です');
+       if(g.mode==='brainrot'){
+         if(p.spectator)return fail('ロビーのプレイヤーのみ参加できます');
+         tell(p,'brainrotLaunch');return respond(cb,null);
+       }
        p.ready=!p.ready;
        const squad=connected(g);
        if(['cups','oxo','arm'].includes(g.mode)){
@@ -535,7 +539,7 @@ io.on('connection',socket=>{
      if(req.type==='settings'&&p.id===g.host){g.impostors=req.impostors===2?2:1;list();}
      if(req.type==='start'&&p.id===g.host){
        const squad=connected(g);
-       if(g.mode==='fps'||g.mode==='ski'||g.mode==='duel'||['cups','oxo','arm'].includes(g.mode))return fail('全員が準備OKすると開始します');
+       if(g.mode==='fps'||g.mode==='ski'||g.mode==='duel'||['cups','oxo','arm','brainrot'].includes(g.mode))return fail('全員が準備OKすると開始します');
        if(g.whoActive)return fail('Who I AM は対戦中です');
        if(g.mode==='who'){
          if(![2,4].includes(squad.length))return fail('Who I AM は2人（1対1）か4人（2対2）で開始できます');

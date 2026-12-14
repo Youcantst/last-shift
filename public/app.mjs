@@ -418,7 +418,7 @@ function readyOrStart(){
  if(state?.phase!=='lobby')return;
  $('lobbyError').textContent='';
  if(state.mode==='fps'&&state.fpsActive){$('fpsLateError').textContent='';refreshFpsOptions();return;}
- act(state.spectator?'spectate':['fps','ski','duel','cups','oxo','arm'].includes(state.mode)?'ready':state.host===state.me.id?'start':'ready');
+ act(state.spectator?'spectate':['fps','ski','duel','cups','oxo','arm','brainrot'].includes(state.mode)?'ready':state.host===state.me.id?'start':'ready');
 }
 const fpsFrame=$('fpsFrame');
 const lobbyMusicButton=$('lobbyMusic'),lobbyMusic=new Audio('/audio/lobby.mp3');
@@ -445,13 +445,15 @@ lobbyMusicButton.onclick=()=>{
 };
 syncLobbyMusic();
 let requestedMode=new URLSearchParams(location.search).get('mode')==='fps'?'fps':null;
-function launchMode(path,title,{match,access,ghost}){
+function launchMode(path,title,seat){
  partyMenu.close();keys.clear();clearPad();document.exitPointerLock?.();
  if(!fpsFrame.hidden)return;
  voice.mute();fpsFrame.title=title;fpsFrame.hidden=false;syncLobbyMusic();
- fpsFrame.src=path+'#'+new URLSearchParams({match,access,...(ghost?{ghost}:{})});
- if(path==='/ski/')fpsFrame.focus();
+ const {match,access,ghost}=seat??{};
+ fpsFrame.src=seat?path+'#'+new URLSearchParams({match,access,...(ghost?{ghost}:{})}):path;
+ if(path==='/ski/'||path==='/brainrot/')fpsFrame.focus();
 }
+socket.on('brainrotLaunch',()=>launchMode('/brainrot/','ブレインロット'));
 socket.on('islandLaunch',seat=>launchMode('/duel/','デュエル',seat));
 socket.on('tableLaunch',seat=>launchMode(seat.type==='arm'?'/arm/':'/table/',{arm:'腕相撲',cups:'カップゲーム',oxo:'○×ゲーム'}[seat.type],seat));
 socket.on('fpsLaunch',seat=>launchMode('/fps/','FPSチーム戦',seat));
@@ -461,7 +463,7 @@ $('skiLobbyRankClose').onclick=()=>$('skiLobbyRanking').close();
 socket.on('skiLaunch',seat=>{if($('skiLobbyRanking').open)$('skiLobbyRanking').close();launchMode('/ski/','スキージャンプ',seat);});
 addEventListener('message',event=>{
  if(event.origin!==location.origin||event.source!==fpsFrame.contentWindow)return;
- if(!['who-return','fps-return','ski-return','duel-return','table-return'].includes(event.data?.type))return;
+ if(!['who-return','fps-return','ski-return','duel-return','table-return','brainrot-return'].includes(event.data?.type))return;
  fpsFrame.hidden=true;fpsFrame.removeAttribute('src');syncLobbyMusic();
  if(event.data.type==='ski-return'){
    if(event.data.record)socket.emit('act',{type:'skiReturn'},()=>act('skiChallenge',{record:event.data.record}));
