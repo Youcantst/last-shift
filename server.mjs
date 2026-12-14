@@ -1,3 +1,4 @@
+import {attachBrainrotEvents} from './brainrot-events.mjs';
 import {attachTable} from './table-server.mjs';
 import {revivalSurvey} from './revival-survey.mjs';
 import {attachIslandDuel} from './island-duel.mjs';
@@ -35,6 +36,7 @@ const who=attachWho(io.of('/who'));
 const ski=attachSki(io.of('/ski'),app);
 const island=attachIslandDuel(io.of('/island-duel'));
 const table=attachTable(io.of('/table'));
+attachBrainrotEvents(io.of('/brainrot-events'));
 const games=new Map();
 const survey=revivalSurvey();
 const time=()=>Date.now();
