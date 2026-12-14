@@ -451,9 +451,13 @@ function launchMode(path,title,seat){
  voice.mute();fpsFrame.title=title;fpsFrame.hidden=false;syncLobbyMusic();
  const {match,access,ghost}=seat??{};
  fpsFrame.src=seat?path+'#'+new URLSearchParams({match,access,...(ghost?{ghost}:{})}):path;
- if(path==='/ski/'||path==='/brainrot/')fpsFrame.focus();
+ if(path==='/ski/'||path.startsWith('/brainrot/'))fpsFrame.focus();
 }
-socket.on('brainrotLaunch',()=>launchMode('/brainrot/','ブレインロット'));
+socket.on('brainrotLaunch',()=>{
+ const player=state?.players.find(member=>member.id===state.me.id);
+ const skin=new URLSearchParams({suit:player?.suit??selectedSuit(),slot:player?.slot??0});
+ launchMode('/brainrot/?'+skin,'ブレインロット');
+});
 socket.on('islandLaunch',seat=>launchMode('/duel/','デュエル',seat));
 socket.on('tableLaunch',seat=>launchMode(seat.type==='arm'?'/arm/':'/table/',{arm:'腕相撲',cups:'カップゲーム',oxo:'○×ゲーム'}[seat.type],seat));
 socket.on('fpsLaunch',seat=>launchMode('/fps/','FPSチーム戦',seat));

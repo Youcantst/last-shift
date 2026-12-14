@@ -1,7 +1,11 @@
 import * as T from 'three';
 import {creatureModel as model} from './creatures.mjs';
-import {buildDistrict,districtWalkable,bases,limits,redPath,greenPath} from './world.mjs';
+import {buildDistrict,districtWalkable,bases,baseScale,limits,redPath,greenPath} from './world.mjs';
 import {buildLanePools,chooseLane,candyWindow,fusionTraits} from './balance.mjs';
+import {originalSuitModel} from '../original-avatar.mjs';
+import {createRig,loadAvatar} from '../avatar-model.mjs';
+import {motion} from '../motion.mjs';
+import {colors,suits,suitIndex} from '../rules.mjs';
 const $=id=>document.getElementById(id);
 const rnd=a=>a[Math.random()*a.length|0], clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const money=n=>{n=typeof n==='bigint'?n:BigInt(Math.floor(n));for(const [suffix,power] of [['Oc',27],['Sp',24],['Sx',21],['Qi',18],['Qa',15],['T',12],['B',9],['M',6],['K',3]]){const div=10n**BigInt(power);if(n>=div)return String(n/div)+(n%div*100n/div?'.'+String(n%div*100n/div).padStart(2,'0').replace(/0$/,''):'')+suffix;}return String(n);};
@@ -44,7 +48,7 @@ function cleanSave(value){
    luck:int(value.luck,0,675),items:[...new Set(Array.isArray(value.items)?value.items.filter(i=>['スピードシューズ','バット','メデューサ','シャベル'].includes(i)):[])],
    equipment:typeof value.equipment==='string'?value.equipment:'',selectedSeed:int(value.selectedSeed,-1,seedKinds.length-1,-1),
    event,arrivals,lockUntil:int(value.lockUntil,0,Number.MAX_SAFE_INTEGER),
-   position:{x:range(value.position?.x,limits.left,limits.right,-31),z:range(value.position?.z,-limits.depth,limits.depth,-12)},
+   position:{x:range(value.position?.x,limits.left,limits.right,-31),z:range(value.position?.z,-limits.depth,limits.depth,-13)},
    camera:{yaw:range(value.camera?.yaw,-Math.PI*2,Math.PI*2,0),pitch:range(value.camera?.pitch,-1.18,1.32,.54),zoom:range(value.camera?.zoom,0,18,9)}};
 }
 let saved=cleanSave({cash:'1500000'});
@@ -53,7 +57,7 @@ let cash=BigInt(saved.cash), owned=saved.owned, discovered=new Set(saved.discove
  selectedSeed=stock[saved.selectedSeed]>0?saved.selectedSeed:-1, luck=saved.luck, rebirth=saved.rebirth, items=saved.items,
  equipment=items.includes(saved.equipment)?saved.equipment:'', event=null, cinematic=null, pendingAdmin=[], appTime=0;
 function snapshot(){
- return {version:2,cash:String(cash),owned,discovered:[...discovered],stock,fuseInputs,fuse,luck,rebirth,items,equipment,selectedSeed,
+ return {version:3,cash:String(cash),owned,discovered:[...discovered],stock,fuseInputs,fuse,luck,rebirth,items,equipment,selectedSeed,
    event,lockUntil,arrivals:active.filter(o=>o.delivery).map(o=>({...obj(o),x:o.x,z:o.z})),
    position:{x:actor.position.x,z:actor.position.z},camera:{yaw:yaw%(2*Math.PI),pitch,zoom}};
 }
@@ -100,10 +104,13 @@ box(0x4a5f6a,-51,.9,-10,6,1.8,.5);
 const boardSign=sign('通知ボード',-51,2.03,-10,6.6);
 const home=bases[0], slots=[], placed=new Map();
 function capacity(){return Math.min(28,10+rebirth);}
-function pad(i){return {x:home.x+(i%10<5?-1:1)*(3.1+Math.floor(i/10)*1.65),z:home.z-4+(i%5)*1.86};}
-function refreshSlots(){for(const s of slots)s.removeFromParent();slots.length=0;for(let i=0;i<capacity();i++){const p=pad(i);slots.push(box(0x70ae8b,p.x,.19,p.z,1.7,.07,1.36));}
+function pad(i){return {x:home.x+(i%10<5?-1:1)*(4.4+Math.floor(i/10)*2.05),z:home.z-5+(i%5)*2.36};}
+function refreshSlots(){for(const s of slots)s.removeFromParent();slots.length=0;for(let i=0;i<capacity();i++){
+ const p=pad(i);slots.push(box(0x293e45,p.x,.438,p.z,2.37,.13,1.67),box(0x87a1a4,p.x,.515,p.z,2.18,.038,1.46),
+ box(0x75cd96,p.x-Math.sign(p.x-home.x)*1.7,.429,p.z,1.0,.028,1.24));
+ }
  for(const [o,m] of placed){if(!owned.includes(o)){m.removeFromParent();placed.delete(o);}}
- owned.forEach((o,i)=>{if(o===held)return;let m=placed.get(o);if(!m){m=model(roster[o.id],o.attr);scene.add(m);placed.set(o,m);}const p=pad(i);m.position.set(p.x,.22,p.z);});
+ owned.forEach((o,i)=>{if(o===held)return;let m=placed.get(o);if(!m){m=model(roster[o.id],o.attr);scene.add(m);placed.set(o,m);}const p=pad(i);m.position.set(p.x,.56,p.z);});
 }
 const stations=[];
 function station(kind,name,x,z,color){const root=new T.Group();root.position.set(x,0,z);scene.add(root);box(0x233d4d,0,.17,0,5,.34,3.2,root);box(color,0,1.05,0,4,1.55,2.1,root);box(0x101e32,0,1.27,1.08,2.6,.77,.10,root);const board=sign(name,0,2.7,0,5,'#dbffe2',root);const s={kind,name,x,z,root,board};stations.push(s);return s;}
@@ -116,10 +123,16 @@ box(0xc83c49,0,.58,-.13,.34,.14,.15,shutter);
 const collect={x:fs.x,z:fs.z-2.4};box(0x77f186,collect.x,.06,collect.z,3.8,.1,1.5);sign('COLLECT ZONE',collect.x,.43,collect.z,3.4);
 for(const x of [-1.4,1.4]){mesh('cyl',0xffece0,x,2.44,0,.34,1.12,.34,fs.root);for(let n=0;n<3;n++)mesh('cyl',0xf06b69,x,2.03+n*.32,0,.37,.14,.37,fs.root);}
 for(let i=0;i<7;i++)mesh('ball',i%2?0xffe194:0x93ffe4,-1.8+i*.59,1.94,-1.145,.16,.16,.16,fs.root);
-const actor=new T.Group();scene.add(actor);const body=box(0x3f7c92,0,1.02,0,.58,.7,.32,actor);mesh('ball',0xf4c9a0,0,1.57,0,.5,.49,.46,actor);
-box(0x3b5a66,0,1.77,0,.73,.12,.53,actor);box(0xffca78,0,1.87,0,.45,.22,.43,actor);
-const arms=[-.39,.39].map(x=>{const g=new T.Group();g.position.set(x,1.3,0);actor.add(g);box(0xd7e6dd,0,-.22,0,.19,.48,.20,g);return g;});
-const legs=[-.16,.16].map(x=>{const g=new T.Group();g.position.set(x,.72,0);actor.add(g);box(0x273b56,0,-.34,0,.215,.66,.23,g);return g;});
+const avatarParams=new URLSearchParams(location.search);
+let storedSuit=0;try{storedSuit=Number(localStorage.getItem('shift-suit'));}catch{}
+const avatarStyle=suitIndex(Number(avatarParams.get('suit')??storedSuit));
+const avatarDesign=suits[avatarStyle],avatarColor=colors[Number(avatarParams.get('slot'))]??colors[0];
+const actor=new T.Group(),avatar=originalSuitModel(avatarDesign,avatarColor);
+actor.add(avatar);scene.add(actor);
+let avatarRig=createRig(avatar);
+if(avatarDesign.asset)loadAvatar(avatarDesign.asset).then(rig=>{
+ avatar.visible=false;actor.add(rig.frame);avatarRig=rig;
+}).catch(()=>{});
 actor.position.set(saved.position.x,0,saved.position.z);
 const active=[], projection=new T.Vector3(), keys=new Set();
 let yaw=saved.camera.yaw,pitch=saved.camera.pitch,zoom=saved.camera.zoom,actualZoom=saved.camera.zoom,preferred=9,drag=null,focus=null,holding=0,holdFired=false,carryModel=null,lockUntil=saved.lockUntil,openAt=0,announceAt=0,noticeUntil=0;
@@ -188,7 +201,7 @@ function spawn(id=null,path=redPath,gift=false,restored=null){
 function dropEntity(o){o.label?.material.map.dispose();o.label?.material.dispose();o.mesh.removeFromParent();active.splice(active.indexOf(o),1);}
 function deliver(o){
  o.delivery=true;
- const entry=home.z-home.dir*7.1, slot=pad(owned.length);
+ const entry=home.z-home.dir*7.1*baseScale.z, slot=pad(owned.length);
  o.path=[[o.x,o.z],[home.x,entry],[home.x,slot.z],[slot.x,slot.z]];o.seg=1;
 }
 function obj(o){return {id:o.id,attr:o.attr,mut:[...o.mut],level:o.level};}
@@ -389,7 +402,7 @@ function admin(){
   row(root,button('種を配布',()=>{const nums=weights.map(w=>clamp(Number(w.value)||0,0,100));let r=Math.random()*nums.reduce((s,n)=>s+n,0);const index=nums.findIndex(w=>(r-=w)<0);if(index<0){$('notice').textContent='どれかの配布重みを1以上にしてください';return;}stock[index]++;save();$('notice').textContent='配布：'+seedKinds[index][0];}));
  });
 }
-$('admin').onclick=admin;
+
 function snap(config){
  const root=new T.Group();scene.add(root);
  mesh('ball',0xf0c99c,0,1.57,0,.52,.48,.45,root);mesh('cyl',0x2b263d,0,1.83,0,.95,.12,.72,root);mesh('cone',0xd45677,0,2.01,0,.68,.44,.58,root);
@@ -458,7 +471,7 @@ function positionInteraction(){
 const lock={x:home.x,z:home.z+3.3}, unlock={x:home.x+5.1,z:home.z+2.7};
 mesh('cyl',0xffd86b,lock.x,.22,lock.z,1.15,.15,1.15);
 box(0x9cb8c5,unlock.x,.52,unlock.z,.65,.65,.22);
-const lasers=new T.Group();scene.add(lasers);for(let i=-11;i<=11;i++)box(0xfb5b79,home.x+i*.57,1.57,home.z-home.dir*6.64,.07,2.9,.08,lasers);
+const lasers=new T.Group();scene.add(lasers);for(let i=-11;i<=11;i++)box(0xfb5b79,home.x+i*.57,1.57,home.z-home.dir*6.64*baseScale.z,.07,3.65,.08,lasers);
 function target(){
  if(held&&distance(collect.x,collect.z)<1.65&&fuseInputs.length<4&&!fuse)return {kind:'deposit',label:'フューズに投入'};
  if(held){const i=owned.indexOf(held),at=pad(i);if(distance(at.x,at.z)<2.2)return {kind:'return',label:'E 長押し · 元のスロットに戻す'};return null;}
@@ -500,7 +513,7 @@ function moveCreature(o,dt){
   o.seg++;
   if(o.seg>=o.path.length){if(!o.delivery||receive(o))dropEntity(o);else o.seg--;return;}
  }
- o.mesh.position.set(o.x,.06,o.z);
+ o.mesh.position.set(o.x,o.delivery&&Math.abs(o.z-home.z)<6.6*baseScale.z?.46:.06,o.z);
  const nearby=Math.hypot(o.x-actor.position.x,o.z-actor.position.z);
  o.mesh.visible=nearby<91;
  if(o.mesh.visible)o.mesh.userData.pose(appTime+o.id,true);
@@ -530,8 +543,15 @@ function tick(dt){
  if(walking){const a=Math.hypot(x,z),velocity=(held ? .70 : equipment==='スピードシューズ'?1.2:1)*8*dt/a,dx=x*Math.cos(yaw)+z*Math.sin(yaw),dz=z*Math.cos(yaw)-x*Math.sin(yaw);const toX=clamp(actor.position.x+dx*velocity,limits.left,limits.right),toZ=clamp(actor.position.z+dz*velocity,-limits.depth,limits.depth);
  if(districtWalkable(toX,actor.position.z))actor.position.x=toX;
  if(districtWalkable(actor.position.x,toZ))actor.position.z=toZ;actor.rotation.y=Math.atan2(dx,dz);}
- for(let i=0;i<2;i++){legs[i].rotation.x=walking?Math.sin(appTime*11+i*Math.PI)*.47:0;arms[i].rotation.x=held?-1.37:walking?-.72*legs[i].rotation.x:0;}
- body.position.y=1.02+(walking?Math.sin(appTime*22)*.02:0);
+ actor.position.y=bases.some(base=>Math.abs(actor.position.x-base.x)<9.5*baseScale.x&&Math.abs(actor.position.z-base.z)<6.6*baseScale.z)?.40:0;
+  const clip=walking?motion.walk:motion.idle,phase=(appTime/clip.seconds)%1;
+ const frame=clip.frames[Math.floor(phase*clip.frames.length)];
+ const limbs=[0,1].map(index=>({
+   leg:{rotation:{x:frame[index*6],z:0}},knee:{rotation:{x:frame[index*6+1]}},
+   arm:{rotation:{x:held?-1.35:frame[index*6+3],z:0}},elbow:{rotation:{x:held?-.45:frame[index*6+4]}},
+   ankle:{rotation:{x:frame[index*6+2]}},
+ }));
+ avatarRig.pose(limbs,{phase,weight:walking?1:0,breathe:Math.sin(appTime*2)*.02,grounded:!walking});
  if(held&&distance(collect.x,collect.z)<1.4&&fuseInputs.length<4&&!fuse){
   owned.splice(owned.indexOf(held),1);fuseInputs.push(held);held=null;carryModel.removeFromParent();carryModel=null;refreshSlots();save();announce('投入 '+fuseInputs.length+' / 4');
  }
@@ -546,7 +566,7 @@ function tick(dt){
  focus=target();
  if(keys.has('KeyE')&&!holdFired&&holdObject!==(focus?.o??null)){holdFired=true;}
  if(keys.has('KeyE')&&!holdFired&&appTime-holding>=1&&canAct()){action(true);holdFired=true;focus=target();}
- $('hint').textContent=focus?.label??(held?'運搬中 · フューズの緑のゾーンへ':selectedSeed>=0?'装備中 · クリックで種を開封':lockUntil>now()&&tick.lockedPad?'ロック中です':'レーンのキャラに近づいて購入');
+ $('hint').textContent=focus?.label??(held?'運搬中 · フューズの緑のゾーンへ':selectedSeed>=0?'装備中 · クリックで種を開封':lockUntil>now()&&tick.lockedPad?'ロック中です':'');
  if(focus?.o)$('hint').textContent='';
  if(appTime>announceAt)$('announce').hidden=true;
  $('event').hidden=!event;
@@ -560,7 +580,7 @@ function tick(dt){
   $('cash').textContent='$'+money(cash);$('luckHud').textContent='Luck '+currentLuck()+' · Tier '+tier(currentLuck())+' · 基地 '+owned.length+'/'+capacity();
  }
  actualZoom+=(zoom-actualZoom)*(1-Math.exp(-dt*9));actor.visible=actualZoom>.48;
- const focusPoint=new T.Vector3(actor.position.x,1.52,actor.position.z), cos=Math.cos(pitch), forward=new T.Vector3(Math.sin(yaw)*cos,-Math.sin(pitch),Math.cos(yaw)*cos);
+ const focusPoint=new T.Vector3(actor.position.x,1.78+actor.position.y,actor.position.z), cos=Math.cos(pitch), forward=new T.Vector3(Math.sin(yaw)*cos,-Math.sin(pitch),Math.cos(yaw)*cos);
  if(actualZoom>.48){camera.position.copy(focusPoint).addScaledVector(forward,-actualZoom);camera.position.y=Math.max(.35,camera.position.y);camera.lookAt(focusPoint);}
  else{camera.position.copy(focusPoint);camera.lookAt(focusPoint.clone().add(forward));}
  if(cinematic){
@@ -572,7 +592,7 @@ function tick(dt){
   if(age>=5){document.body.classList.add('grey');$('skull').hidden=false;camera.position.x+=Math.sin(age*61)*.39;camera.position.y+=Math.cos(age*54)*.29;}
   if(age>=7){document.body.classList.remove('grey');$('skull').hidden=true;c.root.removeFromParent();cinematic=null;setEvent(c.config);}
  }
- const overBase=actualZoom>3&&Math.abs(actor.position.x-home.x)<10&&Math.abs(actor.position.z-home.z)<6.65&&camera.position.y>3.70;
+ const overBase=actualZoom>3&&Math.abs(actor.position.x-home.x)<10*baseScale.x&&Math.abs(actor.position.z-home.z)<6.65*baseScale.z&&camera.position.y>3.7*baseScale.y;
  roofs[0].visible=!overBase;
  camera.updateMatrixWorld();
  positionInteraction();
