@@ -56,6 +56,14 @@ $('music').onclick=()=>{$('music').textContent=sound.toggle()?'音 オン':'音 
 document.addEventListener('pointerdown',()=>sound.unlock(),{once:true,capture:true});
 document.addEventListener('contextmenu',e=>{if(e.target.closest('button,canvas'))e.preventDefault();});
 document.addEventListener('keydown',e=>{
+ if(e.code==='F2'&&parent!==window){
+   e.preventDefault();
+   if(!e.repeat){
+     pressed.clear();skipHold.end();
+     parent.postMessage({type:'ski-admin'},location.origin);
+   }
+   return;
+ }
  sound.unlock();
  if(document.querySelector('dialog[open]')||(e.code==='Space'&&e.target instanceof HTMLButtonElement))return;
  if(['KeyA','KeyD','KeyW','KeyS','Space'].includes(e.code))e.preventDefault();

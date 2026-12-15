@@ -15,7 +15,7 @@ import {cloakDuration,cloakCooldown,loungeMove,waitingPhase,movementSendInterval
 
 const $=id=>document.getElementById(id);
 const socket=io();
-const admin=adminPanel(socket,prefs=>socket.emit('shiftAdmin',prefs),true,()=>surveyShortcut());
+const admin=adminPanel(socket,prefs=>socket.emit('shiftAdmin',prefs),true,event=>event.shiftKey&&surveyShortcut());
 const surveyShortcut=revivalUI(socket,()=>state?.phase==='lobby'&&!free&&$('fpsFrame').hidden,()=>admin.show());
 const voice=createVoice(socket,{meter:$('micMeter'),status:$('micStatus')});
 document.addEventListener('pointerdown',voice.unlock,{once:true});
@@ -481,6 +481,10 @@ $('skiLobbyRankClose').onclick=()=>$('skiLobbyRanking').close();
 socket.on('skiLaunch',seat=>{if($('skiLobbyRanking').open)$('skiLobbyRanking').close();launchMode('/ski/','スキージャンプ',seat);});
 addEventListener('message',event=>{
  if(event.origin!==location.origin||event.source!==fpsFrame.contentWindow)return;
+ if(event.data?.type==='ski-admin'&&!fpsFrame.hidden&&new URL(fpsFrame.src).pathname==='/ski/'){
+   admin.show('スキージャンプの飛距離・得点・ランキングはこのパネルでは変更できません。');
+   return;
+ }
  if(!['who-return','fps-return','ski-return','duel-return','table-return','frontier-return'].includes(event.data?.type))return;
  fpsFrame.hidden=true;fpsFrame.removeAttribute('src');syncLobbyMusic();
  if(event.data.type==='ski-return'){

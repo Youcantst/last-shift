@@ -1,12 +1,13 @@
 export function adminPanel(socket,onChange,withRoles=false,onShortcut){
  const modal=document.createElement('dialog');modal.className='panel dialog';document.body.append(modal);
- let unlocked=false;
+ let unlocked=false, context='';
  const prefs={god:false,lock:false,wall:false,ghosts:false,counter:false,escapeExecution:false};
  let roles=[],nextImpostor=false;
  function draw(){
    const title=document.createElement('h2');title.textContent='管理パネル';
    const close=document.createElement('button');close.textContent='閉じる';close.className='secondary';close.onclick=()=>modal.close();
    modal.replaceChildren(title);
+   if(context){const info=document.createElement('p');info.textContent=context;modal.append(info);}
    if(!unlocked){
      const form=document.createElement('form'),key=document.createElement('input'),submit=document.createElement('button'),error=document.createElement('p');
      key.type='password';key.placeholder='パスコード';key.required=true;key.autocomplete='off';
@@ -76,16 +77,16 @@ export function adminPanel(socket,onChange,withRoles=false,onShortcut){
    }
    modal.append(close);
  }
- function show(){
+ function show(note=''){
    if(modal.open)return;
-   if(!unlocked)draw();
+   context=note;draw();
    document.exitPointerLock?.();modal.showModal();
  }
  addEventListener('keydown',e=>{
    if(e.code!=='F2'||e.repeat)return;
    e.preventDefault();
    if(modal.open){modal.close();return;}
-   if(onShortcut?.())return;
+   if(onShortcut?.(e))return;
    show();
  });
  socket.on('disconnect',()=>{unlocked=false;Object.assign(prefs,{god:false,lock:false,wall:false,ghosts:false,counter:false,escapeExecution:false});roles=[];nextImpostor=false;draw();});

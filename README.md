@@ -113,7 +113,7 @@ The F2 panel in either mode accepts the shared game passcode by default. The opt
 
 ## 復活希望アンケート
 
-ゲーム選択で「開発中」の作品を選ぶと、★1〜5で回答できます。ログイン後、ロビーで F2 を押すとゲーム別にプレイヤー名・評価・送信日時を表示します。回答はサーバーの `data/revival-survey.json` に保存されます。
+ゲーム選択で「開発中」の作品を選ぶと、★1〜5で回答できます。ログイン後、ロビーで Shift+F2 を押すとゲーム別にプレイヤー名・評価・送信日時を表示します。回答はサーバーの `data/revival-survey.json` に保存されます。
 
 ## フロンティア建築
 
