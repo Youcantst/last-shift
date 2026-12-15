@@ -17,6 +17,7 @@ import {importedSuits} from './public/avatar-library.mjs';
 import {suitIndex} from './public/rules.mjs';
 import {hallSpawn,roomSeat,stageAt,stages} from './public/deck.mjs';
 import express from 'express';
+import compression from 'compression';
 import {createServer} from 'node:http';
 import {posix} from 'node:path';
 import {randomBytes, randomInt} from 'node:crypto';
@@ -24,6 +25,7 @@ import {Server} from 'socket.io';
 import {roles,maxPlayers,rulesAt,newTasks,taskCountForPlayers,taskInteractionRange,taskTarget,dropTask,physicalTask,terminalChallenge} from './public/rules.mjs';
 
 const app=express(), http=createServer(app), io=new Server(http,{maxHttpBufferSize:8192});
+app.use(compression());
 app.get('/physics/rapier.mjs',(_req,res)=>res.sendFile('node_modules/@dimforge/rapier3d-compat/dist/rapier.mjs',{root:process.cwd()}));
 app.use('/vendor',express.static('node_modules/three/build'));
 app.use('/avatar-assets',express.static('local-avatars'));

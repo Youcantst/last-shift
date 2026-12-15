@@ -12,7 +12,6 @@ import {suits,suitIndex} from './rules.mjs';
 import {roles,rulesAt,newTasks,physicalTask,taskInteractionRange,taskTarget,maxPlayers,terminalChallenge} from './rules.mjs';
 import {stages,stageAt,gridSize,lowerOffset,deckOf,hallSpawn,roomSeat} from './deck.mjs';
 import {cloakDuration,cloakCooldown,loungeMove,waitingPhase,movementSendInterval,movementSpeed} from './shift-upgrade.mjs';
-import {createScene} from './scene.mjs';
 
 const $=id=>document.getElementById(id);
 const socket=io();
@@ -58,14 +57,28 @@ function qualityPicker(){
  label.append(select);return label;
 }
 let map=rulesAt(0),activeStage=0,emoteArm=0;
-let scene;
+let scene, createScene;
+function refreshScene(){
+ if(!createScene)return;
+ scene?.dispose();scene=null;
+ try{scene=createScene(activeStage);}
+ catch(err){console.error(err);notify('3D表示を開始できませんでした。WebGLの設定を確認してください');}
+}
 function setStage(id){
  const next=stageAt(id).id;
  if(next===activeStage)return;
- activeStage=next;map=rulesAt(next);
- scene?.dispose();scene=createScene(next);
+ activeStage=next;map=rulesAt(next);refreshScene();
 }
-try { scene=createScene(); } catch (err) { console.error(err); notify('3D表示にはWebGL対応のブラウザが必要です'); }
+let sceneLoading;
+function loadScene(){
+ if(sceneLoading)return;
+ sceneLoading=import('./scene.mjs').then(module=>{
+   createScene=module.createScene;refreshScene();
+ }).catch(error=>{
+   sceneLoading=null;
+   console.error(error);notify('3Dの読み込みに失敗しました。接続を確認して再読み込みしてください');
+ });
+}
 const keys=new Set();
 let thirdPerson=false;
 function toggleView(){
@@ -110,6 +123,7 @@ for(const stage of stages)option($('practiceStage'),stage.id,stage.name);
 try{$('practiceStage').value=String(stageAt(Number(localStorage.getItem('shift-practice-stage'))).id);}catch{}
 $('practiceStage').onchange=()=>{try{localStorage.setItem('shift-practice-stage',$('practiceStage').value);}catch{}};
 function startPractice(){
+ loadScene();
  if(state&&state.phase!=='lobby')return;
  free=true;partyMenu.close();$('toast').hidden=true;keys.clear();resetPractice();render();
 }
@@ -268,7 +282,8 @@ function act(type,data={}){
  });
 }
 socket.on('connect',()=>{
- if($('connection').textContent==='接続中')$('frontError').textContent='';
+ loadScene();
+ if(!state&&!free)$('frontError').textContent='';
  resetMovementPrediction();
  $('connection').textContent='オンライン';$('connection').parentElement.classList.remove('off');
  if(free)return;
@@ -280,6 +295,9 @@ socket.on('connect',()=>{
  }else if(requested&&field.value.trim()){
    enter({mode:'join',code:requested},error=>{if(!error){requested=null;partyMenu.profile(false);}});
  }else partyMenu.profile(false);
+});
+socket.on('connect_error',()=>{
+ if(!state&&!free)$('frontError').textContent='接続できませんでした。再試行中です。';
 });
 socket.on('disconnect',()=>{
  voice.sync(null);

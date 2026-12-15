@@ -66,7 +66,7 @@ function launch(command, args, options) {
   return {child, result};
 }
 
-async function publicLink(tunnel, pattern, local, server, {timeoutMs = 45000, registrationMessage = ''} = {}) {
+async function publicLink(tunnel, pattern, local, server, {timeoutMs = 60000, registrationMessage = ''} = {}) {
   let buffered = '';
   let reportedUrl = '';
   let registered = false;
@@ -106,13 +106,23 @@ async function publicLink(tunnel, pattern, local, server, {timeoutMs = 45000, re
         lastStatus = response.status;
         if (response.ok) {
           if (/^0\{"sid":/.test(await response.text())) {
-            const asset = await fetch(url + '/app.mjs', {
-              signal:AbortSignal.any([deadline, AbortSignal.timeout(4500)]),
-              redirect:'error'
-            });
-            const loads = asset.ok && /javascript/i.test(asset.headers.get('content-type') || '');
-            await asset.body?.cancel();
-            if (loads) return {url};
+            const files = [
+              ['/', /text\/html/i, 'id="gameModule"'],
+              ['/socket.io/socket.io.js', /javascript/i, 'Socket.IO'],
+              ['/app.mjs', /javascript/i, "socket.on('connect'"]
+            ];
+            const loaded = await Promise.all(files.map(async ([path, type, marker]) => {
+              const asset = await fetch(url + path, {
+                signal:AbortSignal.any([deadline, AbortSignal.timeout(14000)]),
+                redirect:'error'
+              });
+              if (!asset.ok || !type.test(asset.headers.get('content-type') || '')) {
+                await asset.body?.cancel();
+                return false;
+              }
+              return (await asset.text()).includes(marker);
+            }));
+            if (loaded.every(Boolean)) return {url};
           }
         } else {
           await response.body?.cancel();

@@ -6,6 +6,7 @@ if errorlevel 1 goto missing_node
 where npm.cmd >nul 2>&1
 if errorlevel 1 goto missing_node
 if not exist "node_modules\express\package.json" goto install
+if not exist "node_modules\compression\package.json" goto install
 if not exist "node_modules\socket.io\package.json" goto install
 if not exist "node_modules\three\package.json" goto install
 if not exist "node_modules\@dimforge\rapier3d-compat\package.json" goto install
